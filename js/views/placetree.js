@@ -1,7 +1,7 @@
 // World Web → 🌌 Universe: every place as a top-down tree, from the cosmos to a single room.
 // It edits the same World Bible as everything else: adding, renaming, moving or deleting a place here
 // changes it everywhere (the web, maps, the Cosmos, the World Bible).
-import { W, save, getEntry, newEntry, deleteEntry } from '../store.js';
+import { W, save, getEntry, getMap, newEntry, deleteEntry } from '../store.js';
 import { parentOf, isDescendant } from '../hierarchy.js';
 import { PLACE_KINDS, kindOf, kindIcon, tidyPlaces } from '../places.js';
 import { esc, go, toast, openModal, closeModal, confirmDialog, contextMenu, promptDialog } from '../util.js';
@@ -141,6 +141,7 @@ export function renderTree(main, { modeBar, onMode }) {
       { icon: '↪', label: 'Move into…', action: () => moveDialog(e) },
       ...(parentOf(e) ? [{ icon: '⤒', label: 'Move to the top level', action: () => moveInto(e, '') }] : []),
       ...(hasKids ? ['-', { icon: '⊕', label: 'Open everything inside', action: () => { const all = places(); const add = pid => { open.add(pid); closed.delete(pid); for (const c of all) if (parentOf(c) === pid) add(c.id); }; add(id); keep(); draw(); } }] : []),
+      ...(/continent|island/i.test(kindOf(e)) && getMap(e.mapId)?.gen?.kind === 'world' ? [{ icon: '🔍', label: 'Make a detailed map of it', action: () => go(`#/generate?continent=${id}&from=${e.mapId}`) }] : []),
       { icon: '🕸️', label: 'Show in the web', action: () => { onMode('web', id); } },
       '-',
       { icon: '🗑', label: 'Delete…', danger: true, action: async () => {

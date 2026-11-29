@@ -237,6 +237,8 @@ export function renderMap(main, id) {
         }).join('')}</select>
         <p class="small muted" style="margin:4px 0 0">${(() => { const pid = placeOfMap(m.id); return pid ? `Places pinned here become sub-places of <b>${esc(getEntry(pid).name)}</b> in the World Web.` : 'Pick the country, planet or town this map is of, and everything pinned on it nests under it in the World Web.'; })()}</p>
         ${m.gen?.edit ? `<button class="primary" id="m-edit" style="margin-top:12px;width:100%">✏️ Edit terrain, towns &amp; style</button>` : ''}
+        ${m.gen?.kind === 'world' ? (() => { const cs = W().entries.filter(e => e.type === 'location' && e.mapId === m.id && /continent|island/i.test((e.fields.find(f => /^kind$/i.test(f.k)) || {}).v || ''));
+          return cs.length ? `<h4 style="margin-top:14px">Continents</h4><ul class="link-list">${cs.map(c => { const sub = m.pins.find(p => p.entryId === c.id && p.submapId && getMap(p.submapId)); return `<li><a href="#/entry/${c.id}">${esc(c.name)}</a> ${sub ? `<a class="btn small" href="#/map/${sub.submapId}">🗺️ Open its map</a>` : `<a class="btn small" href="#/generate?continent=${c.id}&from=${m.id}" title="A closer map cut from this one, with the same coastline">🔍 Make a detailed map</a>`}</li>`; }).join('')}</ul>` : ''; })() : ''}
         <a class="btn" href="#/gallery/${m.id}" style="margin-top:8px;width:100%;justify-content:center">📁 Folder${(m.shots || []).length ? ` · ${m.shots.length} snapshot${m.shots.length > 1 ? 's' : ''}` : ''}</a>
         <div class="row" style="margin-top:12px"><button id="m-replace">Replace image</button><button class="danger" id="m-del">Delete map</button></div>
       </div>

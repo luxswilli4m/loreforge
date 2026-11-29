@@ -1,6 +1,7 @@
 import { W, uid, save, getMap, getEntry, newEntry, TYPES } from '../store.js';
 import { ensureGovernment } from '../realms.js';
-import { isCelestial, ensureCosmosRoots } from '../places.js';
+import { isCelestial, ensureCosmosRoots, kindOf as placeKind } from '../places.js';
+import { parentOf } from '../hierarchy.js';
 import { esc, query, go, toast, openModal, closeModal, promptDialog, pickFile, contextMenu, closeContextMenu } from '../util.js';
 import { openGlobe } from './globe.js';
 import { randomSeed, ensureFonts, drawFrame, drawCompass, drawScaleBar, drawCartouche, chaikin } from '../gen/core.js';
@@ -97,7 +98,9 @@ export function render(main) {
   if (q.planet && getEntry(q.planet)) { memo.mode = 'world'; memo.planet = q.planet; memo.world.name = getEntry(q.planet).name; const n = +q.continents || 0; if (n > 1) { memo.world.shape = 'multi'; memo.world.continents = n; memo.world.realms = Math.max(memo.world.realms, n * 2); } else if (n === 1) memo.world.shape = 'continent'; memo.world.size = 'world'; memo.world.mapW = 16000; memo.world.mapH = 8000; }
   if (!memo.world.name) memo.world.name = W().name;
   if (!memo.city.name) memo.city.name = placeName(rng(memo.city.seed));
-  const link = q.parent ? { parent: q.parent, pin: q.pin || '' } : null;
+  let link = q.parent ? { parent: q.parent, pin: q.pin || '' } : null;
+  if (!q.continent) { delete memo.contName; delete memo.knownRealms; delete memo.contPin; }
+  if (!q.planet && !q.continent) delete memo.planet;
 
   let data = null, lastKey = '', timer = null, busy = false, pending = false;
   // world editor state
@@ -441,6 +444,76 @@ export function render(main) {
   pv.addEventListener('pointerup', endPan); pv.addEventListener('pointercancel', () => endPan());
   pv.addEventListener('contextmenu', ev => ev.preventDefault());
 
+  // Names that already exist in the World Bible take the place of made-up ones:
+  // the planet's continents and islands (biggest landmass first), and, for a continent's own map,
+  // the continent itself and the realms the world map put on it (each matched to the nearest capital).
+  function applyKnownNames(gen) {
+    if (!gen?.continents) return;
+    const renamed = new Set(Object.keys(ed?.labelNames || {}));
+    const labelOf = c => gen.regionLabels.find(l => l.cont === c.id);
+    const setName = (c, nm) => { const lab = labelOf(c); if (lab && renamed.has(lab.key) && lab.name !== nm) return; c.name = nm; if (lab) lab.name = nm; };
+    if (memo.contName) {
+      const big = [...gen.continents].sort((a, b) => b.size - a.size)[0];
+      if (big) { big.kind = 'Continent'; const lab = labelOf(big); if (lab) lab.kind = 'continent'; setName(big, memo.contName); }
+    } else if (memo.planet && getEntry(memo.planet)) {
+      for (const kind of ['Continent', 'Island']) {
+        const known = W().entries.filter(e => e.type === 'location' && parentOf(e) === memo.planet && new RegExp(kind, 'i').test(placeKind(e)) && (!e.mapId || e.mapId === editMapId))
+          .sort((a, b) => (a.created || 0) - (b.created || 0));
+        gen.continents.filter(c => c.kind === kind).sort((a, b) => b.size - a.size).forEach((c, i) => { if (known[i]) setName(c, known[i].name); });
+      }
+    }
+    if (memo.knownRealms?.length && gen.realms?.length) {
+      const free = [...memo.knownRealms];
+      for (const rl of [...gen.realms].sort((a, b) => b.size - a.size)) {
+        if (!free.length) break;
+        const x = rl.capital.gx / gen.GW, y = rl.capital.gy / gen.GH;
+        let bi = 0, bd = Infinity; free.forEach((k, i) => { const d = Math.hypot(k.x - x, k.y - y); if (d < bd) { bd = d; bi = i; } });
+        const er = ed?.realms?.find(z => z.id === rl.rid);
+        if (!er || er.name === rl.name) { rl.name = free[bi].name; if (er) er.name = rl.name; }
+        free.splice(bi, 1);
+      }
+    }
+  }
+  // A continent's own, closer map: its land is cut from the world map (so the coastline matches) and grown again in more detail
+  async function prepContinent(entId, fromId) {
+    const ent = getEntry(entId), m = getMap(fromId);
+    if (!ent || !m?.gen?.edit) { toast('That continent’s world map can’t be opened'); return; }
+    const blob = await A.getBlob(m.gen.edit); if (!blob) { toast('The world map’s terrain file is missing'); return; }
+    const st = await editFromBlob(blob), wo = { ...WORLD_DEFAULTS, ...st.o };
+    const wd = generateWorld(wo, st.edit);
+    let idx = wd.continents.findIndex(c => c.name.toLowerCase() === ent.name.toLowerCase());
+    if (idx < 0) idx = [...wd.continents].sort((a, b) => b.size - a.size)[0]?.id ?? -1;
+    if (idx < 0) { toast('No land found on that map'); return; }
+    let x0 = wd.GW, y0 = wd.GH, x1 = 0, y1 = 0, cells = 0;
+    for (let i = 0; i < wd.cont.length; i++) if (wd.cont[i] === idx) { const x = i % wd.GW, y = (i / wd.GW) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; cells++; }
+    const mx = Math.max(4, Math.round((x1 - x0) * 0.1)), my = Math.max(4, Math.round((y1 - y0) * 0.1));
+    x0 = Math.max(0, x0 - mx); y0 = Math.max(0, y0 - my); x1 = Math.min(wd.GW - 1, x1 + mx); y1 = Math.min(wd.GH - 1, y1 + my);
+    const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+    // heights as a picture: sea below middle grey, land above it
+    let hmin = Infinity; for (const v of wd.h) if (v < hmin) hmin = v;
+    const c = document.createElement('canvas'); c.width = bw; c.height = bh; const g = c.getContext('2d'), id = g.createImageData(bw, bh);
+    let land = 0;
+    for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
+      const i = (y + y0) * wd.GW + (x + x0), h = wd.h[i], sea = !!wd.isOcean[i]; if (!sea) land++;
+      const v = sea ? 0.5 * Math.max(0, Math.min(1, (h - hmin) / Math.max(1e-6, wd.sea - hmin))) * 0.96 : 0.5 + 0.5 * Math.max(0.02, Math.min(1, (h - wd.sea) / Math.max(1e-6, wd.hmax - wd.sea)));
+      const k = (y * bw + x) * 4; id.data[k] = id.data[k + 1] = id.data[k + 2] = Math.round(v * 255); id.data[k + 3] = 255;
+    }
+    g.putImageData(id, 0, 0);
+    const kmPer = (wo.mapW || 1200) / wd.GW;
+    const realmsHere = wd.realms.filter(rl => rl.continent === idx);
+    memo.mode = 'world';
+    memo.world = { ...WORLD_DEFAULTS, seed: `${wo.seed}:${ent.name}`, name: ent.name, shape: 'import', size: 'custom', mapW: Math.round(bw * kmPer), mapH: Math.round(bh * kmPer),
+      land: Math.max(0.1, Math.min(0.9, land / (bw * bh))), realms: Math.max(1, realmsHere.length || 3), towns: Math.max(12, wd.towns.filter(t => t.continent === idx).length * 2), climate: wo.climate, style: wo.style, rivers: wo.rivers };
+    memo.contName = ent.name; memo.planet = ent.id;
+    memo.knownRealms = realmsHere.map(rl => ({ name: rl.name, x: (rl.capital.gx - x0 + 0.5) / bw, y: (rl.capital.gy - y0 + 0.5) / bh }));
+    // where the continent sits on the world map, for the pin that opens this map
+    const pos = wd.continents[idx].pos, cs = (m.w || 1) / wd.GW;
+    memo.contPin = { mapId: m.id, x: (pos[0] + 0.5) * cs, y: (pos[1] + 0.5) * cs, entryId: ent.id };
+    link = { parent: m.id, pin: '' };
+    ed = heightsFromImage(c, memo.world); edVersion++; lastKey = '';
+    toast(`A closer map of ${ent.name}, cut from ${m.name}`);
+  }
+
   async function regen(force = false) {
     if (busy) { pending = true; return; }
     const mode = memo.mode, o = memo[mode];
@@ -454,6 +527,7 @@ export function render(main) {
     try {
       if (force || key !== lastKey || !data || data.mode !== mode) {
         data = { mode, gen: mode === 'world' ? generateWorld(o, ed) : (ced || generateCity(o)) };
+        if (mode === 'world') applyKnownNames(data.gen);
         if (mode === 'world' && ed) completeEdit(ed, data.gen);
         lastKey = key;
       }
@@ -1421,6 +1495,7 @@ export function render(main) {
   async function commit(opts) {
     const w = W();
     const isWorld = data.mode === 'world';
+    if (isWorld && opts.place && opts.place !== '__new' && !memo.contName) { memo.planet = opts.place; applyKnownNames(data.gen); }
     const full = document.createElement('canvas');
     const res = isWorld ? renderWorld(data.gen, full, memo.world.style, { layers: memo.world.layers }) : renderCity(data.gen, full, memo.city.style);
     const pic = await A.storeImage(full, { quality: 0.88 });
@@ -1430,6 +1505,10 @@ export function render(main) {
     let gen = null;
     if (isWorld) {
       const state = ed || makeEditState(data.gen);
+      // keep the continent and realm names with the map, so reopening it shows the same names
+      state.labelNames = state.labelNames || {};
+      for (const l of data.gen.regionLabels) if (l.cont != null && l.key) state.labelNames[l.key] = l.name;
+      if (state.realms) for (const rl of state.realms) { const g2 = data.gen.realms.find(x => x.rid === rl.id); if (g2) rl.name = g2.name; }
       gen = { kind: 'world', edit: await A.storeBlob(await editToBlob(state, { ...memo.world })), style: memo.world.style };
     } else {
       gen = { kind: 'city', edit: await A.storeBlob(await cityToBlob(ced || data.gen, { ...memo.city })), style: memo.city.style };
@@ -1451,7 +1530,7 @@ export function render(main) {
       const realmEnt = {};
       // continents and islands sit on the planet; realms sit on their continent
       const contEnt = {};
-      if (isWorld && opts.entries) for (const c of data.gen.continents || []) {
+      if (isWorld && opts.entries) for (const c of (data.gen.continents || []).filter(c2 => !memo.contName || c2.name === memo.contName)) {
         let ce = w.entries.find(x => x.type === 'location' && x.name.toLowerCase() === c.name.toLowerCase());
         if (!ce) { ce = newEntry('location', c.name); ce.summary = `${c.kind === 'Island' ? 'An island' : 'A continent'} of ${opts.name}.`; ce.tags = ['generated']; const kf = ce.fields.find(f => f.k === 'Kind'); if (kf) kf.v = c.kind; }
         if (!ce.mapId) ce.mapId = map.id;
@@ -1507,7 +1586,8 @@ export function render(main) {
       const pm = getMap(opts.parent);
       if (pm) {
         let pin = pm.pins.find(p => p.id === opts.pin);
-        if (!pin) { pin = { id: uid(), x: pm.w / 2, y: pm.h / 2, label: opts.name, entryId: '', submapId: '', color: '' }; pm.pins.push(pin); }
+        if (!pin && memo.contPin?.mapId === pm.id) pin = pm.pins.find(p => p.entryId === memo.contPin.entryId);
+        if (!pin) { const cp = memo.contPin?.mapId === pm.id ? memo.contPin : null; pin = { id: uid(), x: cp ? cp.x : pm.w / 2, y: cp ? cp.y : pm.h / 2, label: cp ? '' : opts.name, entryId: cp ? cp.entryId : '', submapId: '', color: cp ? '#7fb7e0' : '' }; pm.pins.push(pin); }
         pin.submapId = map.id;
         parentEntry = getEntry(pin.entryId);
       }
@@ -1516,7 +1596,7 @@ export function render(main) {
     if (isWorld) {
       const realmEntries = {}, contEntries = {};
       // continents and islands sit on the planet this map shows; realms sit on their continent
-      if (opts.entries) for (const c of data.gen.continents || []) {
+      if (opts.entries) for (const c of (data.gen.continents || []).filter(c2 => !memo.contName || c2.name === memo.contName)) {
         const ce = contEntries[c.id] = findOrCreate(c.name, 'location', `${c.kind === 'Island' ? 'An island' : 'A continent'} of ${opts.name}.`, { Kind: c.kind });
         if (!ce.mapId) ce.mapId = map.id;
         if (!ce.parentId && map.placeId && map.placeId !== ce.id) ce.parentId = map.placeId;
@@ -1557,6 +1637,7 @@ export function render(main) {
   }
 
   async function boot() {
+    if (q.continent && q.from) await prepContinent(q.continent, q.from);
     if (editMapId) {
       const m = getMap(editMapId);
       try {
