@@ -131,15 +131,17 @@ export function render(main) {
         <div class="forge-cols">
           <div>
             ${r.target ? `<h4>${r.kind === 'npc' ? 'Character' : 'Target'}</h4><p>${refHTML(r.target)}${r.target.id ? '' : ` <span class="muted small">(new ${TYPES[r.target.type]?.label.toLowerCase()})</span>`}<br>${esc(r.target.description || '')}</p>` : ''}
+            ${r.kind === 'npc' ? profileHTML(r.target) : ''}
             ${r.giver ? `<h4>Quest giver</h4><p>${refHTML(r.giver)}${r.giver.description && !r.giver.id ? `<br><span class="muted small">${esc(r.giver.description)}</span>` : ''}</p>` : ''}
             ${r.reward ? `<h4>Reward</h4><p>${esc(r.reward)}</p>` : ''}
-            ${r.ties?.length ? `<h4>Woven into</h4><ul class="link-list">${r.ties.map(t => `<li>${t.id && getEntry(t.id) ? `<span class="type-dot" style="--tc:${typeColor(getEntry(t.id).type)}"></span>${mentionLink(t.id)}` : `<b>${esc(t.name)}</b>`}<span class="muted small">${esc(t.detail || '')}</span></li>`).join('')}</ul>` : ''}
+            ${r.ties?.length ? `<h4>Woven into</h4><ul class="link-list">${r.ties.map(t => `<li>${t.id && getEntry(t.id) ? `<span class="type-dot" style="--tc:${typeColor(getEntry(t.id).type)}"></span>${mentionLink(t.id)}` : `<b>${esc(t.name)}</b>`}<span class="muted small">${t.rel ? `<b>${esc(t.rel)}</b> · ` : ''}${esc(t.detail || '')}</span></li>`).join('')}</ul>` : ''}
           </div>
           <div>
             ${list('Objectives', r.objectives, 'checks-list')}
             ${list('Clues', r.clues)}
             ${list('Complications', r.complications)}
             ${list('Rumours', r.rumours)}
+            ${list('Plot hooks', r.hooks)}
           </div>
         </div>
         ${statsHTML(r)}
@@ -147,7 +149,7 @@ export function render(main) {
         ${r.newEntries?.length ? `<h4>Suggested new entries</h4><p class="small muted">${r.newEntries.map(n => `${TYPES[n.type]?.icon} ${esc(n.name)}`).join(' · ')} — created when you save.</p>` : ''}
         <div class="forge-actions">
           ${['bounty', 'quest', 'encounter', 'custom'].includes(r.kind) ? '<button class="primary" data-act="quest">💾 Save as quest</button>' : ''}
-          ${r.kind === 'npc' ? '<button class="primary" data-act="npc">💾 Save to World Bible</button>' : ''}
+          ${r.kind === 'npc' ? `<button class="primary" data-act="npc">💾 Save to World Bible</button>${(() => { const pm = pinMapFor(getEntry(r.location)); return pm ? `<label class="check" style="margin:0"><input type="checkbox" id="fpin" checked> 📍 Pin on ${esc(pm.map.name)}</label>` : ''; })()}` : ''}
           ${r.kind === 'rumours' ? '<button class="primary" data-act="rumours">💾 Save as journal</button>' : ''}
           ${r.kind === 'bounty' ? '<button data-act="poster">📜 Save poster as player handout</button>' : ''}
           <button data-act="again">🔁 Forge another</button>
@@ -163,7 +165,11 @@ export function render(main) {
       if (act === 'again') return main.querySelector('#fgo').click();
       if (act === 'copy') { navigator.clipboard?.writeText(asText(r)); return toast('Copied'); }
       if (act === 'quest') { const q = saveQuest(r); toast('Quest saved — target and links created'); go(`#/quest/${q.id}`); }
-      if (act === 'npc') { const ent = ensureEntry(r.target, r); save(); toast(`${ent.name} added`); go(`#/entry/${ent.id}`); }
+      if (act === 'npc') {
+        const ent = ensureEntry(r.target, r);
+        const pinned = out.querySelector('#fpin')?.checked ? pinOnMap(ent, getEntry(r.location)) : null;
+        save(); toast(`${ent.name} added${pinned ? ` and pinned on ${pinned.name}` : ''}`); go(`#/entry/${ent.id}`);
+      }
       if (act === 'rumours') { const j = saveJournal(r.title, 'Notes', `${r.hook}\n\n${r.rumours.map(x => '- ' + linkify(x, r)).join('\n')}`); go(`#/journal/${j.id}`); }
       if (act === 'poster') {
         ensureEntry(r.target, r);
@@ -197,6 +203,18 @@ function ensureEntry(x, r) {
   e.summary = (x.description || '').split('. ')[0].slice(0, 200);
   e.body = x.description || '';
   e.secret = x.secret || '';
+  const isNpc = r.kind === 'npc' && x === r.target;
+  if (isNpc) {
+    const setF = (k, v) => { if (!v) return; const f = e.fields.find(f2 => f2.k === k); if (f) f.v = v; else e.fields.push({ k, v }); };
+    setF('Race', x.race); setF('Role', x.role && x.role[0].toUpperCase() + x.role.slice(1)); setF('Age', x.age); setF('Alignment', x.alignment); setF('Status', x.status || 'Alive');
+    const L = t => linkify(t, r);
+    const sec = (h, t) => t ? `### ${h}\n${L(t)}` : '';
+    e.body = [L(x.description || ''), sec('Appearance', x.appearance), sec('Personality', x.personality), sec('Voice & mannerisms', x.voice), sec('Wants', x.wants), sec('Fears', x.fears),
+      r.hooks?.length ? `### Plot hooks\n${r.hooks.map(h => '- ' + L(h)).join('\n')}` : '',
+      r.ties?.length ? `### Connections\n${r.ties.map(t => `- ${t.rel ? t.rel[0].toUpperCase() + t.rel.slice(1) + ' ' : ''}${t.id && getEntry(t.id) ? `@[${getEntry(t.id).name}](${t.id})` : t.name}${t.detail ? ' — ' + L(t.detail) : ''}`).join('\n')}` : '',
+    ].filter(Boolean).join('\n\n');
+    e.secret = L(x.secret || '');
+  }
   e.tags = ['story-forge'];
   x.id = e.id;
   // new characters come with a full stat block, so they can join a fight
@@ -207,9 +225,38 @@ function ensureEntry(x, r) {
     ensureSheet(e);
   }
   const loc = getEntry(r.location);
-  if (loc && e.type !== 'location') W().relations.push({ id: uid(), from: e.id, to: loc.id, label: e.type === 'creature' ? 'lairs near' : r.kind === 'bounty' ? 'hiding in' : 'found in' });
-  if (x.memberOf) W().relations.push({ id: uid(), from: e.id, to: x.memberOf.id, label: 'member of' });
+  const link = (to, label) => { if (!to || to === e.id || !getEntry(to)) return; if (W().relations.some(rl => rl.from === e.id && rl.to === to)) return; W().relations.push({ id: uid(), from: e.id, to, label }); };
+  // an NPC is linked to everything it was woven into, each with its own kind of link
+  if (isNpc) for (const t of r.ties || []) if (t.id) link(t.id, t.rel || 'connected to');
+  if (loc && e.type !== 'location') link(loc.id, e.type === 'creature' ? 'lairs near' : r.kind === 'bounty' ? 'hiding in' : 'found in');
+  if (x.memberOf) link(x.memberOf.id, 'member of');
   return e;
+}
+// the character profile shown on a forged NPC
+function profileHTML(t) {
+  if (!t) return '';
+  const meta = [t.race, t.role && t.role[0].toUpperCase() + t.role.slice(1), t.age, t.alignment].filter(Boolean).map(esc).join(' · ');
+  const row = (k, v) => v ? `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>` : '';
+  const rows = row('Appearance', t.appearance) + row('Personality', t.personality) + row('Voice & mannerisms', t.voice) + row('Wants', t.wants) + row('Fears', t.fears);
+  return meta || rows ? `<div class="npc-profile">${meta ? `<p class="small npc-meta">${meta}</p>` : ''}<dl>${rows}</dl></div>` : '';
+}
+// where to pin a new NPC: the place's own map if it has one, otherwise beside the place's pin on a bigger map
+function pinMapFor(loc) {
+  if (!loc) return null;
+  const maps = W().maps;
+  const own = maps.find(m => m.placeId === loc.id) || maps.find(m => m.id === maps.flatMap(m2 => m2.pins).find(p => p.entryId === loc.id && p.submapId)?.submapId);
+  if (own) return { map: own, at: null };
+  const host = maps.find(m => m.pins.some(p => p.entryId === loc.id));
+  return host ? { map: host, at: host.pins.find(p => p.entryId === loc.id) } : null;
+}
+function pinOnMap(ent, loc) {
+  const pm = pinMapFor(loc); if (!pm) return null;
+  const m = pm.map, a = Math.random() * Math.PI * 2;
+  if (m.pins.some(p => p.entryId === ent.id)) return m;
+  const x = pm.at ? pm.at.x + Math.cos(a) * m.w * 0.025 : m.w * (0.3 + Math.random() * 0.4);
+  const y = pm.at ? pm.at.y + Math.sin(a) * m.h * 0.025 : m.h * (0.3 + Math.random() * 0.4);
+  m.pins.push({ id: uid(), x: Math.max(0, Math.min(m.w, x)), y: Math.max(0, Math.min(m.h, y)), label: '', entryId: ent.id, submapId: '', color: '#e07a5f' });
+  return m;
 }
 function linkify(text, r) {
   if (!text) return '';

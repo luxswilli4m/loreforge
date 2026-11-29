@@ -85,16 +85,18 @@ export function aiPrompt(req, ctx) {
   "summary": "GM-facing overview, 3-5 sentences",
   "giver": { "name": "who offers it", "id": "existing id or null", "description": "one line if new" },
   "target": { "name": "who/what is hunted or central (or null)", "id": "existing id or null", "type": "character|creature|item|location", "description": "2-3 sentences", "secret": "a GM-only truth" },
-  "ties": [ { "name": "existing place/faction/religion", "id": "existing id or null", "detail": "how it connects" } ],
+  "ties": [ { "name": "existing place/faction/religion/person", "id": "existing id or null", "relation": "short link from the main character's side, e.g. member of, serves, rival of, lives in", "detail": "how it connects" } ],
   "objectives": ["3-5 concrete steps"],
   "clues": ["2-4 clues the party can find"],
   "complications": ["1-3 things that make it harder"],
   "twist": "a GM-only twist",
   "reward": "fitting reward for the party level",
   "rumours": ["only for rumours: 4-6 rumours, otherwise []"],
+  "hooks": ["only for an NPC: 2-3 ways the party gets involved with them, otherwise []"],
   "new_entries": [ { "name": "", "type": "character|location|faction|item|creature|lore", "summary": "" } ]
 }`;
-  const user = `Create a ${k.label.toUpperCase()} for my game.
+  const npcExtra = req.kind === 'npc' ? `\nFor this NPC, the "target" is the character. Also give target these keys: "race", "role", "age", "alignment", "appearance" (1-2 sentences), "personality", "voice" (voice & mannerisms), "wants", "fears". Link them to several existing entries through "ties", each with a "relation".` : '';
+  const user = `Create a ${k.label.toUpperCase()} for my game.${npcExtra}
 Request: ${req.text || '(no extra details — surprise me)'}
 Tone: ${req.tone}. Party level: ${req.level}.
 
@@ -114,8 +116,10 @@ export function parseAI(text) {
   return {
     engine: 'ai', title: j.title || 'Untitled', hook: j.hook || '', summary: j.summary || '',
     giver: j.giver?.name ? { name: j.giver.name, id: valid(j.giver.id), description: j.giver.description || '' } : null,
-    target: j.target?.name ? { name: j.target.name, id: valid(j.target.id), type: TYPES[j.target.type] ? j.target.type : 'character', description: j.target.description || '', secret: j.target.secret || '' } : null,
-    ties: (j.ties || []).filter(t => t?.name).map(t => ({ name: t.name, id: valid(t.id), detail: t.detail || '' })),
+    target: j.target?.name ? { name: j.target.name, id: valid(j.target.id), type: TYPES[j.target.type] ? j.target.type : 'character', description: j.target.description || '', secret: j.target.secret || '',
+      ...Object.fromEntries(['race', 'role', 'age', 'alignment', 'appearance', 'personality', 'voice', 'wants', 'fears'].filter(k2 => j.target[k2]).map(k2 => [k2, String(j.target[k2])])) } : null,
+    ties: (j.ties || []).filter(t => t?.name).map(t => ({ name: t.name, id: valid(t.id) || W().entries.find(e => e.name.toLowerCase() === String(t.name).toLowerCase())?.id || null, rel: t.relation || '', detail: t.detail || '' })),
+    hooks: arr(j.hooks),
     objectives: arr(j.objectives), clues: arr(j.clues), complications: arr(j.complications), rumours: arr(j.rumours),
     twist: j.twist || '', reward: j.reward || '',
     newEntries: (j.new_entries || []).filter(n => n?.name && !W().entries.some(e => e.name.toLowerCase() === n.name.toLowerCase())).map(n => ({ name: n.name, type: TYPES[n.type] ? n.type : 'lore', summary: n.summary || '' })),
@@ -151,6 +155,7 @@ export function offlineStory(req) {
   const religion = ctx.religions[0] || ctx.ties.find(isReligion) || null;
   const faction = ctx.ties.find(t => t.type === 'faction' && !isReligion(t)) || ctx.factions.find(f => !isReligion(f)) || null;
   const tie = ctx.ties[0] || faction || religion;
+  if (req.kind === 'npc') return offlineNpc({ r, ctx, text, tone, where, spots, religion, faction });
   // read the request for a victim and a hiding place
   const vWord = text.match(/\b(priest|priestess|bishop|monk|merchant|noble|lord|lady|guard|child|smith|captain|magistrate|innkeeper|sailor|scholar|healer|knight)s?\b/)?.[1];
   const sWord = text.match(/\b(docks?|harbou?r|port|sewers?|market|temple|shrine|slums?|graveyard|cemetery|castle|keep|tavern|inn|warehouses?|catacombs|crypts?|forest|woods|swamp|marsh|mines?|caves?|ruins|tower|library|arena)\b/)?.[1];
@@ -267,4 +272,99 @@ export function offlineStory(req) {
     out.giver = null;
   }
   return out;
+}
+
+// ---------------- NPCs: a whole person, not just a name ----------------
+const NPC_ROLES = [
+  [/priest|cleric|acolyte|bishop|monk|nun|abbot|temple/, ['priest', 'acolyte', 'temple archivist', 'wandering monk'], 'tends the faithful of'],
+  [/merchant|trader|shop|peddler|vendor|broker/, ['merchant', 'spice trader', 'pawnbroker', 'travelling peddler'], 'trades in'],
+  [/innkeep|barkeep|tavern|inn\b|brew/, ['innkeeper', 'barkeep', 'brewer'], 'keeps an inn in'],
+  [/guard|watch|soldier|sergeant|captain|knight|warrior/, ['watch sergeant', 'gate guard', 'retired soldier', 'knight errant'], 'serves in'],
+  [/noble|lord|lady|baron|count|duke|heir|courtier/, ['minor noble', 'courtier', 'disinherited heir'], 'holds a house in'],
+  [/scholar|sage|librar|scribe|teacher|professor/, ['scholar', 'scribe', 'librarian', 'cartographer'], 'studies in'],
+  [/heal|herbal|doctor|physician|apothec|midwife/, ['healer', 'herbalist', 'apothecary', 'midwife'], 'tends the sick of'],
+  [/smith|forge|armou?r|craft|carpenter|mason/, ['blacksmith', 'armourer', 'stonemason', 'carpenter'], 'works in'],
+  [/sailor|fisher|ship|boat|harbou?r|dock/, ['sailor', 'fisher', 'harbour pilot', 'ferry captain'], 'works the waters of'],
+  [/mage|wizard|sorcer|warlock|witch|alchemist/, ['hedge wizard', 'alchemist', 'court mage', 'reclusive witch'], 'practises in'],
+  [/hunter|ranger|trapper|scout|guide/, ['hunter', 'trapper', 'wilderness guide'], 'hunts the land around'],
+  [/bard|minstrel|singer|actor|performer|poet/, ['bard', 'street performer', 'travelling actor'], 'performs in'],
+  [/farmer|miller|shepherd|peasant/, ['farmer', 'miller', 'shepherd'], 'farms near'],
+  [/beggar|urchin|orphan|street/, ['street urchin', 'beggar', 'rat-catcher'], 'scrapes by in'],
+  [/spy|informant|agent|assassin|thief|smuggl|criminal|fence/, ['informant', 'fence', 'smuggler', 'cutpurse'], 'lurks in'],
+];
+const RACES = ['human', 'human', 'human', 'human', 'elf', 'half-elf', 'dwarf', 'dwarf', 'halfling', 'halfling', 'gnome', 'half-orc', 'tiefling', 'dragonborn'];
+const BUILD = ['wiry', 'broad-shouldered', 'stooped', 'tall and gaunt', 'short and round', 'lean and weathered', 'heavyset', 'small and quick'];
+const FEATURE = ['a crooked nose broken more than once', 'a burn scar across one cheek', 'ink-stained fingers', 'a gap-toothed grin', 'braided silver hair', 'tattooed forearms', 'unsettlingly pale eyes', 'a carefully waxed moustache', 'calloused, scarred hands', 'a missing ear', 'freckles and wild red hair', 'rings on every finger'];
+const DRESS = ['a patched coat a size too big', 'faded finery that was expensive once', 'practical leathers, well oiled', 'robes that smell of incense', 'a hat with a ridiculous feather', 'a spotless apron', 'dark clothes that don’t catch the eye', 'a sailor’s salt-stained jacket'];
+const TRAITS = ['nervous', 'warm', 'suspicious', 'blunt', 'charming', 'pious', 'greedy', 'curious', 'proud', 'gloomy', 'cheerful', 'secretive', 'kind-hearted', 'short-tempered', 'patient', 'boastful', 'shy', 'sardonic', 'loyal', 'scheming'];
+const VOICE = ['speaks in a whisper and checks over their shoulder', 'laughs at their own jokes before the punchline', 'never makes eye contact', 'taps the table while thinking', 'quotes scripture at every chance', 'calls everyone “friend”, even enemies', 'has a thick accent from somewhere far away', 'answers questions with questions', 'cracks their knuckles when nervous', 'talks too fast when excited', 'hums old sea shanties', 'always eating something'];
+const FEARS = ['fire', 'deep water', 'being forgotten', 'the dark', 'losing their family', 'the gods’ judgement', 'poverty', 'magic they don’t understand', 'being found out', 'growing old', 'crowds', 'the sea'];
+
+function offlineNpc({ r, ctx, text, tone, where, spots, religion, faction }) {
+  const hit = NPC_ROLES.find(([re]) => re.test(text));
+  const [, roles, verb] = hit || r.pick(tone === 'Political' ? [NPC_ROLES[4], NPC_ROLES[14]] : tone === 'Mysterious' ? [NPC_ROLES[9], NPC_ROLES[5], NPC_ROLES[0]] : tone === 'Grim' ? [NPC_ROLES[14], NPC_ROLES[3], NPC_ROLES[13]] : tone === 'Comic' ? [NPC_ROLES[11], NPC_ROLES[2], NPC_ROLES[1]] : NPC_ROLES);
+  const roleWord = text.match(new RegExp(`\\b(${roles.map(x => x.split(' ').pop()).join('|')})\\b`))?.[1];
+  const role = roles.find(x => x.endsWith(roleWord || '\u0000')) || r.pick(roles);
+  const race = text.match(/\b(human|elf|elven|half-elf|dwarf|dwarven|halfling|gnome|half-orc|orc|tiefling|dragonborn|goblin)\b/)?.[1]?.replace(/elven$/, 'elf').replace(/dwarven$/, 'dwarf') || r.pick(RACES);
+  const asked = TRAITS.filter(t => text.includes(t));
+  const traits = [...new Set([...asked, ...r.shuffle(TRAITS.slice())])].slice(0, 2);
+  const age = r.pick(['young — barely twenty', 'in their thirties', 'middle-aged', 'grey and in their sixties', 'very old']);
+  const alignment = { Heroic: r.pick(['Lawful good', 'Neutral good', 'Chaotic good']), Grim: r.pick(['Neutral', 'Lawful evil', 'Chaotic neutral']), Mysterious: r.pick(['Neutral', 'True neutral', 'Chaotic neutral']), Political: r.pick(['Lawful neutral', 'Lawful evil', 'Neutral']), Comic: r.pick(['Chaotic good', 'Chaotic neutral']) }[tone] || 'Neutral';
+  const religious = /priest|acolyte|monk|archivist/.test(role);
+  const name = `${r.pick(FIRST)} ${r.pick(LAST)}`;
+  const local = ctx.people.filter(p => p !== ctx.ruler);
+  const friend = local.length ? r.pick(local) : null;
+  const ruler = ctx.ruler;
+  const workplace = spots[0];
+
+  const fixA = sTxt => sTxt.replace(/^(an?) (\w)/i, (m, a2, c) => `${/[aeiou]/i.test(c) ? 'An' : 'A'} ${c}`);
+  const build = r.pick(BUILD);
+  const appearance = `a ${build} ${race} with ${r.pick(FEATURE)}, wearing ${r.pick(DRESS)}.`;
+  const voice = r.pick(VOICE);
+  const wants = r.pick([
+    faction && `to rise in ${faction.name}’s favour`,
+    religion && (religious ? `to be named to high office in ${religion.name}` : `to atone for something ${religion.name} would never forgive`),
+    ruler && `to see ${ruler.name} brought down a peg`,
+    friend && `to pay back what they owe ${friend.name}`,
+    `to leave ${where} and never come back`, `to protect a younger sibling`, `to find out who burned their old home`, `to earn enough to buy their own place`, `to be remembered for something`,
+  ].filter(Boolean));
+  const fears = r.pick(FEARS);
+  const secret = r.pick([
+    faction ? `They secretly report everything they hear to ${faction.name}.` : `They pass everything they hear to a mysterious buyer.`,
+    religion ? `They lost their faith in ${religion.name} years ago and only pretend.` : `They stole the money that set them up here.`,
+    ruler ? `They are ${ruler.name}’s unacknowledged child.` : `They are hiding from a powerful family.`,
+    `They witnessed a murder near ${spots[1] || workplace} and told no one.`,
+    `They aren’t really ${an(race)} ${race} — it’s an illusion they keep up every day.`,
+  ]);
+  const desc = fixA(`${an(race)} ${race} ${role} who ${verb} ${where}, ${traits[0]} and ${traits[1]}. Most days they can be found at ${workplace}.`);
+
+  // who and what they're tied to, with the link written from their side
+  const ties = [];
+  if (ctx.loc) ties.push({ name: ctx.loc.name, id: ctx.loc.id, rel: /hunts|farms/.test(verb) ? 'lives near' : 'lives in', detail: `Their home and work.` });
+  for (const t of ctx.ties) {
+    const rel = isReligion(t) ? (religious ? 'serves' : r.pick(['worships', 'lapsed follower of', 'prays to'])) : t.type === 'faction' ? r.pick(['member of', 'informant for', 'owes money to', 'secretly opposes']) : t.type === 'character' ? r.pick(['old friend of', 'rival of', 'owes a favour to']) : 'knows the truth about';
+    ties.push({ name: t.name, id: t.id, rel, detail: isReligion(t) ? 'Their faith, for better or worse.' : 'Bound up in what they want.' });
+  }
+  if (!ctx.ties.length && faction) ties.push({ name: faction.name, id: faction.id, rel: r.pick(['member of', 'does business with', 'distrusts']), detail: 'A power in their corner of the world.' });
+  if (!ctx.ties.length && religion && religion !== faction) ties.push({ name: religion.name, id: religion.id, rel: religious ? 'serves' : 'worships', detail: 'Their faith.' });
+  if (ruler) ties.push({ name: ruler.name, id: ruler.id, rel: /guard|sergeant|soldier|knight|courtier|noble|heir/.test(role) ? 'serves' : r.pick(['distrusts', 'petitioned', 'fears']), detail: `Rules ${where}.` });
+  if (friend && !ties.some(t => t.id === friend.id)) ties.push({ name: friend.name, id: friend.id, rel: r.pick(['old friend of', 'rival of', 'sibling of', 'owes a favour to', 'in love with']), detail: 'Someone the party may already know.' });
+  // anyone named in their story gets linked too, so every name in the entry is a real link
+  const told = [wants, secret].join(' ');
+  for (const [e2, rel] of [[faction, 'has dealings with'], [religion, religious ? 'serves' : 'worships'], [ruler, 'knows'], [friend, 'knows']])
+    if (e2 && told.includes(e2.name) && !ties.some(t => t.id === e2.id)) ties.push({ name: e2.name, id: e2.id, rel, detail: 'Part of their story.' });
+  const memberOf = ties.find(t => t.rel === 'member of' && getEntry(t.id));
+  const target = { type: 'character', name, role, race: race[0].toUpperCase() + race.slice(1), age, alignment, status: 'Alive',
+    appearance: fixA(appearance), personality: `${traits[0][0].toUpperCase() + traits[0].slice(1)} and ${traits[1]}.`, voice: voice[0].toUpperCase() + voice.slice(1) + '.', wants: wants[0].toUpperCase() + wants.slice(1) + '.', fears: `${fears[0].toUpperCase() + fears.slice(1)}.`,
+    description: desc, secret, memberOf: memberOf ? getEntry(memberOf.id) : null };
+  const hooks = r.shuffle([
+    `Asks the party to quietly deliver a sealed letter to ${spots[1] || 'someone across town'}.`,
+    friend ? `Wants the party to find out what ${friend.name} is hiding.` : `Has heard a rumour about treasure under ${spots[2] || workplace}.`,
+    `Offers a discount (or a free drink) in exchange for a small favour.`,
+    faction ? `Needs protection — ${faction.name} has started asking questions about them.` : `Needs protection from someone they won’t name.`,
+    `Recognises one of the party from somewhere they shouldn’t.`,
+  ]).slice(0, 3);
+  for (const [e2, rel] of [[faction, 'has dealings with'], [friend, 'knows']])
+    if (e2 && hooks.join(' ').includes(e2.name) && !ties.some(t => t.id === e2.id)) ties.push({ name: e2.name, id: e2.id, rel, detail: 'Part of their story.' });
+  return { engine: 'offline', kind: 'npc', title: name, hook: `Find them at ${workplace}: ${appearance} ${voice[0].toUpperCase() + voice.slice(1)}.`, summary: '', giver: null, target, ties, hooks, reward: '', complications: [], clues: [], twist: '', rumours: [], newEntries: [], objectives: [] };
 }
