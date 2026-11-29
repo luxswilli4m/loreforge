@@ -1,3 +1,4 @@
+import { isCelestial, kindOf as kindOfPlace } from '../places.js';
 import { W, uid, save, formatDate, dateKey, eraFor, dayIndex, yearLength, getEntry, mentionsIn, allCalendars, calOf, convertDate, epochFor, TYPES } from '../store.js';
 import { esc, md, openModal, closeModal, confirmDialog, editorHTML, attachEditor, typeColor } from '../util.js';
 
@@ -285,7 +286,7 @@ function calendarDialog(main) {
   // edit copies of every calendar; the main one is always first
   const cals = JSON.parse(JSON.stringify(allCalendars()));
   let sel = Math.max(0, cals.findIndex(c => c.id === viewCalId));
-  const planets = w.entries.filter(e => e.type === 'cosmos').sort((a, b) => a.name.localeCompare(b.name));
+  const planets = w.entries.filter(e => e.type === 'location' && isCelestial(e) && !/universe|system/i.test(kindOfPlace(e))).sort((a, b) => a.name.localeCompare(b.name));
   const mainCal = () => cals[0];
   // year 1, day 1 of a planet's calendar, as a main-calendar date
   const startOf = c => { const hpd = +mainCal().hoursPerDay > 0 ? +mainCal().hoursPerDay : 24; const n = Math.floor((+c.epoch || 0) / hpd); const yl = mainCal().months.reduce((a, m) => a + (+m.days || 0), 0) || 1; const year = Math.floor(n / yl) + 1; let r = n - (year - 1) * yl, month = 0; while (month < mainCal().months.length - 1 && r >= +mainCal().months[month].days) { r -= +mainCal().months[month].days; month++; } return { year, month, day: r + 1 }; };
@@ -298,7 +299,7 @@ function calendarDialog(main) {
         <div class="row" style="gap:8px"><div><label>Calendar name</label><input id="cname" value="${esc(d.name || '')}" placeholder="${isMain ? 'Main calendar' : 'e.g. Kethian reckoning'}"></div>
           <div><label>Planet</label><select id="cplanet"><option value="">${isMain ? '— the main world —' : '— none —'}</option>${planets.map(p => `<option value="${p.id}" ${d.planetId === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
           <div style="max-width:150px"><label>Hours in a day</label><input id="chours" type="number" min="1" step="0.5" value="${+d.hoursPerDay || 24}"></div></div>
-        ${planets.length ? '' : '<p class="muted small">Planets and moons are Cosmos entries in the World Bible; add one there to tie a calendar to it.</p>'}
+        ${planets.length ? '' : '<p class="muted small">Planets and moons are Locations whose Kind is Planet, Moon and so on (the Cosmos star chart makes them); add one to tie a calendar to it.</p>'}
         <label>Months (name · days)</label>
         <div id="months">${d.months.map((x, i) => `<div class="field-row"><input data-mn="${i}" value="${esc(x.name)}"><input data-md="${i}" type="number" min="1" value="${x.days}"><button class="icon" data-mdel="${i}">✕</button></div>`).join('')}</div>
         <button class="small" id="addm">＋ Month</button> <span class="muted small">${d.months.reduce((a, x) => a + (+x.days || 0), 0)} days a year</span>

@@ -1,6 +1,7 @@
 // World Web: an interactive relationship map of every entry, with right-click tools.
 import { W, TYPES, mentionsIn, getEntry, newEntry, deleteEntry, save, uid } from '../store.js';
-import { esc, query, go, toast, openModal, closeModal, confirmDialog, contextMenu, closeContextMenu, editorHTML, attachEditor, REL_SUGGESTIONS, typeColor } from '../util.js';
+import { esc, query, go, rerender, toast, openModal, closeModal, confirmDialog, contextMenu, closeContextMenu, editorHTML, attachEditor, REL_SUGGESTIONS, typeColor } from '../util.js';
+import { renderTree } from './placetree.js';
 import { REL_KINDS, relKind, relColor, familyLink, parentOf, mapHref, relKindPicker, wireRelKindPicker } from '../hierarchy.js';
 
 const hidden = new Set();
@@ -148,10 +149,13 @@ export function render(main) {
   loadPrefs();
   const focusQ = query().focus;
   if (focusQ) opt.mode = 'web';
+  const modeBar = `<div class="seg small" id="wmode"><button data-wm="web" class="${opt.mode === 'web' ? 'on' : ''}">🕸️ Web</button><button data-wm="family" class="${opt.mode === 'family' ? 'on' : ''}">🌳 Family tree</button><button data-wm="tree" class="${opt.mode === 'tree' ? 'on' : ''}" title="Every place as a tree, from the cosmos down">🌌 Universe</button></div>`;
+  // the Universe tree is its own page; switching to or from it redraws the whole view
+  if (opt.mode === 'tree') return renderTree(main, { modeBar, onMode: (m, focus) => { opt.mode = m; savePrefs(); go(focus ? `#/graph?focus=${focus}` : '#/graph'); } });
   const relOpts = [['all', 'All relationships'], ['none', 'None (just the tree)'], ...Object.entries(REL_KINDS).map(([k, v]) => [k, v.label])];
   main.innerHTML = `
     <div class="page-head"><h1>World Web</h1>
-      <div class="seg small" id="wmode"><button data-wm="web" class="${opt.mode === 'web' ? 'on' : ''}">🕸️ Web</button><button data-wm="family" class="${opt.mode === 'family' ? 'on' : ''}">🌳 Family tree</button></div>
+      ${modeBar}
       <input id="find" placeholder="Find a node…" style="max-width:200px">
       <button id="relayout" title="Unpin everything and re-arrange">↺ Re-layout</button>
       <button class="primary" id="newnode">＋ New entry</button>
@@ -230,6 +234,7 @@ export function render(main) {
 
   main.querySelectorAll('[data-type]').forEach(b => b.onclick = () => { hidden.has(b.dataset.type) ? hidden.delete(b.dataset.type) : hidden.add(b.dataset.type); b.classList.toggle('on'); rebuild(); alpha = Math.max(alpha, 0.6); });
   main.querySelectorAll('[data-wm]').forEach(b => b.onclick = () => {
+    if (b.dataset.wm === 'tree') { opt.mode = 'tree'; savePrefs(); rerender(); return; }
     opt.mode = b.dataset.wm; main.querySelectorAll('[data-wm]').forEach(x => x.classList.toggle('on', x === b));
     selected = null; drawCard(); drawOpts(); rebuild(); if (opt.mode === 'family') fitFamily(); else fit();
   });

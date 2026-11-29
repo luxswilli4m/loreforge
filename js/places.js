@@ -1,0 +1,99 @@
+// One tree of places, from the whole cosmos down to a single room:
+//   The Cosmos (universe) → planes and dimensions (the Material Plane, the Feywild…) → star systems
+//   → stars, planets, moons → continents and realms → regions → cities → districts…
+// Everything in it is a Location; its Kind says what sort of place it is.
+// These helpers work on a world object directly (no app state), so the store can use them while loading.
+const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
+
+// kinds of place, roughly biggest first; used for suggestions and for spotting celestial places
+export const PLACE_KINDS = [
+  ['Universe', '🌌'], ['Plane', '🌀'], ['Demiplane', '✨'], ['Star system', '☀️'], ['Star', '⭐'], ['Black hole', '⚫'], ['Nebula', '🌫️'],
+  ['Planet', '🪐'], ['Gas giant', '🟠'], ['Dwarf planet', '🌑'], ['Moon', '🌙'], ['Asteroid belt', '☄️'], ['Comet', '☄️'], ['Space station', '🛰️'],
+  ['Continent', '🗺️'], ['Ocean', '🌊'], ['Realm', '👑'], ['Kingdom', '👑'], ['Duchy', '🏰'], ['Free city', '🏙️'], ['Region', '⛰️'], ['Province', '🗾'],
+  ['City', '🏙️'], ['Town', '🏘️'], ['Village', '🏡'], ['District', '🧱'], ['Landmark', '📍'], ['Building', '🏛️'], ['Dungeon', '🕳️'], ['Wilderness', '🌲'], ['Room', '🚪'],
+];
+export const CELESTIAL = /\b(universe|cosmos|plane|demiplane|dimension|star system|solar system|system|star|sun|black hole|nebula|galaxy|planet|world|gas giant|dwarf planet|moon|asteroid|comet|station)\b/i;
+export const PLANE_KIND = /\b(plane|demiplane|dimension)\b/i;
+export const PLANET_KIND = /\b(planet|world|gas giant|dwarf planet)\b/i;
+export const kindOf = e => (e?.fields || []).find(f => /^kind$/i.test(f.k))?.v || '';
+export const isCelestial = e => !!e && CELESTIAL.test(kindOf(e)) && !/realm|kingdom|city|town/i.test(kindOf(e));
+export function kindIcon(e) { const k = kindOf(e).toLowerCase(); const hit = PLACE_KINDS.find(([n]) => k === n.toLowerCase()) || PLACE_KINDS.find(([n]) => k.includes(n.toLowerCase())); return hit ? hit[1] : '📍'; }
+
+const LOC_FIELDS = ['Kind', 'Population', 'Ruler', 'Climate'];
+export function makePlace(w, name, kind, parentId = '', extra = {}) {
+  const now = Date.now();
+  const e = { id: uid(), type: 'location', name, summary: '', body: '', secret: '', tags: [], image: '', fields: LOC_FIELDS.map(k => ({ k, v: k === 'Kind' ? kind : '' })), created: now, updated: now, ...(parentId ? { parentId } : {}), ...extra };
+  w.entries.push(e);
+  return e;
+}
+
+// The Cosmos and the Material Plane: the top of the place tree, made the first time a world needs them
+export function ensureCosmosRoots(w) {
+  const cz = w.cosmos = w.cosmos || { bodies: [], links: [], systems: [] };
+  const byId = id => id && w.entries.find(e => e.id === id);
+  let root = byId(cz.rootId), mat = byId(cz.materialId);
+  if (!root) { root = w.entries.find(e => e.type === 'location' && /^universe$/i.test(kindOf(e))) || makePlace(w, cz.name || 'The Cosmos', 'Universe'); root.summary = root.summary || 'Everything there is: every plane, every star and every world.'; cz.rootId = root.id; }
+  if (!mat) { mat = w.entries.find(e => e.type === 'location' && /material plane/i.test(e.name)) || makePlace(w, 'The Material Plane', 'Plane', root.id); mat.summary = mat.summary || 'The physical universe of stars and worlds.'; cz.materialId = mat.id; }
+  if (!mat.parentId) mat.parentId = root.id;
+  root.parentId = '';
+  return { root, material: mat };
+}
+
+// A plane drawn inside a star system is moved out to a realm of its own in the star chart, centred on itself.
+// A plane that already has its own realm stays put (anything else can sit inside it, as in a system).
+export function separatePlanes(cz) {
+  for (const s of cz.systems) s.kind = s.kind || 'system';
+  let n = cz.systems.length;
+  for (const b of cz.bodies) {
+    if (b.kind !== 'plane' && b.kind !== 'demiplane') continue;
+    const home = cz.systems.find(s => s.id === b.systemId);
+    if (home && home.kind === 'plane') continue;
+    const a = n++ * 2.4, R = 900 + n * 60;
+    const ps = { id: uid(), name: b.name, color: b.color || '#c77dff', kind: 'plane', x: Math.cos(a) * R, y: -260 - (n % 3) * 80, z: Math.sin(a) * R, entryId: b.entryId || '' };
+    cz.systems.push(ps); b.systemId = ps.id; b.x = 0; b.y = 0; b.z = 0;
+    // anything orbiting the plane goes with it
+    for (const l of cz.links) if (l.kind === 'orbit' && l.a === b.id) { const o = cz.bodies.find(x => x.id === l.b); if (o) o.systemId = ps.id; }
+  }
+}
+
+// One-time upgrade: Cosmos entries become Locations, planes get their own place in the star chart,
+// and the tree is filled in from the top (cosmos → planes → systems → planets → realms).
+export function migrateCosmos(w) {
+  const cz = w.cosmos = w.cosmos || { bodies: [], links: [], systems: [] };
+  cz.bodies = cz.bodies || []; cz.systems = cz.systems || []; cz.links = cz.links || [];
+  const byId = id => id && w.entries.find(e => e.id === id);
+  // 1. the Cosmos category folds into Locations
+  for (const e of w.entries) {
+    if (e.type !== 'cosmos') continue;
+    e.type = 'location';
+    const old = e.fields || [];
+    const get = k => old.find(f => f.k.toLowerCase() === k.toLowerCase())?.v || '';
+    e.fields = [...LOC_FIELDS.map(k => ({ k, v: get(k) || (k === 'Kind' ? 'Planet' : '') })), ...old.filter(f => !LOC_FIELDS.some(k => k.toLowerCase() === f.k.toLowerCase()))];
+  }
+  if (Array.isArray(w.categories)) w.categories = w.categories.filter(c => c.key !== 'cosmos');
+  // 2. each plane or demiplane in the star chart becomes a realm of its own there, like a solar system
+  separatePlanes(cz);
+  // 3. the top of the tree, for any world that charts the heavens at all
+  const celestial = w.entries.filter(e => e.type === 'location' && isCelestial(e));
+  if (!celestial.length && !cz.bodies.length) return;
+  const { root, material } = ensureCosmosRoots(w);
+  const inChart = new Set([...cz.bodies.map(b => b.entryId), ...cz.systems.map(s => s.entryId)].filter(Boolean));
+  for (const e of celestial) {
+    if (e === root || e === material || e.parentId || inChart.has(e.id)) continue;
+    const k = kindOf(e);
+    if (PLANE_KIND.test(k)) e.parentId = root.id;
+    else if (/system|galaxy|nebula|black hole/i.test(k)) e.parentId = material.id;
+    else if (PLANET_KIND.test(k) || /star|sun/i.test(k)) e.parentId = material.id;
+  }
+  // 4. with only one planet, every realm that isn't inside anything belongs on it
+  const planets = w.entries.filter(e => e.type === 'location' && PLANET_KIND.test(kindOf(e)));
+  if (planets.length === 1) {
+    const planet = planets[0];
+    const mapPlace = id => { const m = w.maps.find(x => x.id === id); if (!m) return ''; if (m.placeId && byId(m.placeId)) return m.placeId; for (const mm of w.maps) for (const p of mm.pins || []) if (p.submapId === id && byId(p.entryId)) return p.entryId; for (const b of cz.bodies) if ((b.mapIds || []).includes(id) && byId(b.entryId)) return b.entryId; return ''; };
+    for (const e of w.entries) {
+      if (e.type !== 'location' || e === planet || e.parentId || isCelestial(e) || e === root || e === material) continue;
+      if (e.mapId && mapPlace(e.mapId) && mapPlace(e.mapId) !== e.id) continue;
+      e.parentId = planet.id;
+    }
+  }
+}

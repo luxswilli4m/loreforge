@@ -1,5 +1,6 @@
 import { dbAll, dbPut, dbDel, assetGet, assetPut } from './db.js';
 import { migrateRealms } from './realms.js';
+import { migrateCosmos } from './places.js';
 
 // The built-in categories (the World Web's master nodes). Each world can rename, recolour, reorder and add to them (world.categories).
 export const DEFAULT_TYPES = {
@@ -19,15 +20,17 @@ export const DEFAULT_TYPES = {
     fields: ['Kind', 'Inhabitants', 'Ruler', 'Reached by'] },
 };
 // categories features depend on: they can be renamed and restyled, but not removed
-export const CORE_TYPES = ['character', 'location', 'cosmos'];
+export const CORE_TYPES = ['character', 'location'];
+// planets, stars and planes used to be their own category; they are Locations now (see places.js)
+const RETIRED = ['cosmos'];
 // TYPES always reflects the open world's categories. A removed built-in still answers when asked for by name
 // (so anything that refers to it keeps working), but no longer appears in lists.
 const _types = {};
 export const TYPES = new Proxy(_types, { get: (t, k) => k in t ? t[k] : (typeof k === 'string' && DEFAULT_TYPES[k] ? { ...DEFAULT_TYPES[k], removed: true } : undefined) });
-export const defaultCategories = () => Object.entries(DEFAULT_TYPES).map(([key, t]) => ({ key, label: t.label, plural: t.plural, icon: t.icon, hex: t.hex, fields: [...t.fields] }));
+export const defaultCategories = () => Object.entries(DEFAULT_TYPES).filter(([key]) => !RETIRED.includes(key)).map(([key, t]) => ({ key, label: t.label, plural: t.plural, icon: t.icon, hex: t.hex, fields: [...t.fields] }));
 export function applyCategories(w = state.world) {
   for (const k of Object.keys(_types)) delete _types[k];
-  for (const c of (w && Array.isArray(w.categories) && w.categories.length ? w.categories : defaultCategories())) {
+  for (const c of (w && Array.isArray(w.categories) && w.categories.length ? w.categories : defaultCategories()).filter(c => !RETIRED.includes(c.key))) {
     const d = DEFAULT_TYPES[c.key];
     _types[c.key] = { label: c.label || d?.label || c.key, plural: c.plural || c.label || d?.plural || c.key, icon: c.icon || d?.icon || '🏷️',
       color: d && (!c.hex || c.hex === d.hex) ? d.color : (c.hex || '#9aa0b4'), hex: c.hex || d?.hex || '#9aa0b4', fields: Array.isArray(c.fields) ? c.fields : (d?.fields || []), custom: !d };
@@ -107,6 +110,8 @@ export function normalizeWorld(w) {
   if (!out.hierV) { migrateHierarchy(out); out.hierV = 1; }
   // realms and cities filed as factions become places, each ruled by its own faction
   if (out.hierV < 2) { migrateRealms(out); out.hierV = 2; }
+  // planets, stars and planes become Locations, in one tree: the cosmos → planes → systems → planets → realms…
+  if (out.hierV < 3) { migrateCosmos(out); out.hierV = 3; }
   return out;
 }
 

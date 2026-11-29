@@ -44,14 +44,25 @@ export function placeOfMap(mapId) {
   for (const mm of w.maps) for (const p of mm.pins || []) if (p.submapId === mapId && p.entryId && getEntry(p.entryId)) return p.entryId;
   return '';
 }
-// the World Bible entry of the solar system a cosmos body (linked to entry e) sits in
+// where a place in the star chart sits: a star system or plane belongs to the Cosmos (planes) or the Material Plane (systems);
+// a moon belongs to the world it orbits; anything else to the system or plane it is drawn in
 function systemOf(e) {
-  const cz = W().cosmos; if (!cz?.systems?.length) return '';
+  const cz = W().cosmos; if (!cz?.systems?.length && !cz?.bodies?.length) return '';
+  const ok = id => id && id !== e.id && getEntry(id) ? id : '';
+  if (e.id === cz.rootId) return '';
+  const own = (cz.systems || []).find(s => s.entryId === e.id);
+  if (own) return own.kind === 'plane' ? ok(cz.rootId) : ok(cz.materialId);
   const b = (cz.bodies || []).find(x => x.entryId === e.id); if (!b) return '';
+  if (b.kind === 'moon') {
+    const orbit = (cz.links || []).find(l => l.kind === 'orbit' && (l.b === b.id || l.a === b.id));
+    const host = orbit && cz.bodies.find(x => x.id === (orbit.b === b.id ? orbit.a : orbit.b));
+    if (host && host.kind !== 'star' && ok(host.entryId)) return host.entryId;
+  }
   const sys = cz.systems.find(s => s.id === b.systemId);
-  return sys?.entryId && sys.entryId !== e.id && getEntry(sys.entryId) ? sys.entryId : '';
+  return ok(sys?.entryId) || (sys?.kind === 'plane' ? ok(cz.rootId) : ok(cz.materialId));
 }
 function rawParent(e) {
+  if (e.parentId === '__top') return ''; // placed at the top level on purpose
   if (e.parentId && getEntry(e.parentId)) return e.parentId;
   const sp = systemOf(e); if (sp) return sp;
   if (e.type === 'character' || !e.mapId) return '';

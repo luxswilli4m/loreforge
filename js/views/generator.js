@@ -1,5 +1,6 @@
 import { W, uid, save, getMap, getEntry, newEntry, TYPES } from '../store.js';
 import { ensureGovernment } from '../realms.js';
+import { isCelestial, ensureCosmosRoots } from '../places.js';
 import { esc, query, go, toast, openModal, closeModal, promptDialog, pickFile, contextMenu, closeContextMenu } from '../util.js';
 import { openGlobe } from './globe.js';
 import { randomSeed, ensureFonts, drawFrame, drawCompass, drawScaleBar, drawCartouche, chaikin } from '../gen/core.js';
@@ -1375,9 +1376,9 @@ export function render(main) {
       <label class="check"><input type="checkbox" id="spins" checked> Add pins for ${isWorld ? 'every town and capital' : 'landmarks and districts'}</label>
       <label class="check"><input type="checkbox" id="sent" ${isWorld ? 'checked' : ''}> Create World Bible entries ${isWorld ? '(realms and towns as Locations, towns inside their realm)' : '(landmarks & districts as Locations)'}</label>
       ${isWorld ? `<label>This map is of</label>
-      <select id="splace"><option value="">— not set —</option><option value="__new">＋ A new planet entry (named after the map)</option>${['cosmos', 'location'].map(k => {
-        const list = W().entries.filter(x => x.type === k).sort((a, b) => a.name.localeCompare(b.name));
-        return list.length ? `<optgroup label="${TYPES[k].plural}">${list.map(x => `<option value="${x.id}" ${x.id === existing?.placeId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</optgroup>` : '';
+      <select id="splace"><option value="">— not set —</option><option value="__new">＋ A new planet entry (named after the map)</option>${[['Planets, moons & planes', x => isCelestial(x)], ['Other places', x => !isCelestial(x)]].map(([lab, test]) => {
+        const list = W().entries.filter(x => x.type === 'location' && test(x)).sort((a, b) => a.name.localeCompare(b.name));
+        return list.length ? `<optgroup label="${lab}">${list.map(x => `<option value="${x.id}" ${x.id === existing?.placeId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</optgroup>` : '';
       }).join('')}</select>
       <p class="small muted" style="margin:4px 0 0">Its realms become sub-places of this in the World Web, with their towns inside them.</p>` : ''}
       <label>Opens from a pin on</label>
@@ -1432,7 +1433,7 @@ export function render(main) {
     }
     // the planet / continent this map shows
     const placeFor = () => {
-      if (opts.place === '__new') { const pe = newEntry('cosmos', opts.name); pe.summary = 'A world.'; const kf = pe.fields.find(f => f.k === 'Kind'); if (kf) kf.v = 'Planet'; return pe.id; }
+      if (opts.place === '__new') { const pe = newEntry('location', opts.name); pe.summary = 'A world.'; const kf = pe.fields.find(f => f.k === 'Kind'); if (kf) kf.v = 'Planet'; pe.parentId = ensureCosmosRoots(w).material.id; return pe.id; }
       return opts.place || '';
     };
     if (opts.update) {

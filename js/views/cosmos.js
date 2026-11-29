@@ -3,8 +3,11 @@
 import { W, uid, save, getMap, getEntry, newEntry, TYPES } from '../store.js';
 import { esc, md, openModal, closeModal, confirmDialog, editorHTML, attachEditor, typeColor, toast, contextMenu, closeContextMenu, go } from '../util.js';
 import * as A from '../assets.js';
+import { ensureCosmosRoots, separatePlanes } from '../places.js';
 
-const KINDS = { star: ['☀️', 'Star'], planet: ['🪐', 'World'], moon: ['🌙', 'Moon'], plane: ['🌀', 'Plane'], demiplane: ['✨', 'Demiplane'], other: ['☄️', 'Other'] };
+// what a celestial body can be (the label is also its Kind in the World Bible)
+const KINDS = { star: ['☀️', 'Star'], planet: ['🪐', 'Planet'], gasgiant: ['🟠', 'Gas giant'], dwarf: ['🌑', 'Dwarf planet'], moon: ['🌙', 'Moon'], asteroids: ['☄️', 'Asteroid belt'], comet: ['💫', 'Comet'],
+  nebula: ['🌫️', 'Nebula'], blackhole: ['⚫', 'Black hole'], station: ['🛰️', 'Space station'], plane: ['🌀', 'Plane'], demiplane: ['✨', 'Demiplane'], other: ['✦', 'Other'] };
 const LINKS = { portal: ['🌀', 'Portal', '#c77dff'], route: ['🚀', 'Route', '#5fa8d3'], orbit: ['🪐', 'Orbit', '#9aa4b8'], bond: ['🔗', 'Bond', '#d4a24c'] };
 const COLORS = ['#e9c46a', '#5fa8d3', '#81b29a', '#e07a5f', '#c77dff', '#9aa4b8', '#f4a261', '#2a9d8f', '#e76f51', '#a8dadc'];
 
@@ -12,7 +15,8 @@ const cam = { yaw: 0.6, pitch: 0.35, dist: 420, tx: 0, ty: 0, tz: 0, spin: true 
 let selected = null; // { kind: 'body' | 'link', id }
 
 const kindOf = b => { const k = KINDS[b.kind] || KINDS.other; return b.typeName ? ['✦', b.typeName] : k; };
-const bodyR = b => b.kind === 'star' ? 10 + b.size * 2.6 : b.kind === 'moon' ? 3 + b.size * 1.1 : 4 + b.size * 2;
+const bodyR = b => b.kind === 'star' || b.kind === 'blackhole' ? 10 + b.size * 2.6 : b.kind === 'moon' || b.kind === 'station' || b.kind === 'comet' ? 3 + b.size * 1.1 : b.kind === 'gasgiant' || b.kind === 'nebula' || b.kind === 'asteroids' ? 6 + b.size * 2.6 : b.kind === 'dwarf' ? 3 + b.size * 1.4 : 4 + b.size * 2;
+const isPlaneSys = sy => sy?.kind === 'plane';
 
 export function render(main) {
   const w = W(), cz = w.cosmos;
@@ -30,13 +34,13 @@ export function render(main) {
   const P = b => { if (cur !== 'all') return [b.x, b.y, b.z]; const sy = sysOf(b.systemId) || { x: 0, y: 0, z: 0 }; return [sy.x + b.x * U, sy.y + b.y * U, sy.z + b.z * U]; };
   const byName = () => [...cz.systems].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
   const sysBar = () => `<div class="cz-systems" id="sysbar">
-      <button data-sys="all" class="${cur === 'all' ? 'on' : ''}" title="Every solar system at once">🌌 Universe</button>
-      ${cz.systems.length ? `<div class="sys-pick"><button id="sysbtn" class="${cur !== 'all' ? 'on' : ''}" title="Choose a solar system">${cur !== 'all' && sysOf(cur) ? `<span class="cz-sys-dot" style="background:${esc(sysOf(cur).color || '#f4b740')};color:${esc(sysOf(cur).color || '#f4b740')}"></span>${esc(sysOf(cur).name)}` : '☀️ Solar systems'} ▾</button>
-        <div class="sys-drop hidden" id="sysdrop"><input id="sysq" placeholder="🔍 Search ${cz.systems.length} solar system${cz.systems.length === 1 ? '' : 's'}…" autocomplete="off"><div class="sys-list" id="syslist"></div></div></div>` : ''}
-      <button id="cz-addsys" title="Start a new, separate solar system">＋ Solar system</button></div>`;
+      <button data-sys="all" class="${cur === 'all' ? 'on' : ''}" title="Every star system and plane at once">🌌 Whole cosmos</button>
+      ${cz.systems.length ? `<div class="sys-pick"><button id="sysbtn" class="${cur !== 'all' ? 'on' : ''}" title="Choose a star system or plane">${cur !== 'all' && sysOf(cur) ? `<span class="cz-sys-dot" style="background:${esc(sysOf(cur).color || '#f4b740')};color:${esc(sysOf(cur).color || '#f4b740')}"></span>${isPlaneSys(sysOf(cur)) ? '🌀 ' : ''}${esc(sysOf(cur).name)}` : '☀️ Systems & planes'} ▾</button>
+        <div class="sys-drop hidden" id="sysdrop"><input id="sysq" placeholder="🔍 Search ${cz.systems.length} star system${cz.systems.length === 1 ? '' : 's'} and planes…" autocomplete="off"><div class="sys-list" id="syslist"></div></div></div>` : ''}
+      <button id="cz-addsys" title="A new star system, with its own star and worlds">＋ Star system</button><button id="cz-addplane" title="A plane or dimension of its own: the Feywild, the Shadowfell, a demiplane…">＋ Plane</button></div>`;
   main.innerHTML = `
     <div class="page-head"><h1>Cosmos</h1>${sysBar()}<span style="flex:1"></span>
-      <button id="cz-spin">${cam.spin ? '⏸ Pause' : '▶ Spin'}</button><button id="cz-link">＋ Connection</button><button class="primary" id="cz-add">＋ World or plane</button></div>
+      <button id="cz-spin">${cam.spin ? '⏸ Pause' : '▶ Spin'}</button><button id="cz-link">＋ Connection</button><button class="primary" id="cz-add" title="A star, planet, moon, comet, station… in the system on screen">＋ Celestial body</button></div>
     <div class="cosmos-shell">
       <div class="cosmos-stage" id="stage"><canvas></canvas><div class="tl-tip hidden" id="tip"></div>
         <div class="cz-hint-bar">Drag to turn · middle-drag to pan · scroll to zoom · right-click for options · Shift-drag a selected body to move it · double-click to focus</div>
@@ -89,10 +93,17 @@ export function render(main) {
     // in the universe view, name each solar system under its cluster
     if (cur === 'all') for (const sy of cz.systems) {
       const p = project(sy.x, sy.y - 70, sy.z, Wd, Hd); if (!p) continue;
-      const ring = []; for (let k = 0; k <= 60; k++) { const a = k / 60 * Math.PI * 2, q = project(sy.x + Math.cos(a) * 95, sy.y, sy.z + Math.sin(a) * 95, Wd, Hd); if (q) ring.push(q); }
-      c.beginPath(); ring.forEach((q, k) => k ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y)); c.strokeStyle = sy.color || '#f4b740'; c.globalAlpha = 0.25; c.lineWidth = 1; c.setLineDash([3, 6]); c.stroke(); c.setLineDash([]);
+      if (isPlaneSys(sy)) {
+        // a plane is a world apart: a glowing veil instead of a dotted orbit
+        const q = project(sy.x, sy.y, sy.z, Wd, Hd);
+        if (q) { const R = 120 * q.s, g = c.createRadialGradient(q.x, q.y, 0, q.x, q.y, R); g.addColorStop(0, (sy.color || '#c77dff') + '30'); g.addColorStop(0.7, (sy.color || '#c77dff') + '14'); g.addColorStop(1, (sy.color || '#c77dff') + '00'); c.fillStyle = g; c.beginPath(); c.arc(q.x, q.y, R, 0, Math.PI * 2); c.fill();
+          c.strokeStyle = sy.color || '#c77dff'; c.globalAlpha = 0.35; c.lineWidth = 1.2; c.setLineDash([12, 6]); c.lineDashOffset = -time * 8; c.beginPath(); c.arc(q.x, q.y, R * 0.8, 0, Math.PI * 2); c.stroke(); c.setLineDash([]); }
+      } else {
+        const ring = []; for (let k = 0; k <= 60; k++) { const a = k / 60 * Math.PI * 2, q = project(sy.x + Math.cos(a) * 95, sy.y, sy.z + Math.sin(a) * 95, Wd, Hd); if (q) ring.push(q); }
+        c.beginPath(); ring.forEach((q, k) => k ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y)); c.strokeStyle = sy.color || '#f4b740'; c.globalAlpha = 0.25; c.lineWidth = 1; c.setLineDash([3, 6]); c.stroke(); c.setLineDash([]);
+      }
       c.globalAlpha = 0.9; c.font = '700 14px "Cormorant Garamond", Georgia, serif'; c.textAlign = 'center'; c.fillStyle = '#e8ecff'; c.strokeStyle = 'rgba(0,0,0,.7)'; c.lineWidth = 3;
-      const lab = sy.name.toUpperCase(); c.strokeText(lab, p.x, p.y + 30); c.fillText(lab, p.x, p.y + 30); c.globalAlpha = 1;
+      const lab = (isPlaneSys(sy) ? '🌀 ' : '') + sy.name.toUpperCase(); c.strokeText(lab, p.x, p.y + 30); c.fillText(lab, p.x, p.y + 30); c.globalAlpha = 1;
     }
     // connections
     linkProj = [];
@@ -165,12 +176,33 @@ export function render(main) {
         c.globalAlpha = 0.75; c.stroke();
       }
       c.globalAlpha = 1; c.fillStyle = '#fff'; c.beginPath(); c.arc(0, 0, Math.max(1.5, r * 0.18), 0, Math.PI * 2); c.fill();
+    } else if (b.kind === 'blackhole') {
+      c.translate(x, y); c.rotate(time * 0.6);
+      for (let k = 0; k < 3; k++) { c.strokeStyle = k ? col + '66' : col; c.lineWidth = Math.max(1, r * (0.35 - k * 0.1)); c.beginPath(); c.ellipse(0, 0, r * (1.5 + k * 0.35), r * (0.45 + k * 0.1), 0.3, 0, Math.PI * 2); c.stroke(); }
+      const gh = c.createRadialGradient(0, 0, r * 0.6, 0, 0, r * 1.3); gh.addColorStop(0, '#000'); gh.addColorStop(0.75, '#000'); gh.addColorStop(1, col + '00');
+      c.fillStyle = gh; c.beginPath(); c.arc(0, 0, r * 1.3, 0, Math.PI * 2); c.fill();
+    } else if (b.kind === 'nebula') {
+      for (let k = 0; k < 6; k++) { const a = k * 1.05 + time * 0.05, rr = r * (0.5 + (k % 3) * 0.3), gx = x + Math.cos(a) * r * 0.5, gy = y + Math.sin(a * 1.3) * r * 0.35; const g = c.createRadialGradient(gx, gy, 0, gx, gy, rr * 1.4); g.addColorStop(0, col + '66'); g.addColorStop(1, col + '00'); c.fillStyle = g; c.beginPath(); c.arc(gx, gy, rr * 1.4, 0, Math.PI * 2); c.fill(); }
+      c.fillStyle = '#fff'; for (let k = 0; k < 5; k++) { c.globalAlpha = 0.5 + 0.5 * Math.sin(time * 2 + k); c.fillRect(x + Math.cos(k * 2.4) * r * 0.6, y + Math.sin(k * 1.7) * r * 0.4, 1.6, 1.6); }
+    } else if (b.kind === 'asteroids') {
+      c.translate(x, y); c.rotate(time * 0.15); c.fillStyle = col;
+      for (let k = 0; k < 46; k++) { const a = k * 0.137 * Math.PI * 2 + (k % 7) * 0.05, rr = r * (1.1 + ((k * 37) % 10) / 22); c.globalAlpha = 0.5 + ((k * 13) % 10) / 20; c.beginPath(); c.arc(Math.cos(a) * rr, Math.sin(a) * rr * 0.4, Math.max(0.8, r * 0.05 * (1 + (k % 3))), 0, Math.PI * 2); c.fill(); }
+    } else if (b.kind === 'comet') {
+      const tl = c.createLinearGradient(x, y, x + r * 7, y - r * 2); tl.addColorStop(0, col + 'cc'); tl.addColorStop(1, col + '00');
+      c.fillStyle = tl; c.beginPath(); c.moveTo(x, y - r * 0.7); c.quadraticCurveTo(x + r * 4, y - r * 2.2, x + r * 7, y - r * 2.4); c.quadraticCurveTo(x + r * 4, y - r * 0.6, x, y + r * 0.7); c.fill();
+      const g = c.createRadialGradient(x, y, 0, x, y, r * 1.3); g.addColorStop(0, '#ffffff'); g.addColorStop(0.5, col); g.addColorStop(1, col + '00'); c.fillStyle = g; c.beginPath(); c.arc(x, y, r * 1.3, 0, Math.PI * 2); c.fill();
+    } else if (b.kind === 'station') {
+      c.translate(x, y); c.rotate(time * 0.3);
+      c.strokeStyle = '#c8d0e0'; c.lineWidth = Math.max(1, r * 0.25); c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.stroke();
+      c.fillStyle = col; c.fillRect(-r * 0.35, -r * 0.35, r * 0.7, r * 0.7);
+      c.fillStyle = Math.sin(time * 4) > 0 ? '#ff6a6a' : '#6aff9a'; c.beginPath(); c.arc(r, 0, Math.max(1.2, r * 0.18), 0, Math.PI * 2); c.fill();
     } else {
       const g0 = c.createRadialGradient(x, y, r, x, y, r * 1.6); g0.addColorStop(0, col + '55'); g0.addColorStop(1, 'rgba(0,0,0,0)');
       c.fillStyle = g0; c.beginPath(); c.arc(x, y, r * 1.6, 0, Math.PI * 2); c.fill();
       const g = c.createRadialGradient(x - r * 0.4, y - r * 0.4, r * 0.1, x, y, r * 1.05);
       g.addColorStop(0, '#ffffff'); g.addColorStop(0.18, col); g.addColorStop(0.75, shade(col, -0.45)); g.addColorStop(1, '#05060c');
       c.fillStyle = g; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+      if (b.kind === 'gasgiant') { c.save(); c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.clip(); c.globalAlpha = 0.28; c.fillStyle = shade(col, -0.35); for (let k = -3; k <= 3; k++) { c.fillRect(x - r, y + k * r * 0.28 - r * 0.06, r * 2, r * 0.1 + Math.abs(k) * 0.4); } c.restore(); }
       if (b.rings) {
         c.strokeStyle = col; c.globalAlpha = 0.7; c.lineWidth = Math.max(1, r * 0.12);
         c.beginPath(); c.ellipse(x, y, r * 1.8, r * 0.45, -0.35, 0, Math.PI * 2); c.stroke();
@@ -313,9 +345,9 @@ export function render(main) {
       { icon: '🎯', label: 'Focus', action: () => { if (cur === 'all') switchTo(b.systemId); cam.focus = [b.x, b.y, b.z]; cam.dist = Math.max(120, Math.min(cam.dist, 260)); } },
       '-',
       ent ? { icon: '📖', label: `Open “${ent.name}”`, action: () => go(`#/entry/${ent.id}`) }
-        : { icon: '📖', label: 'Add to the World Bible', action: () => { const e2 = newEntry('cosmos', b.name); const kf = e2.fields.find(f => f.k === 'Kind'); if (kf) kf.v = kindOf(b)[1]; e2.summary = (b.desc || '').split('\n')[0].slice(0, 200); b.entryId = e2.id; save(); drawSide(); toast(`Added ${b.name} to the World Bible`); } },
+        : { icon: '📖', label: 'Add to the World Bible', action: () => { ensureCosmosRoots(w); const e2 = newEntry('location', b.name); const kf = e2.fields.find(f => f.k === 'Kind'); if (kf) kf.v = kindOf(b)[1]; e2.summary = (b.desc || '').split('\n')[0].slice(0, 200); b.entryId = e2.id; save(); drawSide(); toast(`Added ${b.name} to the World Bible`); } },
       ...maps.slice(0, 3).map(m => ({ icon: '🗺️', label: `Open map: ${m.name}`, action: () => go(`#/map/${m.id}`) })),
-      ...(others.length ? ['-', ...others.slice(0, 6).map(s2 => ({ icon: '☀️', label: `Move to ${s2.name}`, action: () => { b.systemId = s2.id; save(); toast(`${b.name} moved to ${s2.name}`); render(main); } }))] : []),
+      ...(others.length ? ['-', ...others.slice(0, 6).map(s2 => ({ icon: '☀️', label: `Move to ${isPlaneSys(s2) ? '🌀 ' : ''}${s2.name}`, action: () => { b.systemId = s2.id; save(); toast(`${b.name} moved to ${s2.name}`); render(main); } }))] : []),
       '-',
       { icon: '🗑', label: 'Remove from the cosmos', danger: true, action: async () => {
         if (!(await confirmDialog(`Remove “${b.name}” from the cosmos? (Its maps are kept.)`))) return;
@@ -323,7 +355,7 @@ export function render(main) {
       } },
     ]);
   }
-  cv.addEventListener('wheel', e => { e.preventDefault(); cam.dist = Math.max(60, Math.min(2200, cam.dist * Math.exp(e.deltaY * 0.0012))); }, { passive: false });
+  cv.addEventListener('wheel', e => { e.preventDefault(); cam.dist = Math.max(60, Math.min(4000, cam.dist * Math.exp(e.deltaY * 0.0012))); }, { passive: false });
 
   // ---------- side panel ----------
   function drawSide() {
@@ -362,13 +394,13 @@ export function render(main) {
       const sy = cur === 'all' ? null : sysOf(cur);
       const list = vis();
       if (cur === 'all') {
-        side.innerHTML = `<h4>🌌 The universe</h4>
-          ${cz.systems.length ? `<ul class="link-list">${cz.systems.map(x => { const n = cz.bodies.filter(b => b.systemId === x.id).length; return `<li><a href="#" data-go-sys="${x.id}"><span class="cz-dot" style="background:${esc(x.color || '#f4b740')}"></span>☀️ ${esc(x.name)}</a><span class="muted small">${n} bod${n === 1 ? 'y' : 'ies'}</span></li>`; }).join('')}</ul>` : '<p class="small muted">No solar systems yet.</p>'}
-          <p class="small muted">Double-click any world to fly into its solar system. Portals between systems show up here as long lines.</p>
-          <button id="cz-addsys2">＋ New solar system</button>`;
+        side.innerHTML = `<h4>🌌 The whole cosmos</h4>
+          ${cz.systems.length ? `<ul class="link-list">${cz.systems.map(x => { const n = cz.bodies.filter(b => b.systemId === x.id).length; return `<li><a href="#" data-go-sys="${x.id}"><span class="cz-dot" style="background:${esc(x.color || '#f4b740')}"></span>${isPlaneSys(x) ? '🌀' : '☀️'} ${esc(x.name)}</a><span class="muted small">${n} bod${n === 1 ? 'y' : 'ies'}</span></li>`; }).join('')}</ul>` : '<p class="small muted">No solar systems yet.</p>'}
+          <p class="small muted">Star systems sit inside the Material Plane; each plane or dimension is a realm of its own (🌀). Double-click anything to fly into it. Portals between them show as long lines.</p>
+          <div class="row" style="gap:6px"><button id="cz-addsys2">＋ Star system</button><button id="cz-addplane2">＋ Plane</button></div>`;
       } else {
         const ent = getEntry(sy?.entryId);
-        side.innerHTML = `<h4>☀️ Solar system</h4>
+        side.innerHTML = `<h4>${isPlaneSys(sy) ? '🌀 Plane' : '☀️ Star system'}</h4>
           <h2 style="margin:0 0 6px;font-family:var(--display)"><span class="cz-dot" style="background:${esc(sy?.color || '#f4b740')}"></span>${esc(sy?.name || 'This system')}</h2>
           ${ent ? `<p class="small">📖 <a class="mention" style="--tc:${typeColor(ent.type)}" href="#/entry/${ent.id}">${esc(ent.name)}</a></p>` : sy ? `<p class="small muted" style="margin:0 0 6px">Not in the World Bible yet. <button class="small" id="sys-entry">＋ Add it</button></p>` : ''}
           ${list.length ? `<ul class="link-list">${list.map(b => `<li><a href="#" data-sel-body="${b.id}"><span class="cz-dot" style="background:${esc(b.color)}"></span>${kindOf(b)[0]} ${esc(b.name)}</a>${b.mapIds?.length ? ` <span class="muted small">· ${b.mapIds.length} map${b.mapIds.length > 1 ? 's' : ''}</span>` : ''}</li>`).join('')}</ul>` : '<p class="small muted">Nothing charted in this system yet — use ＋ World or plane.</p>'}
@@ -376,7 +408,7 @@ export function render(main) {
           <label>Key</label>
           <p class="small" style="margin:0">${Object.values(LINKS).map(([i, n, c]) => `<span style="color:${c}">━</span> ${i} ${n}`).join(' &nbsp; ')}</p>
           <p class="small muted">A gold dot on a world means it has maps attached. Click any world to see them.</p>`;
-        side.querySelector('#sys-entry')?.addEventListener('click', () => { const e = newEntry('cosmos', sy.name); const kf = e.fields.find(f => f.k === 'Kind'); if (kf) kf.v = 'Solar system'; sy.entryId = e.id; save(); drawSide(); toast(`Added ${sy.name} to the World Bible`); });
+        side.querySelector('#sys-entry')?.addEventListener('click', () => { ensureCosmosRoots(w); const e = newEntry('location', sy.name); const kf = e.fields.find(f => f.k === 'Kind'); if (kf) kf.v = sy.kind === 'plane' ? 'Plane' : 'Star system'; sy.entryId = e.id; save(); drawSide(); toast(`Added ${sy.name} to the World Bible`); });
         side.querySelector('#sys-edit')?.addEventListener('click', () => systemDialog(sy));
         side.querySelector('#sys-del')?.addEventListener('click', async () => {
           const n = cz.bodies.filter(b => b.systemId === sy.id).length, other = cz.systems.find(x => x !== sy);
@@ -387,6 +419,7 @@ export function render(main) {
       }
       side.querySelectorAll('[data-go-sys]').forEach(a => a.onclick = e => { e.preventDefault(); switchTo(a.dataset.goSys); });
       side.querySelector('#cz-addsys2')?.addEventListener('click', () => systemDialog(null));
+      side.querySelector('#cz-addplane2')?.addEventListener('click', () => systemDialog(null, 'plane'));
     }
     side.querySelectorAll('[data-sel-body]').forEach(a => a.onclick = e => {
       e.preventDefault(); const b = cz.bodies.find(x => x.id === a.dataset.selBody); if (!b) return;
@@ -403,14 +436,14 @@ export function render(main) {
     if (!d.systemId) d.systemId = ensureSystem().id;
     d.mapIds = d.mapIds || [];
     let custom = !!d.typeName;
-    openModal(`<h2>${isNew ? 'Add to the cosmos' : 'Edit ' + esc(body.name)}</h2>
+    openModal(`<h2>${isNew ? 'New celestial body' : 'Edit ' + esc(body.name)}</h2>
       <label>Name</label><input id="bn" value="${esc(d.name)}" placeholder="e.g. Vael, the Feywild, the Silver Moon" autofocus>
       <div class="row"><div><label>Type</label><select id="bt">${Object.entries(KINDS).map(([k, [i, l]]) => `<option value="${k}" ${!custom && d.kind === k ? 'selected' : ''}>${i} ${l}</option>`).join('')}
           <option value="__custom" ${custom ? 'selected' : ''}>✦ Custom…</option></select></div>
         <div style="flex:0 0 84px"><label>Colour</label><input type="color" id="bc" value="${esc(d.color)}"></div></div>
       <div id="bcustom" class="row ${custom ? '' : 'hidden'}"><div><label>Custom type name</label><input id="btn" value="${esc(d.typeName || '')}" placeholder="e.g. Shard, Dreamscape, Prison plane"></div>
         <div><label>Looks like</label><select id="blook">${Object.entries(KINDS).filter(([k]) => k !== 'other').map(([k, [i, l]]) => `<option value="${k}" ${d.kind === k ? 'selected' : ''}>${i} ${l}</option>`).join('')}</select></div></div>
-      ${cz.systems.length > 1 ? `<label>Solar system</label><select id="bsys">${cz.systems.map(x => `<option value="${x.id}" ${x.id === d.systemId ? 'selected' : ''}>☀️ ${esc(x.name)}</option>`).join('')}</select>` : ''}
+      ${cz.systems.length > 1 ? `<label>In</label><select id="bsys">${cz.systems.map(x => `<option value="${x.id}" ${x.id === d.systemId ? 'selected' : ''}>${isPlaneSys(x) ? '🌀' : '☀️'} ${esc(x.name)}</option>`).join('')}</select>` : ''}
       <label>Size <span class="val" id="bsv">${d.size}</span></label><input type="range" id="bs" min="1" max="10" value="${d.size}">
       <label class="check"><input type="checkbox" id="br" ${d.rings ? 'checked' : ''}> Rings</label>
 
@@ -467,7 +500,7 @@ export function render(main) {
       $('#esearch').addEventListener('input', searchEntries);
       const newEntryFlow = () => {
         const name = $('#esearch').value.trim() || $('#bn').value.trim() || 'New place';
-        const typeChoices = Object.entries(TYPES).map(([k, t]) => `<option value="${k}" ${k === 'cosmos' ? 'selected' : ''}>${t.icon} ${t.label}</option>`).join('');
+        const typeChoices = Object.entries(TYPES).map(([k, t]) => `<option value="${k}" ${k === 'location' ? 'selected' : ''}>${t.icon} ${t.label}</option>`).join('');
         // small inline form instead of another dialog, so nothing typed so far is lost
         $('#eres').innerHTML = `<div class="pick-new"><label>New entry name</label><input id="nen" value="${esc(name)}">
           <label>Entry type</label><select id="net">${typeChoices}</select>
@@ -491,6 +524,7 @@ export function render(main) {
             const kf = ent.fields.find(f => f.k === 'Kind');
             if (kf) kf.v = custom ? ($('#btn').value.trim() || 'Custom') : (KINDS[$('#bt').value] || KINDS.other)[1];
             ent.tags = [...(ent.tags || []), 'cosmos'];
+            if (ent.type === 'location') ensureCosmosRoots(w);
             save();
             d.entryId = ent.id; $('#esearch').value = ''; $('#eres').classList.add('hidden'); drawEntry();
             toast(`Created “${ent.name}” in the World Bible`);
@@ -508,6 +542,7 @@ export function render(main) {
           d.color = $('#bc').value; d.size = +$('#bs').value; d.rings = $('#br').checked;
           if ($('#bsys')) d.systemId = $('#bsys').value;
           if (isNew) cz.bodies.push(d); else Object.assign(body, d);
+          const before = cz.systems.length; separatePlanes(cz); if (cz.systems.length > before) { cz.current = d.systemId; toast(`${d.name} is a plane, so it now has a realm of its own in the chart`); }
           save(); selected = { kind: 'body', id: d.id };
         }
         closeModal();
@@ -562,35 +597,40 @@ export function render(main) {
     const L = (a, b, kind, label) => cz.links.push({ id: uid(), a: a.id, b: b.id, kind, label, desc: '' });
     L(sun, home, 'orbit', 'Home orbit'); L(home, moon, 'orbit', 'Lunar orbit'); L(sun, giant, 'orbit', 'Outer orbit');
     L(home, fey, 'portal', 'The fairy rings'); L(home, shadow, 'portal', 'The Drowned Gate'); L(fey, astral, 'portal', 'The Dream Stair'); L(shadow, astral, 'bond', 'Where the dead drift');
-    save(); selected = { kind: 'body', id: home.id };
+    separatePlanes(cz); save(); selected = { kind: "body", id: home.id };
     render(main);
   }
 
   function switchTo(id) {
     cz.current = id; save();
-    if (id === 'all') { cam.focus = [0, 0, 0]; cam.dist = Math.min(2200, 520 + 260 * cz.systems.length); }
+    if (id === 'all') { const far = Math.max(300, ...cz.systems.map(x => Math.hypot(x.x || 0, x.y || 0, x.z || 0))); cam.focus = [0, 0, 0]; cam.dist = Math.min(4000, far * 1.9 + 300); }
     else { cam.focus = [0, 0, 0]; cam.dist = 420; }
     cam.tx = cam.ty = cam.tz = 0;
     selected = null; render(main);
   }
   // a new solar system: its own star, its own place in the universe, and (optionally) a World Bible entry
-  function systemDialog(sys) {
-    const isNew = !sys;
-    openModal(`<h2>${isNew ? '☀️ New solar system' : 'Edit ' + esc(sys.name)}</h2>
-      <label>Name</label><input id="sn" value="${esc(sys?.name || '')}" placeholder="e.g. The Verdant Reach, the Twin Suns" autofocus>
-      <div class="row"><div><label>Star colour</label><input type="color" id="sc" value="${esc(sys?.color || ['#f4b740', '#ff7a4a', '#8ec5ff', '#ffe9a8', '#c77dff'][cz.systems.length % 5])}"></div><div></div></div>
-      ${isNew ? `<label class="check"><input type="checkbox" id="sstar" checked> Put a star at its centre</label>
-      <label class="check"><input type="checkbox" id="sent" checked> Add it to the World Bible (planets you link go inside it in the World Web)</label>` : ''}
+  function systemDialog(sys, mode) {
+    const isNew = !sys, plane = isNew ? mode === 'plane' : isPlaneSys(sys);
+    openModal(`<h2>${isNew ? (plane ? '🌀 New plane or dimension' : '☀️ New star system') : 'Edit ' + esc(sys.name)}</h2>
+      ${plane && isNew ? '<p class="muted small">A plane sits apart from the star systems of the Material Plane, as its own realm in the chart: the Feywild, the Shadowfell, an elemental plane, a demiplane. Its places sit inside it in the World Bible.</p>' : ''}
+      <label>Name</label><input id="sn" value="${esc(sys?.name || '')}" placeholder="${plane ? 'e.g. The Feywild, the Plane of Fire, the Dreaming' : 'e.g. The Verdant Reach, the Twin Suns'}" autofocus>
+      <div class="row"><div><label>${plane ? 'Colour' : 'Star colour'}</label><input type="color" id="sc" value="${esc(sys?.color || (plane ? ['#c77dff', '#4cc9a0', '#6a7bd8', '#e05a8a'][cz.systems.length % 4] : ['#f4b740', '#ff7a4a', '#8ec5ff', '#ffe9a8', '#c77dff'][cz.systems.length % 5]))}"></div><div></div></div>
+      ${isNew ? `<label class="check"><input type="checkbox" id="sstar" checked> ${plane ? 'Show the plane itself at its centre' : 'Put a star at its centre'}</label>
+      <label class="check"><input type="checkbox" id="sent" checked> Add it to the World Bible (${plane ? 'it sits inside the Cosmos, beside the Material Plane' : 'inside the Material Plane; its worlds sit inside it'})</label>` : ''}
       <div class="modal-actions"><button data-a="no">Cancel</button><button class="primary" data-a="yes">${isNew ? 'Create' : 'Save'}</button></div>`, m => {
       const done = () => {
-        const name = m.querySelector('#sn').value.trim() || 'New system', color = m.querySelector('#sc').value;
+        const name = m.querySelector('#sn').value.trim() || (plane ? 'New plane' : 'New system'), color = m.querySelector('#sc').value;
         if (!isNew) { sys.name = name; sys.color = color; const e = getEntry(sys.entryId); if (e && e.name !== name && confirm(`Rename its World Bible entry to “${name}” too?`)) e.name = name; save(); closeModal(); render(main); return; }
-        ensureSystem();
-        const i = cz.systems.length, a = i * 2.4;
-        const ns = { id: uid(), name, color, x: Math.cos(a) * (420 + i * 120), y: (i % 2 ? 1 : -1) * 40, z: Math.sin(a) * (420 + i * 120), entryId: '' };
-        if (m.querySelector('#sent').checked) { const e = newEntry('cosmos', name); const kf = e.fields.find(f => f.k === 'Kind'); if (kf) kf.v = 'Solar system'; ns.entryId = e.id; }
+        if (!plane) ensureSystem();
+        // star systems spread round the middle; planes float apart, in a ring above
+        const i = cz.systems.length, a = i * 2.4, R = plane ? 1000 + i * 60 : 420 + i * 120;
+        const ns = { id: uid(), name, color, kind: plane ? 'plane' : 'system', x: Math.cos(a) * R, y: plane ? -300 - (i % 3) * 90 : (i % 2 ? 1 : -1) * 40, z: Math.sin(a) * R, entryId: '' };
+        if (m.querySelector('#sent').checked) { ensureCosmosRoots(w); const e = newEntry('location', name); const kf = e.fields.find(f => f.k === 'Kind'); if (kf) kf.v = plane ? 'Plane' : 'Star system'; ns.entryId = e.id; }
         cz.systems.push(ns);
-        if (m.querySelector('#sstar').checked) cz.bodies.push({ id: uid(), name: name.replace(/\b(system|reach)\b/i, '').trim() ? `${name.replace(/^the\s+/i, '').replace(/\s+system$/i, '')} Star` : 'New star', kind: 'star', color, size: 6, rings: false, mapIds: [], entryId: '', desc: '', systemId: ns.id, x: 0, y: 0, z: 0 });
+        if (m.querySelector('#sstar').checked) {
+          if (plane) cz.bodies.push({ id: uid(), name, kind: 'plane', color, size: 7, rings: false, mapIds: [], entryId: ns.entryId, desc: '', systemId: ns.id, x: 0, y: 0, z: 0 });
+          else cz.bodies.push({ id: uid(), name: name.replace(/\b(system|reach)\b/i, '').trim() ? `${name.replace(/^the\s+/i, '').replace(/\s+system$/i, '')} Star` : 'New star', kind: 'star', color, size: 6, rings: false, mapIds: [], entryId: '', desc: '', systemId: ns.id, x: 0, y: 0, z: 0 });
+        }
         save(); closeModal(); toast(`Created ${name}`); switchTo(ns.id);
       };
       m.addEventListener('click', e => { const a = e.target.dataset.a; if (a === 'no') closeModal(); if (a === 'yes') done(); });
@@ -604,7 +644,7 @@ export function render(main) {
       const q = main.querySelector('#sysq').value.trim().toLowerCase();
       const list = byName().filter(x => !q || x.name.toLowerCase().includes(q));
       main.querySelector('#syslist').innerHTML = list.map(x => { const n = cz.bodies.filter(b => b.systemId === x.id).length;
-        return `<button class="sys-row ${x.id === cur ? 'on' : ''}" data-pick-sys="${x.id}"><span class="cz-sys-dot" style="background:${esc(x.color || '#f4b740')};color:${esc(x.color || '#f4b740')}"></span>${esc(x.name)}<small>${n}</small></button>`; }).join('')
+        return `<button class="sys-row ${x.id === cur ? 'on' : ''}" data-pick-sys="${x.id}"><span class="cz-sys-dot" style="background:${esc(x.color || '#f4b740')};color:${esc(x.color || '#f4b740')}"></span>${isPlaneSys(x) ? '🌀 ' : ''}${esc(x.name)}<small>${n}</small></button>`; }).join('')
         || '<p class="small muted" style="margin:6px">No solar system by that name.</p>';
     };
     main.querySelector('#sysbtn').onclick = e => { e.stopPropagation(); sysdrop.classList.toggle('hidden'); if (!sysdrop.classList.contains('hidden')) { drawList(); main.querySelector('#sysq').focus(); } };
@@ -615,6 +655,7 @@ export function render(main) {
     document.addEventListener('pointerdown', closeDrop);
   }
   main.querySelector('#cz-addsys')?.addEventListener('click', () => systemDialog(null));
+  main.querySelector('#cz-addplane')?.addEventListener('click', () => systemDialog(null, 'plane'));
   main.querySelector('#cz-add').onclick = () => bodyDialog(null);
   main.querySelector('#cz-link').onclick = () => linkDialog(null, selected?.kind === 'body' ? selected.id : null);
   main.querySelector('#cz-spin').onclick = e => { cam.spin = !cam.spin; e.target.textContent = cam.spin ? '⏸ Pause' : '▶ Spin'; };

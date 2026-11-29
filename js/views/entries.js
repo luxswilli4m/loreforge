@@ -3,9 +3,10 @@ import { suggestName } from '../tools/generators.js';
 import * as A from '../assets.js';
 import { parentOf, childrenOf, ancestorsOf, isDescendant, mapsFor, placeOfMap, relColor, relKindPicker, wireRelKindPicker } from '../hierarchy.js';
 import { mountSheet } from './sheet.js';
+import { PLACE_KINDS, kindOf as placeKind, kindIcon } from '../places.js';
 import { esc, md, typeBadge, typeColor, mentionLink, openModal, closeModal, confirmDialog, editorHTML, attachEditor, pickFile, imageToDataURL, toast, go, rerender } from '../util.js';
 
-let listFilter = { q: '', tag: '', tagsOpen: false, tagQ: '' };
+let listFilter = { q: '', tag: '', tagsOpen: false, tagQ: '', kind: '' };
 
 export function renderList(main, type) {
   const w = W();
@@ -21,6 +22,8 @@ export function renderList(main, type) {
       ${Object.entries(TYPES).map(([k, t]) => `<a class="chip ${type === k ? 'on' : ''}" style="--tc:${t.color};text-decoration:none" href="#/entries/${k}">${t.icon} ${esc(t.plural)} (${w.entries.filter(e => e.type === k).length})</a>`).join('')}
       <button class="chip ghost" id="cats" title="Add, remove, rename or restyle the categories (the World Web's master nodes)">✎ Categories</button>
     </div>
+    ${type === 'location' ? (() => { const ks = [...new Set(w.entries.filter(e => e.type === 'location').map(e => placeKind(e).trim()).filter(Boolean))]; const rank = k => { const i = PLACE_KINDS.findIndex(([n]) => n.toLowerCase() === k.toLowerCase()); return i < 0 ? 99 : i; }; ks.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)); if (listFilter.kind && !ks.includes(listFilter.kind)) listFilter.kind = '';
+      return ks.length > 1 ? `<div class="filters kind-filters"><button class="chip ${!listFilter.kind ? 'on' : ''}" data-kind="">Every kind</button>${ks.map(k => `<button class="chip ${listFilter.kind === k ? 'on' : ''}" data-kind="${esc(k)}">${kindIcon({ fields: [{ k: 'Kind', v: k }] })} ${esc(k)} <span class="muted small">${w.entries.filter(e => e.type === 'location' && placeKind(e).trim() === k).length}</span></button>`).join('')}</div>` : ''; })() : ''}
     ${allTags.length ? `<details class="tagbar" ${listFilter.tagsOpen || listFilter.tag ? 'open' : ''}><summary><span>#</span> Tags <span class="muted small">(${allTags.length})</span>${listFilter.tag ? ` <span class="chip on small">#${esc(listFilter.tag)} ✕</span>` : ''}</summary>
       <input id="tagq" placeholder="Search tags…" value="${esc(listFilter.tagQ)}">
       <div class="filters" id="tags"></div></details>` : ''}
@@ -30,6 +33,7 @@ export function renderList(main, type) {
     const items = w.entries
       .filter(e => !type || e.type === type)
       .filter(e => !listFilter.tag || e.tags.includes(listFilter.tag))
+      .filter(e => type !== 'location' || !listFilter.kind || placeKind(e).trim() === listFilter.kind)
       .filter(e => !q || (e.name + ' ' + e.summary + ' ' + e.tags.join(' ')).toLowerCase().includes(q))
       .sort((a, b) => a.name.localeCompare(b.name));
     main.querySelector('#list').innerHTML = items.length ? `<div class="grid">${items.map(cardHTML).join('')}</div>`
@@ -47,6 +51,7 @@ export function renderList(main, type) {
   main.querySelector('.tagbar')?.addEventListener('toggle', e => { listFilter.tagsOpen = e.target.open; });
   main.querySelector('.tagbar summary .chip')?.addEventListener('click', e => { e.preventDefault(); listFilter.tag = ''; renderList(main, type); });
   main.querySelector('#tags')?.addEventListener('click', e => { const b = e.target.closest('[data-tag]'); if (!b) return; listFilter.tag = listFilter.tag === b.dataset.tag ? '' : b.dataset.tag; renderList(main, type); });
+  main.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => { listFilter.kind = b.dataset.kind; renderList(main, type); });
   main.querySelector('#new').onclick = () => newEntryDialog(type);
   main.querySelector('#cats').onclick = () => categoriesDialog(() => renderList(main, type));
 }

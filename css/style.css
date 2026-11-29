@@ -1183,3 +1183,37 @@ body.player-view #main-wrap { grid-column: 1 / -1; }
 .depth-ctl button:disabled { opacity: .35; }
 .depth-ctl b { min-width: 58px; text-align: center; }
 .depth-ctl select { width: auto; margin: 0; padding: 4px 8px; font-size: .95em; }
+
+/* ---------- World Web → Universe: the place tree, top-down ---------- */
+.ptree-stage { position: relative; height: calc(100vh - 250px); min-height: 420px; overflow: auto; border: 1px solid var(--line); border-radius: 12px; background: rgba(0,0,0,.18); cursor: grab; }
+.ptree-stage.panning { cursor: grabbing; user-select: none; }
+.ptree-wrap { display: inline-block; min-width: 100%; padding: 30px 40px 60px; transform-origin: top left; }
+.ptree-help { position: sticky; left: 10px; bottom: 8px; display: inline-block; background: rgba(0,0,0,.55); color: #ddd; padding: 4px 10px; border-radius: 6px; pointer-events: none; }
+.ptree, .ptree ul { list-style: none; margin: 0; padding: 0; display: flex; justify-content: center; }
+.ptree ul { padding-top: 22px; position: relative; }
+.ptree li { position: relative; padding: 22px 6px 0; display: flex; flex-direction: column; align-items: center; }
+.ptree > li { padding-top: 0; }
+/* the connecting lines */
+.ptree li::before, .ptree li::after { content: ''; position: absolute; top: 0; width: 50%; height: 22px; border-top: 2px solid var(--line); }
+.ptree li::before { right: 50%; } .ptree li::after { left: 50%; border-left: 2px solid var(--line); }
+.ptree li:only-child::before, .ptree li:only-child::after { border-top: 0; }
+.ptree li:only-child::after { left: 50%; }
+.ptree li:first-child::before, .ptree li:last-child::after { border-top: 0; }
+.ptree li:last-child::before { border-right: 2px solid var(--line); border-radius: 0 8px 0 0; }
+.ptree li:first-child::after { border-radius: 8px 0 0 0; }
+.ptree > li::before, .ptree > li::after { display: none; }
+.ptree ul::before { content: ''; position: absolute; top: 0; left: 50%; height: 22px; border-left: 2px solid var(--line); }
+.pt-card { position: relative; display: flex; align-items: center; gap: 8px; padding: 7px 12px 7px 9px; min-width: 120px; max-width: 220px; border: 1px solid var(--line); border-left: 4px solid #5fa8d3; border-radius: 10px; background: var(--bg-2); cursor: pointer; box-shadow: 0 3px 10px rgba(0,0,0,.25); user-select: none; }
+.pt-card:hover { border-color: var(--accent); }
+.pt-card.sel { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pt-card.hit { background: rgba(212,162,76,.18); }
+.pt-card.drop { outline: 2px dashed var(--accent); background: rgba(212,162,76,.12); }
+.pt-card.root { border-left-color: var(--accent); background: linear-gradient(135deg, rgba(212,162,76,.18), var(--bg-2)); }
+.pt-ic { font-size: 1.3em; flex: none; }
+.pt-txt { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; text-align: left; }
+.pt-txt b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .92em; }
+.pt-txt small { color: var(--muted); font-size: .74em; }
+.pt-tog { position: absolute; bottom: -11px; left: 50%; transform: translateX(-50%); min-width: 22px; height: 20px; padding: 0 6px; font-size: .72em; line-height: 1; border-radius: 99px; background: var(--bg-3); border: 1px solid var(--line); z-index: 1; }
+.pt-tog:hover { background: var(--accent); color: var(--on-accent, #000); }
+.pt-pick { display: flex; flex-direction: column; gap: 3px; max-height: 50vh; overflow-y: auto; margin-top: 8px; }
+.pt-pick button { justify-content: flex-start; text-align: left; }
