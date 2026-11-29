@@ -135,45 +135,80 @@ function drawCrease(w, h, seed, d) {
     if (t < h) return [w, t, Math.PI]; t -= h;
     if (t < w) return [w - t, h, -Math.PI / 2]; t -= w;
     return [0, h - t, 0]; };
-  // worn, darkened rim: many short strokes of uneven depth
-  for (let t = 0; t < per; t += 2) {
-    const [x, y, a] = edgePt(t), k = 0.5 + 0.5 * n(t / 70, 1.7), len = (1 + k * 4 + r() * 1.5) * d;
-    g.strokeStyle = `rgba(0,0,0,${(0.03 + 0.05 * k) * Math.min(1.4, d)})`; g.lineWidth = 2.2;
-    g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len); g.stroke();
-  }
+  // the slider is gentle at the bottom and gets dramatic at the top: D grows faster than d, H only kicks in past 100%
+  const D = Math.pow(d, 1.8), H = Math.max(0, Math.min(1, (d - 1) / 1.2));
   const path = pts => { g.beginPath(); g.moveTo(pts[0][0], pts[0][1]); for (const q of pts.slice(1)) g.lineTo(q[0], q[1]); };
   const pair = (pts, dark, lightA, wd) => { // a crack or fold: a shadow line with a thin highlight beside it
     g.lineJoin = 'round'; g.lineCap = 'round';
     g.strokeStyle = `rgba(255,255,255,${lightA})`; g.lineWidth = wd * 0.8; path(pts.map(q => [q[0] + 0.9, q[1] + 0.9])); g.stroke();
     g.strokeStyle = `rgba(0,0,0,${dark})`; g.lineWidth = wd; path(pts); g.stroke();
   };
+  // age stains creeping in from the edges and corners (only when the paper is well worn)
+  const nStains = Math.round(H * 9 + (H > 0 ? 2 : 0));
+  for (let i = 0; i < nStains; i++) {
+    const [ex, ey, ea] = i < 4 ? [[0, 0, 0], [w, 0, 0], [w, h, 0], [0, h, 0]][i] : edgePt(r() * per);
+    const cx = ex + Math.cos(ea) * r() * 30, cy = ey + Math.sin(ea) * r() * 30, rad = (60 + r() * 160) * (0.6 + H);
+    const gr = g.createRadialGradient(cx, cy, 0, cx, cy, rad);
+    gr.addColorStop(0, `rgba(70,40,15,${0.22 * H})`); gr.addColorStop(0.55, `rgba(60,35,12,${0.1 * H})`); gr.addColorStop(1, 'rgba(60,35,12,0)');
+    g.fillStyle = gr; g.fillRect(cx - rad, cy - rad, rad * 2, rad * 2);
+  }
+  // worn, darkened rim: many short strokes of uneven depth, deeper and darker as wear goes up
+  for (let t = 0; t < per; t += 2) {
+    const [x, y, a] = edgePt(t), k = 0.5 + 0.5 * n(t / 70, 1.7), len = (1 + k * 4 + r() * 1.5) * D;
+    g.strokeStyle = `rgba(0,0,0,${Math.min(0.2, (0.03 + 0.05 * k) * D)})`; g.lineWidth = 2.2;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len); g.stroke();
+  }
+  // chipped edge: little bites knocked out of the rim
+  const nChips = Math.round(per / 160 * H * 1.6);
+  for (let i = 0; i < nChips; i++) {
+    const [x, y, a] = edgePt(r() * per), cw = 4 + r() * 14, cd = 2 + r() * 7;
+    const bx = -Math.sin(a), by = Math.cos(a);
+    const pts = [[x - bx * cw, y - by * cw]];
+    for (let j = 1; j < 6; j++) { const f = j / 6 - 0.5, dep = cd * (1 - Math.abs(f) * 1.6) * (0.6 + r() * 0.6); pts.push([x + bx * cw * 2 * f + Math.cos(a) * dep, y + by * cw * 2 * f + Math.sin(a) * dep]); }
+    pts.push([x + bx * cw, y + by * cw]);
+    g.fillStyle = 'rgba(0,0,0,.42)'; path(pts); g.closePath(); g.fill();
+    pair(pts.slice(1, -1), 0.5, 0.18, 1);
+  }
   // little cracks, branching in from the edge
   const crack = (x, y, a, len, wd, depth2) => {
     const pts = [[x, y]]; let L = 0;
     while (L < len) { const st = 2.5 + r() * 4; a += (r() - 0.5) * 0.9; x += Math.cos(a) * st; y += Math.sin(a) * st; L += st; pts.push([x, y]);
-      if (depth2 < 2 && r() < 0.06) crack(x, y, a + (r() < 0.5 ? -1 : 1) * (0.5 + r() * 0.6), (len - L) * 0.6, wd * 0.7, depth2 + 1); }
-    pair(pts, 0.34 - depth2 * 0.08, 0.13, wd);
+      if (depth2 < 2 && r() < 0.06 + 0.06 * H) crack(x, y, a + (r() < 0.5 ? -1 : 1) * (0.5 + r() * 0.6), (len - L) * 0.6, wd * 0.7, depth2 + 1); }
+    pair(pts, Math.min(0.6, (0.34 - depth2 * 0.08) * (1 + H * 0.8)), 0.13 + 0.08 * H, wd);
   };
-  const nCracks = Math.round(per / 120 * d);
-  for (let i = 0; i < nCracks; i++) { const [x, y, a] = edgePt(r() * per); crack(x, y, a + (r() - 0.5) * 0.8, (3 + r() ** 3 * 24) * d, 0.8 + r() * 0.4, 0); }
+  const nCracks = Math.round(per / 120 * D);
+  for (let i = 0; i < nCracks; i++) { const [x, y, a] = edgePt(r() * per); crack(x, y, a + (r() - 0.5) * 0.8, (3 + r() ** 3 * 24) * D, (0.8 + r() * 0.4) * (1 + H * 0.6), 0); }
   // long soft creases, fading as they run into the page
-  const nCreases = Math.round(per / 700 * d);
+  const nCreases = Math.round(per / 700 * D);
   for (let i = 0; i < nCreases; i++) {
     let [x, y, a] = edgePt(r() * per); a += (r() < 0.5 ? -1 : 1) * (0.35 + r() * 0.7);
-    const len = (20 + r() * 60) * d, segs = 12;
+    const len = (20 + r() * 60) * D, segs = 14;
     for (let s2 = 0; s2 < segs; s2++) {
       const nx = x + Math.cos(a) * len / segs, ny = y + Math.sin(a) * len / segs, f = 1 - s2 / segs;
-      pair([[x, y], [nx, ny]], 0.14 * f, 0.08 * f, 1.2); x = nx; y = ny; a += (r() - 0.5) * 0.08;
+      pair([[x, y], [nx, ny]], (0.14 + 0.12 * H) * f, (0.08 + 0.06 * H) * f, 1.2 + H); x = nx; y = ny; a += (r() - 0.5) * 0.08;
     }
+  }
+  // fold lines right across the sheet, like a map that's been folded in a pocket — with cracking along the fold
+  const nFolds = Math.round(H * 3);
+  for (let i = 0; i < nFolds; i++) {
+    const vert = (i % 2 === 0) === (w > h), pos = (vert ? w : h) * (0.25 + r() * 0.5), tilt = (r() - 0.5) * 0.04 * (vert ? h : w);
+    const A0 = vert ? [pos - tilt, 0] : [0, pos - tilt], A1 = vert ? [pos + tilt, h] : [w, pos + tilt];
+    const nx = vert ? 1 : 0, ny = vert ? 0 : 1, bw = 10 + 8 * H;
+    const gr = g.createLinearGradient(A0[0] - nx * bw, A0[1] - ny * bw, A0[0] + nx * bw, A0[1] + ny * bw);
+    gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.45, `rgba(0,0,0,${0.16 * H + 0.04})`); gr.addColorStop(0.5, `rgba(0,0,0,${0.3 * H + 0.05})`);
+    gr.addColorStop(0.56, `rgba(255,255,255,${0.12 * H})`); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.beginPath(); g.moveTo(A0[0] - nx * bw, A0[1] - ny * bw); g.lineTo(A1[0] - nx * bw, A1[1] - ny * bw); g.lineTo(A1[0] + nx * bw, A1[1] + ny * bw); g.lineTo(A0[0] + nx * bw, A0[1] + ny * bw); g.closePath(); g.fill();
+    const L = Math.hypot(A1[0] - A0[0], A1[1] - A0[1]), nBits = Math.round(L / 40 * H);
+    for (let j = 0; j < nBits; j++) { const t = r(), x = A0[0] + (A1[0] - A0[0]) * t, y = A0[1] + (A1[1] - A0[1]) * t, side = r() < 0.5 ? -1 : 1; crack(x, y, Math.atan2(ny * side, nx * side) + (r() - 0.5) * 1.2, 4 + r() * 18 * H, 0.8, 1); }
   }
   // dog-eared corners
   for (const [cx, cy, sx, sy] of [[0, 0, 1, 1], [w, 0, -1, 1], [w, h, -1, -1], [0, h, 1, -1]]) {
-    if (r() > Math.min(0.9, 0.35 * d)) continue;
-    const s3 = (8 + r() * 12) * d, a1 = [cx + sx * s3 * (0.7 + r() * 0.6), cy], a2 = [cx, cy + sy * s3 * (0.7 + r() * 0.6)];
+    if (r() > Math.min(0.95, 0.35 * D)) continue;
+    const s3 = (8 + r() * 12) * D, a1 = [cx + sx * s3 * (0.7 + r() * 0.6), cy], a2 = [cx, cy + sy * s3 * (0.7 + r() * 0.6)];
     const gr = g.createLinearGradient(cx, cy, (a1[0] + a2[0]) / 2, (a1[1] + a2[1]) / 2);
-    gr.addColorStop(0, 'rgba(0,0,0,.28)'); gr.addColorStop(1, 'rgba(255,255,255,.06)');
+    gr.addColorStop(0, `rgba(0,0,0,${0.28 + 0.2 * H})`); gr.addColorStop(1, 'rgba(255,255,255,.08)');
     g.fillStyle = gr; g.beginPath(); g.moveTo(cx, cy); g.lineTo(...a1); g.lineTo(...a2); g.closePath(); g.fill();
-    pair([a1, a2], 0.4, 0.2, 1.1);
+    pair([a1, a2], 0.45 + 0.2 * H, 0.22, 1.1 + H);
   }
   return c;
 }
