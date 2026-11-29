@@ -503,7 +503,7 @@ export function render(main) {
     const realmsHere = wd.realms.filter(rl => rl.continent === idx);
     memo.mode = 'world';
     memo.world = { ...WORLD_DEFAULTS, seed: `${wo.seed}:${ent.name}`, name: ent.name, shape: 'import', size: 'custom', mapW: Math.round(bw * kmPer), mapH: Math.round(bh * kmPer),
-      land: Math.max(0.1, Math.min(0.9, land / (bw * bh))), realms: Math.max(1, realmsHere.length || 3), towns: Math.max(12, wd.towns.filter(t => t.continent === idx).length * 2), climate: wo.climate, style: wo.style, rivers: wo.rivers };
+      land: Math.max(0.1, Math.min(0.9, land / (bw * bh))), realms: Math.max(1, realmsHere.length || 3), capitalHints: realmsHere.map(rl => ({ name: rl.name, x: (rl.capital.gx - x0 + 0.5) / bw, y: (rl.capital.gy - y0 + 0.5) / bh })), towns: Math.max(12, wd.towns.filter(t => t.continent === idx).length * 2), climate: wo.climate, style: wo.style, rivers: wo.rivers };
     memo.contName = ent.name; memo.planet = ent.id;
     memo.knownRealms = realmsHere.map(rl => ({ name: rl.name, x: (rl.capital.gx - x0 + 0.5) / bw, y: (rl.capital.gy - y0 + 0.5) / bh }));
     // where the continent sits on the world map, for the pin that opens this map

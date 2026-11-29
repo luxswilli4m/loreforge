@@ -367,6 +367,18 @@ export function generateWorld(opts, edit = null) {
   const byScore = [...score.keys()].filter(i => score[i] > -1e8).sort((a, b) => score[b] - score[a]);
   const far = (i, d) => towns.every(tw => Math.hypot(tw.gx - (i % GW), tw.gy - ((i / GW) | 0)) >= d);
   const capSpacing = Math.max(14, Math.sqrt(landCount / Math.max(1, o.realms)) * 0.75);
+  // capitals asked for by position (a continent's detailed map keeps the world map's capitals where they were)
+  for (const hn of o.capitalHints || []) {
+    const hx = Math.round(hn.x * GW - 0.5), hy = Math.round(hn.y * GH - 0.5);
+    let best = -1;
+    for (let rr = 0; rr < 30 && best < 0; rr++) for (let dy = -rr; dy <= rr && best < 0; dy++) for (let dx = -rr; dx <= rr; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) !== rr) continue;
+      const x = hx + dx, y = hy + dy; if (x < 1 || y < 1 || x >= GW - 1 || y >= GH - 1) continue;
+      const c = idx(x, y); if (isOcean[c] || lake[c] || towns.some(tw => tw.cell === c)) continue;
+      best = c; break;
+    }
+    if (best >= 0) towns.push({ cell: best, gx: best % GW, gy: (best / GW) | 0, capital: true, hintName: hn.name });
+  }
   for (const i of byScore) {
     if (towns.filter(tw => tw.capital).length >= o.realms) break;
     if (far(i, capSpacing)) towns.push({ cell: i, gx: i % GW, gy: (i / GW) | 0, capital: true });
@@ -393,7 +405,7 @@ export function generateWorld(opts, edit = null) {
     }
     const base = realmBase(r);
     c.rid = k;
-    return { id: k, rid: k, name: realmName(r, base), capital: c, color: REALM_COLORS[k % REALM_COLORS.length] };
+    return { id: k, rid: k, name: c.hintName || realmName(r, base), capital: c, color: REALM_COLORS[k % REALM_COLORS.length] };
   });
   {
     const cost = new Float32Array(N).fill(Infinity), hp = new Heap();
