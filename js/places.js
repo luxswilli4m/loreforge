@@ -7,8 +7,8 @@ const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(3
 
 // kinds of place, roughly biggest first; used for suggestions and for spotting celestial places
 export const PLACE_KINDS = [
-  ['Universe', '🌌'], ['Plane', '🌀'], ['Demiplane', '✨'], ['Star system', '☀️'], ['Star', '⭐'], ['Black hole', '⚫'], ['Nebula', '🌫️'],
-  ['Planet', '🪐'], ['Gas giant', '🟠'], ['Dwarf planet', '🌑'], ['Moon', '🌙'], ['Asteroid belt', '☄️'], ['Comet', '☄️'], ['Space station', '🛰️'],
+  ['Universe', '🌌'], ['Plane', '🌀'], ['Demiplane', '✨'], ['Star system', '☀️'], ['Solar system', '☀️'], ['Star', '⭐'], ['Black hole', '⚫'], ['Nebula', '🌫️'],
+  ['Planet', '🪐'], ['World', '🪐'], ['Gas giant', '🟠'], ['Dwarf planet', '🌑'], ['Moon', '🌙'], ['Asteroid belt', '☄️'], ['Comet', '☄️'], ['Space station', '🛰️'],
   ['Continent', '🗺️'], ['Ocean', '🌊'], ['Realm', '👑'], ['Kingdom', '👑'], ['Duchy', '🏰'], ['Free city', '🏙️'], ['Region', '⛰️'], ['Province', '🗾'],
   ['City', '🏙️'], ['Town', '🏘️'], ['Village', '🏡'], ['District', '🧱'], ['Landmark', '📍'], ['Building', '🏛️'], ['Dungeon', '🕳️'], ['Wilderness', '🌲'], ['Room', '🚪'],
 ];
@@ -85,15 +85,40 @@ export function migrateCosmos(w) {
     else if (/system|galaxy|nebula|black hole/i.test(k)) e.parentId = material.id;
     else if (PLANET_KIND.test(k) || /star|sun/i.test(k)) e.parentId = material.id;
   }
-  // 4. with only one planet, every realm that isn't inside anything belongs on it
-  const planets = w.entries.filter(e => e.type === 'location' && PLANET_KIND.test(kindOf(e)));
-  if (planets.length === 1) {
-    const planet = planets[0];
-    const mapPlace = id => { const m = w.maps.find(x => x.id === id); if (!m) return ''; if (m.placeId && byId(m.placeId)) return m.placeId; for (const mm of w.maps) for (const p of mm.pins || []) if (p.submapId === id && byId(p.entryId)) return p.entryId; for (const b of cz.bodies) if ((b.mapIds || []).includes(id) && byId(b.entryId)) return b.entryId; return ''; };
-    for (const e of w.entries) {
-      if (e.type !== 'location' || e === planet || e.parentId || isCelestial(e) || e === root || e === material) continue;
-      if (e.mapId && mapPlace(e.mapId) && mapPlace(e.mapId) !== e.id) continue;
-      e.parentId = planet.id;
+  tidyPlaces(w);
+}
+
+// Put places that aren't inside anything where they most likely belong:
+// every star system and plane in the chart gets a World Bible entry (so its worlds sit inside it),
+// and realms, cities and the like that float at the top go onto the world they're drawn on
+// (the only planet, or the one planet with maps).
+export function tidyPlaces(w) {
+  const cz = w.cosmos || {}, systems = cz.systems || [], bodies = cz.bodies || [];
+  const byId = id => id && w.entries.find(e => e.id === id);
+  let moved = 0, made = 0;
+  if (systems.length || bodies.length) {
+    const { root, material } = ensureCosmosRoots(w);
+    for (const sy of systems) {
+      if (byId(sy.entryId)) continue;
+      const kind = sy.kind === 'plane' ? 'Plane' : 'Star system';
+      const e = w.entries.find(x => x.type === 'location' && x.name.toLowerCase() === (sy.name || '').toLowerCase()) || (made++, makePlace(w, sy.name || 'Star system', kind));
+      sy.entryId = e.id;
+      if (!e.parentId) e.parentId = sy.kind === 'plane' ? root.id : material.id;
     }
   }
+  const planets = w.entries.filter(e => e.type === 'location' && PLANET_KIND.test(kindOf(e)));
+  const hasMaps = e => w.maps.some(m => m.placeId === e.id) || bodies.some(b => b.entryId === e.id && (b.mapIds || []).length);
+  const main = planets.length === 1 ? planets[0] : planets.filter(hasMaps).length === 1 ? planets.find(hasMaps) : null;
+  if (main) {
+    const mapPlace = id => { const m = w.maps.find(x => x.id === id); if (!m) return ''; if (m.placeId && byId(m.placeId)) return m.placeId; for (const mm of w.maps) for (const p of mm.pins || []) if (p.submapId === id && byId(p.entryId)) return p.entryId; for (const b of bodies) if ((b.mapIds || []).includes(id) && byId(b.entryId)) return b.entryId; return ''; };
+    const inChart = new Set([...bodies.map(b => b.entryId), ...systems.map(x => x.entryId)].filter(Boolean));
+    for (const e of w.entries) {
+      if (e.type !== 'location' || e === main || isCelestial(e) || inChart.has(e.id)) continue;
+      if (e.parentId === '__top' || (e.parentId && byId(e.parentId))) continue;
+      const mp = e.mapId ? mapPlace(e.mapId) : '';
+      if (mp && mp !== e.id) continue;
+      e.parentId = main.id; moved++;
+    }
+  }
+  return { moved, made, planet: main?.name || '' };
 }

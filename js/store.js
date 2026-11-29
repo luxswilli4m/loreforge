@@ -1,6 +1,6 @@
 import { dbAll, dbPut, dbDel, assetGet, assetPut } from './db.js';
 import { migrateRealms } from './realms.js';
-import { migrateCosmos } from './places.js';
+import { migrateCosmos, tidyPlaces } from './places.js';
 
 // The built-in categories (the World Web's master nodes). Each world can rename, recolour, reorder and add to them (world.categories).
 export const DEFAULT_TYPES = {
@@ -112,6 +112,8 @@ export function normalizeWorld(w) {
   if (out.hierV < 2) { migrateRealms(out); out.hierV = 2; }
   // planets, stars and planes become Locations, in one tree: the cosmos → planes → systems → planets → realms…
   if (out.hierV < 3) { migrateCosmos(out); out.hierV = 3; }
+  // a second pass: star systems get entries so their worlds sit inside them, and stray realms go onto their world
+  if (out.hierV < 4) { tidyPlaces(out); out.hierV = 4; }
   return out;
 }
 

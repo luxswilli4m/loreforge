@@ -3,7 +3,7 @@
 // changes it everywhere (the web, maps, the Cosmos, the World Bible).
 import { W, save, getEntry, newEntry, deleteEntry } from '../store.js';
 import { parentOf, isDescendant } from '../hierarchy.js';
-import { PLACE_KINDS, kindOf, kindIcon } from '../places.js';
+import { PLACE_KINDS, kindOf, kindIcon, tidyPlaces } from '../places.js';
 import { esc, go, toast, openModal, closeModal, confirmDialog, contextMenu, promptDialog } from '../util.js';
 
 const ROOT = '__world';
@@ -22,7 +22,7 @@ export function renderTree(main, { modeBar, onMode }) {
       <span class="depth-ctl" title="How many levels of places to show">Levels
         <button class="icon small" id="tminus" title="One level less">−</button><b id="tdv"></b><button class="icon small" id="tplus" title="One level more">+</button>
         <select id="tjump" title="Jump straight to a level"></select></span>
-      <button class="small" id="texpand" title="Open every place">⊕ Expand all</button><button class="small" id="tcollapse" title="Back to the chosen level">⊖ Collapse</button>
+      <button class="small" id="texpand" title="Open every place">⊕ Expand all</button><button class="small" id="tcollapse" title="Back to the chosen level">⊖ Collapse</button><button class="small" id="ttidy" title="Give every star system and plane its own entry, and move realms and towns that aren't inside anything onto the world they're drawn on">🧹 Tidy the tree</button>
       <span class="row shrink" style="gap:4px;margin-left:auto"><button class="small" id="tzout" title="Smaller">－</button><button class="small" id="tzin" title="Bigger">＋</button></span>
     </div>
     <div class="ptree-stage" id="tstage"><div class="ptree-wrap" id="twrap"></div>
@@ -72,6 +72,7 @@ export function renderTree(main, { modeBar, onMode }) {
   main.querySelector('#tjump').onchange = e => setDepth(+e.target.value);
   main.querySelector('#texpand').onclick = () => { st.depth = 99; open.clear(); closed.clear(); keep(); draw(); };
   main.querySelector('#tcollapse').onclick = () => { open.clear(); closed.clear(); if (st.depth > maxLvl) st.depth = 3; keep(); draw(); };
+  main.querySelector('#ttidy').onclick = () => { const r = tidyPlaces(W()); save(); draw(); toast(r.moved || r.made ? `Tidied: ${r.made ? `${r.made} star system${r.made > 1 ? 's' : ''} added` : ''}${r.made && r.moved ? ', ' : ''}${r.moved ? `${r.moved} place${r.moved > 1 ? 's' : ''} moved onto ${r.planet}` : ''}` : r.planet ? 'Everything already has a place' : 'Nothing to tidy. With several worlds, drag realms onto the right one'); };
   main.querySelector('#tzin').onclick = () => { st.zoom = Math.min(1.6, +(st.zoom + 0.1).toFixed(2)); keep(); draw(); };
   main.querySelector('#tzout').onclick = () => { st.zoom = Math.max(0.4, +(st.zoom - 0.1).toFixed(2)); keep(); draw(); };
   main.querySelector('#tq').addEventListener('input', e => { q = e.target.value.trim().toLowerCase(); draw(); });
