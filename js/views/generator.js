@@ -93,6 +93,8 @@ export function render(main) {
   const q = query();
   if (q.mode === 'city' || q.mode === 'world') memo.mode = q.mode;
   if (q.name && memo.mode === 'city') memo.city.name = q.name;
+  // opened from a planet in the Cosmos: a world map of that planet, with as many continents as it should have
+  if (q.planet && getEntry(q.planet)) { memo.mode = 'world'; memo.planet = q.planet; memo.world.name = getEntry(q.planet).name; const n = +q.continents || 0; if (n > 1) { memo.world.shape = 'multi'; memo.world.continents = n; memo.world.realms = Math.max(memo.world.realms, n * 2); } else if (n === 1) memo.world.shape = 'continent'; memo.world.size = 'world'; memo.world.mapW = 16000; memo.world.mapH = 8000; }
   if (!memo.world.name) memo.world.name = W().name;
   if (!memo.city.name) memo.city.name = placeName(rng(memo.city.seed));
   const link = q.parent ? { parent: q.parent, pin: q.pin || '' } : null;
@@ -150,7 +152,8 @@ export function render(main) {
       <label>Land vs sea <span class="val">${Math.round(o.land * 100)}% land</span></label><input type="range" data-k="land" data-num min="0.2" max="0.7" step="0.01" value="${o.land}">
       <label>Rivers <span class="val">${o.rivers < 0.3 ? 'Few' : o.rivers < 0.7 ? 'Some' : 'Many'}</span></label><input type="range" data-k="rivers" data-num min="0" max="1" step="0.05" value="${o.rivers}">
       <div class="row">
-        <div><label>Realms</label><input type="number" data-k="realms" data-num min="1" max="8" value="${o.realms}"></div>
+        ${o.shape === 'multi' ? `<div><label>Continents</label><input type="number" data-k="continents" data-num min="1" max="8" value="${o.continents || 3}"></div>` : ''}
+        <div><label>Realms</label><input type="number" data-k="realms" data-num min="1" max="12" value="${o.realms}"></div>
         <div><label>Towns</label><input type="number" data-k="towns" data-num min="0" max="40" value="${o.towns}"></div>
       </div>
       <label>Climate</label><select data-k="climate">${['cold', 'temperate', 'warm'].map(c => `<option ${o.climate === c ? 'selected' : ''}>${c}</option>`).join('')}</select>
@@ -1378,7 +1381,7 @@ export function render(main) {
       ${isWorld ? `<label>This map is of</label>
       <select id="splace"><option value="">— not set —</option><option value="__new">＋ A new planet entry (named after the map)</option>${[['Planets, moons & planes', x => isCelestial(x)], ['Other places', x => !isCelestial(x)]].map(([lab, test]) => {
         const list = W().entries.filter(x => x.type === 'location' && test(x)).sort((a, b) => a.name.localeCompare(b.name));
-        return list.length ? `<optgroup label="${lab}">${list.map(x => `<option value="${x.id}" ${x.id === existing?.placeId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</optgroup>` : '';
+        return list.length ? `<optgroup label="${lab}">${list.map(x => `<option value="${x.id}" ${x.id === (existing?.placeId || memo.planet) ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</optgroup>` : '';
       }).join('')}</select>
       <p class="small muted" style="margin:4px 0 0">Its realms become sub-places of this in the World Web, with their towns inside them.</p>` : ''}
       <label>Opens from a pin on</label>
@@ -1446,10 +1449,19 @@ export function render(main) {
       const pinName = p => (p.label || getEntry(p.entryId)?.name || '').toLowerCase();
       // realms (countries) become places in the World Bible; towns sit inside their realm
       const realmEnt = {};
+      // continents and islands sit on the planet; realms sit on their continent
+      const contEnt = {};
+      if (isWorld && opts.entries) for (const c of data.gen.continents || []) {
+        let ce = w.entries.find(x => x.type === 'location' && x.name.toLowerCase() === c.name.toLowerCase());
+        if (!ce) { ce = newEntry('location', c.name); ce.summary = `${c.kind === 'Island' ? 'An island' : 'A continent'} of ${opts.name}.`; ce.tags = ['generated']; const kf = ce.fields.find(f => f.k === 'Kind'); if (kf) kf.v = c.kind; }
+        if (!ce.mapId) ce.mapId = map.id;
+        if (!ce.parentId && map.placeId && map.placeId !== ce.id) ce.parentId = map.placeId;
+        contEnt[c.id] = ce;
+      }
       if (isWorld) for (const rl of data.gen.realms) {
         let re = w.entries.find(x => x.name.toLowerCase() === rl.name.toLowerCase());
         if (!re && opts.entries) { re = newEntry('location', rl.name); re.summary = `A realm of ${opts.name}.`; re.tags = ['generated']; const kf = re.fields.find(f => f.k === 'Kind'); if (kf) kf.v = 'Realm'; re.fields.push({ k: 'Capital', v: rl.capital?.name || '' }); ensureGovernment(w, re); }
-        if (re) { if (!re.mapId) re.mapId = map.id; realmEnt[rl.name] = re; }
+        if (re) { if (!re.mapId) re.mapId = map.id; realmEnt[rl.name] = re; const ce = contEnt[rl.continent]; if (ce && ce !== re && (!re.parentId || getEntry(re.parentId)?.mapId === map.id || re.parentId === map.placeId)) re.parentId = ce.id; }
       }
       const autoParent = ent => !ent.parentId || getEntry(ent.parentId)?.mapId === map.id;
       for (const p of res.pins) {
@@ -1466,7 +1478,7 @@ export function render(main) {
           ent = w.entries.find(x => x.name.toLowerCase() === p.name.toLowerCase());
           if (!ent) { ent = newEntry('location', p.name); ent.summary = isWorld ? `${p.capital ? 'Capital' : p.port ? 'Port town' : 'Town'}${p.realm ? ' in ' + p.realm : ''}.` : `${p.kind === 'district' ? 'A district' : 'A landmark'} of ${opts.name}.`; ent.tags = ['generated']; }
           if (!ent.mapId) ent.mapId = map.id;
-          const re = realmEnt[p.realm];
+          const re = realmEnt[p.realm] || Object.values(contEnt).find(c => c.name === p.continent);
           if (re && re !== ent && autoParent(ent)) ent.parentId = re.id;
         }
         map.pins.push({ id: uid(), x: p.x, y: p.y, label: ent ? '' : p.name, entryId: ent?.id || '', submapId: '', color: isWorld ? (p.capital ? '#d4a24c' : '') : (p.kind === 'district' ? '#a5a5c7' : ''), quiet: true });
@@ -1502,10 +1514,17 @@ export function render(main) {
     }
 
     if (isWorld) {
-      const realmEntries = {};
+      const realmEntries = {}, contEntries = {};
+      // continents and islands sit on the planet this map shows; realms sit on their continent
+      if (opts.entries) for (const c of data.gen.continents || []) {
+        const ce = contEntries[c.id] = findOrCreate(c.name, 'location', `${c.kind === 'Island' ? 'An island' : 'A continent'} of ${opts.name}.`, { Kind: c.kind });
+        if (!ce.mapId) ce.mapId = map.id;
+        if (!ce.parentId && map.placeId && map.placeId !== ce.id) ce.parentId = map.placeId;
+      }
       if (opts.entries) for (const rl of data.gen.realms) {
         const re = realmEntries[rl.name] = findOrCreate(rl.name, 'location', `A realm of ${opts.name}.`, { Kind: 'Realm', Capital: rl.capital.name });
         if (!re.mapId) re.mapId = map.id;
+        const ce = contEntries[rl.continent]; if (ce && ce !== re && !re.parentId) re.parentId = ce.id;
         // the realm is a place; the court or council that rules it is a faction of its own
         if (re.type === 'location') ensureGovernment(w, re);
       }
@@ -1515,7 +1534,7 @@ export function render(main) {
           ent = findOrCreate(p.name, 'location', `${p.capital ? 'Capital' : p.port ? 'Port town' : 'Town'}${p.realm ? ' in ' + p.realm : ''}.`,
             { Kind: p.capital ? 'Capital city' : p.port ? 'Port town' : 'Town' });
           if (!ent.mapId) ent.mapId = map.id;
-          const re = realmEntries[p.realm];
+          const re = realmEntries[p.realm] || Object.values(contEntries).find(c => c.name === p.continent);
           if (re && re !== ent && !ent.parentId) ent.parentId = re.id;
         }
         if (opts.pins) map.pins.push({ id: uid(), x: p.x, y: p.y, label: ent ? '' : p.name, entryId: ent?.id || '', submapId: '', color: p.capital ? '#d4a24c' : '', quiet: true });

@@ -3,7 +3,10 @@
 import { W, uid, save, getMap, getEntry, newEntry, TYPES } from '../store.js';
 import { esc, md, openModal, closeModal, confirmDialog, editorHTML, attachEditor, typeColor, toast, contextMenu, closeContextMenu, go } from '../util.js';
 import * as A from '../assets.js';
-import { ensureCosmosRoots, separatePlanes } from '../places.js';
+import { ensureCosmosRoots, ensureSystemEntries, separatePlanes, makePlace, kindOf as placeKind } from '../places.js';
+import { parentOf } from '../hierarchy.js';
+import { continentName, realmBase } from '../gen/names.js';
+import { rng } from '../gen/core.js';
 
 // what a celestial body can be (the label is also its Kind in the World Bible)
 const KINDS = { star: ['☀️', 'Star'], planet: ['🪐', 'Planet'], gasgiant: ['🟠', 'Gas giant'], dwarf: ['🌑', 'Dwarf planet'], moon: ['🌙', 'Moon'], asteroids: ['☄️', 'Asteroid belt'], comet: ['💫', 'Comet'],
@@ -345,7 +348,7 @@ export function render(main) {
       { icon: '🎯', label: 'Focus', action: () => { if (cur === 'all') switchTo(b.systemId); cam.focus = [b.x, b.y, b.z]; cam.dist = Math.max(120, Math.min(cam.dist, 260)); } },
       '-',
       ent ? { icon: '📖', label: `Open “${ent.name}”`, action: () => go(`#/entry/${ent.id}`) }
-        : { icon: '📖', label: 'Add to the World Bible', action: () => { ensureCosmosRoots(w); const e2 = newEntry('location', b.name); const kf = e2.fields.find(f => f.k === 'Kind'); if (kf) kf.v = kindOf(b)[1]; e2.summary = (b.desc || '').split('\n')[0].slice(0, 200); b.entryId = e2.id; save(); drawSide(); toast(`Added ${b.name} to the World Bible`); } },
+        : { icon: '📖', label: 'Add to the World Bible', action: () => { ensureSystemEntries(w); const e2 = newEntry('location', b.name); const kf = e2.fields.find(f => f.k === 'Kind'); if (kf) kf.v = kindOf(b)[1]; e2.summary = (b.desc || '').split('\n')[0].slice(0, 200); b.entryId = e2.id; save(); drawSide(); toast(`Added ${b.name} to the World Bible`); } },
       ...maps.slice(0, 3).map(m => ({ icon: '🗺️', label: `Open map: ${m.name}`, action: () => go(`#/map/${m.id}`) })),
       ...(others.length ? ['-', ...others.slice(0, 6).map(s2 => ({ icon: '☀️', label: `Move to ${isPlaneSys(s2) ? '🌀 ' : ''}${s2.name}`, action: () => { b.systemId = s2.id; save(); toast(`${b.name} moved to ${s2.name}`); render(main); } }))] : []),
       '-',
@@ -446,6 +449,7 @@ export function render(main) {
       ${cz.systems.length > 1 ? `<label>In</label><select id="bsys">${cz.systems.map(x => `<option value="${x.id}" ${x.id === d.systemId ? 'selected' : ''}>${isPlaneSys(x) ? '🌀' : '☀️'} ${esc(x.name)}</option>`).join('')}</select>` : ''}
       <label>Size <span class="val" id="bsv">${d.size}</span></label><input type="range" id="bs" min="1" max="10" value="${d.size}">
       <label class="check"><input type="checkbox" id="br" ${d.rings ? 'checked' : ''}> Rings</label>
+      ${worldDetailsHTML(d)}
 
       <label>Maps of this place</label>
       <div class="picker" id="mp"><div class="chips" id="mchips"></div><input class="pick-search" id="msearch" placeholder="🔍 Search your maps to attach…" autocomplete="off"><div class="pick-results hidden" id="mres"></div></div>
@@ -458,7 +462,8 @@ export function render(main) {
       attachEditor(m.querySelector('#bd'), v => d.desc = v);
       const $ = q => m.querySelector(q);
       $('#bs').oninput = e => { $('#bsv').textContent = e.target.value; };
-      $('#bt').onchange = e => { custom = e.target.value === '__custom'; $('#bcustom').classList.toggle('hidden', !custom); if (!custom) d.kind = e.target.value; else $('#btn').focus(); };
+      $('#bt').onchange = e => { custom = e.target.value === '__custom'; $('#bcustom').classList.toggle('hidden', !custom); if (!custom) d.kind = e.target.value; else $('#btn').focus(); $('#wdet').classList.toggle('hidden', !WORLDISH.includes(custom ? $('#blook').value : e.target.value)); };
+      $('#wd-map')?.addEventListener('click', () => { m.querySelector('[data-a=yes]').dataset.thenMap = '1'; m.querySelector('[data-a=yes]').click(); });
       $('#bn').addEventListener('input', () => drawEntry());
 
       // ---- maps: chips + search ----
@@ -541,7 +546,10 @@ export function render(main) {
           else { d.typeName = ''; d.kind = $('#bt').value; }
           d.color = $('#bc').value; d.size = +$('#bs').value; d.rings = $('#br').checked;
           if ($('#bsys')) d.systemId = $('#bsys').value;
+          if (WORLDISH.includes(d.kind) && $('#wdet') && !$('#wdet').classList.contains('hidden')) d.world = readWorldDetails(m);
           if (isNew) cz.bodies.push(d); else Object.assign(body, d);
+          if (d.world) applyWorldDetails(isNew ? d : body);
+          if (e.target.dataset.thenMap) { const ent = getEntry((isNew ? d : body).entryId); closeModal(); if (ent) go(`#/generate?planet=${ent.id}&continents=${d.world?.continents || 1}`); return; }
           const before = cz.systems.length; separatePlanes(cz); if (cz.systems.length > before) { cz.current = d.systemId; toast(`${d.name} is a plane, so it now has a realm of its own in the chart`); }
           save(); selected = { kind: 'body', id: d.id };
         }
@@ -670,4 +678,56 @@ function shade(hex, f) {
   const n = parseInt(hex.replace('#', ''), 16);
   const ch = s => Math.max(0, Math.min(255, Math.round(((n >> s) & 255) * (1 + f))));
   return `rgb(${ch(16)},${ch(8)},${ch(0)})`;
+}
+
+// ---------- a world's own details: continents, day, year, months, seasons ----------
+const WORLDISH = ['planet', 'gasgiant', 'dwarf', 'moon'];
+function worldCalendar(w, entryId) { if (!entryId) return null; if (w.calendar.planetId === entryId) return w.calendar; return (w.calendars || []).find(c => c.planetId === entryId) || null; }
+function worldDetailsHTML(d) {
+  const w = W(), cal = worldCalendar(w, d.entryId), wd = d.world || {};
+  const contNow = d.entryId ? w.entries.filter(e => e.type === 'location' && parentOf(e) === d.entryId && /continent/i.test(placeKind(e))).length : 0;
+  const v = {
+    continents: wd.continents ?? (contNow || 1), hours: wd.hours ?? (+cal?.hoursPerDay || 24),
+    yearDays: wd.yearDays ?? (cal ? cal.months.reduce((a, x) => a + (+x.days || 0), 0) : 360), months: wd.months ?? (cal ? cal.months.length : 12),
+    seasons: wd.seasons ?? (cal?.seasons || ['Winter', 'Spring', 'Summer', 'Autumn']), useMain: wd.useMain ?? (cal ? cal === w.calendar : !(w.calendars || []).length && !w.calendar.planetId),
+  };
+  return `<details id="wdet" class="wd-box ${WORLDISH.includes(d.kind) ? '' : 'hidden'}" ${d.entryId && !wd.continents ? '' : 'open'}><summary>🌍 World details <span class="muted small">— continents, days, years and seasons</span></summary>
+    <div class="row"><div><label>Continents</label><input id="wd-c" type="number" min="0" max="12" value="${v.continents}"></div><div><label>Hours in a day</label><input id="wd-h" type="number" min="1" step="0.5" value="${v.hours}"></div></div>
+    <div class="row"><div><label>Days in a year</label><input id="wd-y" type="number" min="1" value="${v.yearDays}"></div><div><label>Months in a year</label><input id="wd-m" type="number" min="1" max="40" value="${v.months}"></div></div>
+    <label>Seasons, in order <span class="muted small">(comma separated)</span></label><input id="wd-s" value="${esc(v.seasons.join(', '))}">
+    <label>Calendar</label><select id="wd-cal"><option value="own" ${v.useMain ? '' : 'selected'}>Its own calendar (compare it on the Cosmos timeline)</option><option value="main" ${v.useMain ? 'selected' : ''}>The world's main calendar (this is the home world)</option></select>
+    <p class="muted small" style="margin:6px 0">Saving makes sure it has a World Bible entry, adds any missing continents inside it and sets up its calendar. Month names and dates can be changed later in Timeline → 🗓 Calendar settings.</p>
+    <button type="button" class="small" id="wd-map">🗺️ Save, then generate a map with these continents</button></details>`;
+}
+function readWorldDetails(m) {
+  const n = id => +m.querySelector(id).value;
+  return { continents: Math.max(0, Math.min(12, Math.round(n('#wd-c') || 0))), hours: Math.max(0.5, n('#wd-h') || 24), yearDays: Math.max(1, Math.round(n('#wd-y') || 360)), months: Math.max(1, Math.min(40, Math.round(n('#wd-m') || 12))),
+    seasons: m.querySelector('#wd-s').value.split(',').map(x => x.trim()).filter(Boolean), useMain: m.querySelector('#wd-cal').value === 'main' };
+}
+// months that add up to the year, keeping the names you already have
+function shapeMonths(old, count, days, seed) {
+  const r = rng(seed + ':months'), base = Math.floor(days / count), extra = days - base * count;
+  return Array.from({ length: count }, (_, i) => ({ name: old[i]?.name || realmBase(r) + r.pick(['', 'mont', 'tide', 'fall', 'moon', 'rise']), days: base + (i < extra ? 1 : 0) }));
+}
+function applyWorldDetails(b) {
+  const w = W(), wd = b.world;
+  // a World Bible entry for the world, inside its system
+  let ent = getEntry(b.entryId);
+  ensureSystemEntries(w);
+  if (!ent) { ensureCosmosRoots(w); ent = newEntry('location', b.name); const kf = ent.fields.find(f => f.k === 'Kind'); if (kf) kf.v = KINDS[b.kind]?.[1] || 'Planet'; b.entryId = ent.id; }
+  const setF = (k, v) => { const f = ent.fields.find(x => x.k.toLowerCase() === k.toLowerCase()); if (f) f.v = v; else ent.fields.push({ k, v }); };
+  setF('Day length', `${wd.hours} hours`); setF('Year length', `${wd.yearDays} days, ${wd.months} months`); if (wd.seasons.length) setF('Seasons', wd.seasons.join(', '));
+  // its calendar
+  let cal = worldCalendar(w, ent.id);
+  if (wd.useMain) { if (cal && cal !== w.calendar) w.calendars = w.calendars.filter(c => c !== cal); cal = w.calendar; cal.planetId = ent.id; }
+  else if (!cal || cal === w.calendar) { if (cal === w.calendar) w.calendar.planetId = ''; cal = { id: uid(), name: `${b.name} calendar`, planetId: ent.id, hoursPerDay: wd.hours, epoch: 0, months: [], weekdays: [...w.calendar.weekdays], eras: [] }; (w.calendars = w.calendars || []).push(cal); }
+  const yl = cal.months.reduce((a, x) => a + (+x.days || 0), 0);
+  if (cal.months.length !== wd.months || yl !== wd.yearDays) cal.months = shapeMonths(cal.months, wd.months, wd.yearDays, b.name);
+  cal.hoursPerDay = wd.hours; cal.seasons = wd.seasons;
+  // continents: add any that are missing (existing ones are never removed)
+  const have = w.entries.filter(e => e.type === 'location' && parentOf(e) === ent.id && /continent/i.test(placeKind(e))).length;
+  const r = rng(b.name + ':continents:' + have);
+  for (let i = have; i < wd.continents; i++) { let nm; for (let k = 0; k < 20; k++) { nm = continentName(r); if (!w.entries.some(e => e.name === nm)) break; } const c = makePlace(w, nm, 'Continent', ent.id); c.summary = `A continent of ${b.name}.`; }
+  save();
+  toast(`${b.name}: ${wd.continents} continent${wd.continents === 1 ? '' : 's'}, ${wd.yearDays}-day year, ${wd.hours}-hour days${wd.useMain ? ' (main calendar)' : ' (own calendar)'}`);
 }

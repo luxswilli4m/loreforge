@@ -2,10 +2,10 @@
 import { drawIcon } from './icons.js';
 import { rng, makeNoise, Heap, blur, contour, stitch, chaikin, tracePath, Labeler, haloText, spaced, hexToRgb, mix, rgba, voronoi,
   drawCompass, drawScaleBar, drawFrame, drawCartouche, paperGrain } from './core.js';
-import { placeName, realmBase, realmName, seaName, mountainName, forestName } from './names.js';
+import { placeName, realmBase, realmName, seaName, mountainName, forestName, continentName, islandName } from './names.js';
 
 export const WORLD_DEFAULTS = {
-  seed: 'vael', name: '', shape: 'continent', land: 0.42, rivers: 0.5, towns: 16, realms: 4,
+  seed: 'vael', name: '', shape: 'continent', continents: 3, land: 0.42, rivers: 0.5, towns: 16, realms: 4,
   climate: 'temperate', style: 'parchment', size: 'kingdom', mapW: 1200, mapH: 750,
 };
 // Map size presets (km). Bigger maps get a finer terrain grid, up to a limit.
@@ -35,7 +35,7 @@ const clamp01 = x => Math.max(0, Math.min(1, x));
 
 // ---------------- Landmass templates ----------------
 export const SHAPES = [
-  ['continent', 'Continent'], ['large', 'Large continent'], ['twin', 'Twin continents'], ['oldworld', 'Old world'], ['pangea', 'Pangea'],
+  ['continent', 'Continent'], ['large', 'Large continent'], ['twin', 'Twin continents'], ['multi', 'Several continents (you choose how many)'], ['oldworld', 'Old world'], ['pangea', 'Pangea'],
   ['highisland', 'High island'], ['lowisland', 'Low island'], ['volcano', 'Volcano'], ['atoll', 'Atoll'], ['archipelago', 'Archipelago'],
   ['shattered', 'Shattered'], ['fractious', 'Fractious'], ['mediterranean', 'Mediterranean'], ['peninsula', 'Peninsula'], ['isthmus', 'Isthmus'],
   ['coast', 'Coastal region'], ['taklamakan', 'Desert continent'],
@@ -57,6 +57,15 @@ export function baseHeight(o, GW, GH, r0, n1, n2, n3) {
   const nC = shape === 'twin' ? 2 : shape === 'oldworld' ? r0.int(3, 4) : shape === 'isthmus' ? 2 : 0;
   if (shape === 'twin') centers.push([r0.range(0.27, 0.35), r0.range(0.4, 0.6), 0.42], [r0.range(0.65, 0.73), r0.range(0.4, 0.6), 0.42]);
   else if (shape === 'isthmus') centers.push([r0.range(0.22, 0.3), r0.range(0.28, 0.4), 0.3], [r0.range(0.7, 0.78), r0.range(0.6, 0.72), 0.3]);
+  else if (shape === 'multi') {
+    // n landmasses spread across the map, kept apart so each one is its own continent
+    const n = Math.max(1, Math.min(8, +o.continents || 3)), rad = Math.min(0.42, 0.62 / Math.sqrt(n));
+    for (let i = 0, tries = 0; i < n && tries < 4000; tries++) {
+      const c = [r0.range(0.12, 0.88), r0.range(0.18, 0.82), rad * r0.range(0.8, 1.1)];
+      const minD = rad * (tries < 3000 ? 1.25 : 0.8);
+      if (centers.every(d => Math.hypot((d[0] - c[0]) * aspect * 0.7, d[1] - c[1]) > minD)) { centers.push(c); i++; }
+    }
+  }
   else for (let i = 0; i < nC; i++) centers.push([r0.range(0.15, 0.85), r0.range(0.22, 0.78), r0.range(0.2, 0.32)]);
   const coastAngle = r0.range(0, Math.PI * 2);
   const freq = { archipelago: 5.5, shattered: 7, fractious: 6.5, large: 2.2, pangea: 2, lowisland: 2.2, twin: 3, oldworld: 3 }[shape] || 2.6;
@@ -71,7 +80,7 @@ export function baseHeight(o, GW, GH, r0, n1, n2, n3) {
     const proj = (wx - 0.5) * Math.cos(coastAngle) + (wy - 0.5) * Math.sin(coastAngle);
     let mask;
     switch (shape) {
-      case 'twin': case 'oldworld': mask = Math.max(...centers.map(c => 1 - smooth(c[2] * 0.3, c[2], dist(c[0], c[1])))); break;
+      case 'twin': case 'oldworld': case 'multi': mask = Math.max(...centers.map(c => 1 - smooth(c[2] * 0.3, c[2], dist(c[0], c[1])))); break;
       case 'isthmus': mask = Math.max(...centers.map(c => 1 - smooth(0.08, c[2], dist(c[0], c[1]))), 1 - smooth(0.02, 0.075, seg(centers[0][0], centers[0][1], centers[1][0], centers[1][1]))); break;
       case 'archipelago': mask = 0.62 - 0.45 * smooth(0.25, 0.55, dist(0.5, 0.5)); break;
       case 'shattered': mask = 0.72 - 0.35 * smooth(0.3, 0.6, dist(0.5, 0.5)) - 0.5 * Math.pow(W2((a, b) => n3.ridged(a * 6 * aspect * 0.6 + 3, b * 6, 3), nx, ny), 4); break;
@@ -509,8 +518,28 @@ export function generateWorld(opts, edit = null) {
     if (seas.length >= 2) break;
   }
   regionLabels.push(...seas);
+  // ---- continents: every large landmass is one; smaller ones with towns on them are islands ----
+  const cont = new Int16Array(N).fill(-1), continents = [];
+  {
+    const landTotal = isOcean.reduce((a, v) => a + (v ? 0 : 1), 0);
+    const comps = components(i => !isOcean[i], 1);
+    const big = Math.max(40, landTotal * 0.05);
+    const rC = rng(o.seed + ':continents' + (edit?.nameSeed || ''));
+    for (const comp of comps) {
+      const large = comp.length >= big, hasTown = !large && (() => { const set = new Set(comp); return towns.some(tw => set.has(tw.cell)); })();
+      if (!large && !hasTown) continue;
+      const id = continents.length;
+      for (const c of comp) cont[c] = id;
+      continents.push({ id, kind: large ? 'Continent' : 'Island', name: large ? continentName(rC) : islandName(rC), pos: centerCell(comp), size: comp.length });
+    }
+    // a world with a single landmass still has one continent, named for the whole land
+    for (const c of continents) regionLabels.push({ kind: c.kind === 'Continent' ? 'continent' : 'island', name: c.name, pos: c.pos, cont: c.id });
+    for (const tw of towns) tw.continent = cont[tw.cell];
+    for (const rl of realms) rl.continent = cont[rl.capital.cell];
+  }
   // renamed or hidden labels, and labels placed by hand
   regionLabels.forEach((l, i) => { l.key = `${l.kind}:${i}`; const ov = edit?.labelNames?.[l.key]; if (ov != null) l.name = ov; });
+  for (const l of regionLabels) if (l.cont != null && l.name) continents[l.cont].name = l.name;
   for (const cl of edit?.labels || []) regionLabels.push({ kind: 'custom', name: cl.text, pos: [cl.x, cl.y], size: cl.size || 1, key: 'c:' + cl.id });
   for (let i = regionLabels.length - 1; i >= 0; i--) if (!regionLabels[i].name) regionLabels.splice(i, 1);
   // realm label anchors: deepest interior cell of each realm
@@ -543,7 +572,7 @@ export function generateWorld(opts, edit = null) {
     }
   }
 
-  return { o, GW, GH, h, ridgeF, sea, hmax, eCurve, e, isOcean, lake, dLand, dWater, m, t, biome, owner, rivers, riverThr: thr, isRiver, roads, towns, realms, regionLabels, icons: edit?.icons || [] };
+  return { o, GW, GH, h, ridgeF, sea, hmax, eCurve, e, isOcean, lake, dLand, dWater, m, t, biome, owner, rivers, riverThr: thr, isRiver, roads, towns, realms, continents, cont, regionLabels, icons: edit?.icons || [] };
 }
 
 // ---------------- Editing ----------------
@@ -749,7 +778,7 @@ STYLES.pastel = {
 export const STYLE_NAMES = { parchment: 'Parchment', atlas: 'Atlas', night: 'Night (gold ink)', quill: 'Ink & Quill', storybook: 'Storybook', painted: 'Painted', relief: 'Realistic', cells: 'Political cells', pastel: 'Pastel political' };
 // what can be switched on and off in the Layers panel
 export const LAYERS = [['realms', 'Realm colours'], ['borders', 'Borders'], ['relief', 'Mountains & hills'], ['forests', 'Forests & plants'], ['rivers', 'Rivers'],
-  ['roads', 'Roads'], ['towns', 'Towns'], ['townLabels', 'Town names'], ['realmLabels', 'Realm names'], ['regionLabels', 'Mountain, forest & custom labels'], ['seaLabels', 'Sea names'], ['ripples', 'Coastal ripples'], ['icons', 'Map icons']];
+  ['roads', 'Roads'], ['towns', 'Towns'], ['townLabels', 'Town names'], ['realmLabels', 'Realm names'], ['continentLabels', 'Continent & island names'], ['regionLabels', 'Mountain, forest & custom labels'], ['seaLabels', 'Sea names'], ['ripples', 'Coastal ripples'], ['icons', 'Map icons']];
 
 // colours for a frame/compass drawn around the view, and the colour beyond the map's edge
 export function worldFrameStyle(styleName) {
@@ -1178,8 +1207,10 @@ export function renderWorld(data, canvas, styleName = 'parchment', ropts = {}) {
   }
   for (const rg of data.regionLabels) {
     const [x, y] = toPx(rg.pos);
-    if (rg.kind === 'sea' ? !LY.seaLabels : !LY.regionLabels) continue;
+    if (rg.kind === 'sea' ? !LY.seaLabels : rg.kind === 'continent' || rg.kind === 'island' ? false : !LY.regionLabels) continue;
     if (rg.kind === 'custom') label(rg.name, x, y, 24 * k * (rg.size || 1), { center: true, italic: !S.realmFont, weight: S.realmFont ? 400 : 700, spacing: 2 * k, color: rgba(S.label, 0.92), font: S.realmFont, force: true });
+    else if (rg.kind === 'continent') { if (!LY.continentLabels) continue; label(rg.name.toUpperCase(), x, y, 40 * k, { center: true, weight: 700, spacing: 14 * k, color: rgba(S.label, 0.32), halo: false, font: S.realmFont }); }
+    else if (rg.kind === 'island') { if (!LY.continentLabels) continue; label(rg.name, x, y, 16 * k, { center: true, italic: true, weight: 600, spacing: 2 * k, color: rgba(S.label, 0.7) }); }
     else if (rg.kind === 'sea') label(rg.name, x, y, 28 * k, { center: true, italic: true, weight: 600, spacing: 6 * k, color: rgba(S.seaLabel, 0.9), halo: false, font: S.realmFont });
     else if (S.realmFont) label(rg.name.toUpperCase(), x, y, 14 * k, { center: true, weight: 600, spacing: 5 * k, color: rgba(S.label, 0.8) });
     else label(rg.name, x, y, 18 * k, { center: true, italic: true, weight: 600, spacing: 2 * k, color: rgba(S.label, 0.85) });
@@ -1195,7 +1226,7 @@ export function renderWorld(data, canvas, styleName = 'parchment', ropts = {}) {
   }
 
   return {
-    pins: data.towns.map(tw => ({ name: tw.name, capital: tw.capital, port: tw.port, realm: data.realms[tw.realm]?.name || '', x: (tw.gx + 0.5) * cs, y: (tw.gy + 0.5) * cs })),
+    pins: data.towns.map(tw => ({ name: tw.name, capital: tw.capital, port: tw.port, realm: data.realms[tw.realm]?.name || '', continent: data.continents?.[tw.continent]?.name || '', x: (tw.gx + 0.5) * cs, y: (tw.gy + 0.5) * cs })),
     pxPerUnit: W / worldUnits(data.o).per, unit: worldUnits(data.o).unit,
   };
 }

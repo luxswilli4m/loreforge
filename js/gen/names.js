@@ -24,6 +24,14 @@ export function realmName(r, base) {
   const f = r.pick(['Kingdom of {}', '{}', 'The {} Reach', 'Duchy of {}', '{} Dominion', 'Free Cities of {}', 'Principality of {}', 'The {} Marches']);
   return f.replace('{}', base);
 }
+// a continent's name: usually a single grand word, sometimes with a flourish
+export function continentName(r) {
+  const b = realmBase(r);
+  return r.pick(['{}', '{}', '{}', 'Greater {}', 'The {} Expanse', '{} Major', 'The Lands of {}']).replace('{}', b);
+}
+export function islandName(r) {
+  return r.pick(['Isle of {}', 'The {} Isles', '{} Island', 'The Isle of {}']).replace('{}', r.chance(0.5) ? realmBase(r) : r.pick(['Gulls', 'Thorns', 'Mist', 'Salt', 'Bones', 'Lanterns', 'Ash', 'Pearls']));
+}
 export function seaName(r) {
   return r.pick(['The {} Sea', 'Sea of {}', 'The {} Deep', 'Gulf of {}', 'The {} Expanse']).replace('{}', r.chance(0.5) ? realmBase(r) : r.pick(['Sorrows', 'Storms', 'Glass', 'Whispers', 'Embers', 'Silence', 'Pearls', 'Mists', 'Teeth', 'Dawn']));
 }
