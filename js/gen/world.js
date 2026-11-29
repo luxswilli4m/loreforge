@@ -102,6 +102,14 @@ export function baseHeight(o, GW, GH, r0, n1, n2, n3) {
     const ridge = W2((a, b) => n3.ridged(a * 3.5 * aspect * 0.6 + 5, b * 3.5, 4), nx, ny);
     ridgeF[y * GW + x] = Math.pow(Math.max(0, ridge), 2.2) * (ridgeW / 0.12);
     h[y * GW + x] = mask * 0.62 + base * 0.55 + ridge * ridgeW * mask;
+    // several continents: cut a winding sea strait along the line halfway between neighbouring landmasses,
+    // so noise can't bridge two of them into one and you get the number you asked for
+    if (shape === 'multi' && centers.length > 1) {
+      let d1 = Infinity, d2 = Infinity;
+      for (const c of centers) { const d = dist(c[0], c[1]) / c[2]; if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d; }
+      const gap = 1 - smooth(0, 0.22, d2 - d1);
+      if (gap > 0) h[y * GW + x] -= gap * 0.9;
+    }
   }
   return { h, ridgeF };
 }
@@ -537,8 +545,11 @@ export function generateWorld(opts, edit = null) {
     const comps = components(i => !isOcean[i], 1);
     const big = Math.max(40, landTotal * 0.05);
     const rC = rng(o.seed + ':continents' + (edit?.nameSeed || ''));
+    // with "several continents" the n biggest landmasses are the continents; any other land is an island
+    const wantN = o.shape === 'multi' ? Math.max(1, +o.continents || 3) : 0;
+    const topN = wantN ? new Set([...comps].sort((a, b) => b.length - a.length).slice(0, wantN)) : null;
     for (const comp of comps) {
-      const large = comp.length >= big, hasTown = !large && (() => { const set = new Set(comp); return towns.some(tw => set.has(tw.cell)); })();
+      const large = topN ? topN.has(comp) && comp.length >= 40 : comp.length >= big, hasTown = !large && (() => { const set = new Set(comp); return towns.some(tw => set.has(tw.cell)); })();
       if (!large && !hasTown) continue;
       const id = continents.length;
       for (const c of comp) cont[c] = id;

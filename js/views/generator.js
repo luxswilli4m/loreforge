@@ -171,6 +171,7 @@ export function render(main) {
     const hasEdits = mode === 'world' ? ed : ced;
     return `
       <div class="seg" id="mode"><button data-mode="world" class="${mode === 'world' ? 'on' : ''}">🌍 World</button><button data-mode="city" class="${mode === 'city' ? 'on' : ''}">🏰 City</button></div>
+      ${atlasHTML()}
       ${hasEdits ? `<p class="small edit-note">✏️ This map has hand edits. Changing the options below starts a fresh map.</p>` : ''}
       ${common}
       ${mode === 'world' ? world : city}
@@ -184,6 +185,32 @@ export function render(main) {
       </div>
       ${shotNote()}
       ${link ? `<p class="small muted" style="margin:10px 0 0">Will open from the pin on <b>${esc(getMap(link.parent)?.name || 'your map')}</b>.</p>` : ''}`;
+  }
+
+  // ---- atlas: hop between a world map and the detailed maps of its continents, in either editor ----
+  const kindField = e => (e.fields.find(f => /^kind$/i.test(f.k)) || {}).v || '';
+  const continentsOf = wm => W().entries.filter(e => e.type === 'location' && e.mapId === wm.id && /continent|island/i.test(kindField(e)));
+  function atlasHTML() {
+    if (memo.mode !== 'world') return '';
+    const cur = editMapId && getMap(editMapId);
+    let wm = null, hereEnt = '';
+    if (cur && cur.parentId && getMap(cur.parentId)?.gen?.kind === 'world') wm = getMap(cur.parentId);
+    else if (!cur && q.continent && q.from) { wm = getMap(q.from); hereEnt = q.continent; }
+    else if (cur?.gen?.kind === 'world') wm = cur;
+    if (!wm) return `<details class="atlas" open><summary>🗺️ Atlas</summary><p class="small muted" style="margin:6px 0 0">Save this map and each of its continents can get its own detailed map — you’ll be able to jump between them from here.</p></details>`;
+    const btn = (hash, label, cls = '') => `<button class="small ${cls}" data-atlas="${esc(hash)}">${label}</button>`;
+    const worldHere = cur && cur.id === wm.id;
+    const rows = continentsOf(wm).map(c => {
+      const pin = wm.pins.find(p => p.entryId === c.id && p.submapId && getMap(p.submapId)), sub = pin && getMap(pin.submapId);
+      const here = (sub && cur && sub.id === cur.id) || hereEnt === c.id;
+      const icon = /island/i.test(kindField(c)) ? '🏝️' : '🗾';
+      return `<div class="atlas-row ${here ? 'here' : ''}"><span title="${esc(c.name)}">${icon} ${esc(c.name)}</span>${here ? '<span class="small muted">you’re here</span>'
+        : sub ? `${btn(`#/generate?edit=${sub.id}`, '✏️ Edit')}${btn(`#/map/${sub.id}`, 'Open')}`
+        : btn(`#/generate?continent=${c.id}&from=${wm.id}`, '🔍 Make detailed map')}</div>`;
+    }).join('');
+    return `<details class="atlas" open><summary>🗺️ Atlas — ${esc(wm.name)}</summary>
+      <div class="atlas-row ${worldHere ? 'here' : ''}"><span>🌍 World map</span>${worldHere ? '<span class="small muted">you’re here</span>' : `${btn(`#/generate?edit=${wm.id}`, '✏️ Edit')}${btn(`#/map/${wm.id}`, 'Open')}`}</div>
+      ${rows || '<p class="small muted" style="margin:6px 0 0">No continents saved from this map yet — save it once more and they’ll appear.</p>'}</details>`;
   }
 
   const shotNote = () => pendingShots.length ? `<p class="small edit-note">📸 ${pendingShots.length} snapshot${pendingShots.length > 1 ? 's' : ''} will be attached when you save this map.</p>` : '';
@@ -228,6 +255,7 @@ export function render(main) {
       `<div class="row realm-row"><input type="color" data-rc="${rl.id}" value="${rl.color}"><input data-rn="${rl.id}" value="${esc(rl.name)}"></div>`).join('') || '<p class="small muted">Make a town a capital to found a realm.</p>'}</details>`;
     return `
       <div class="edit-head"><b>✏️ Editing ${esc(o.name || 'map')}</b><button class="small" id="enddone">Done</button></div>
+      ${atlasHTML()}
       ${tools}
       <p class="small muted tool-help">${esc(TOOL_HELP[t.tool])}</p>
       ${brush}${biome}${realm}${riverOpt}${labelOpt}${t.tool === 'icon' ? iconPanelHTML(t, o.style) : ''}${bendOpt}${town}${drawn}
@@ -1332,6 +1360,7 @@ export function render(main) {
     else if (b.id === 'redo') redo();
     else if (b.id === 'reset') { if (confirm('Throw away every hand edit and go back to the generated map?')) { discardEdits(); drawControls(); regen(true); } }
     else if (b.id === 'tw-done') { selTown = -1; drawControls(); }
+    else if (b.dataset.atlas) leaveTo(b.dataset.atlas);
     else if (b.dataset.cv === 'open') leaveTo(`#/map/${b.dataset.map}`);
     else if (b.dataset.cv === 'edit') leaveTo(`#/generate?edit=${b.dataset.map}`);
     else if (b.dataset.cv === 'gen') { const tw = ed.towns[selTown]; leaveTo(`#/generate?mode=city&name=${encodeURIComponent(tw?.name || '')}&parent=${editMapId}&pin=${b.dataset.pin}`); }
