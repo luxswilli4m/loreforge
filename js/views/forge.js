@@ -262,6 +262,9 @@ function linkify(text, r) {
   if (!text) return '';
   const known = [r.target, r.giver, ...(r.ties || [])].filter(x => x?.id && getEntry(x.id)).map(x => ({ name: getEntry(x.id).name, id: x.id }));
   const loc = getEntry(r.location); if (loc) known.push({ name: loc.name, id: loc.id });
+  // any other entry in the world named in the text becomes a link too (whole words only, longer names first)
+  for (const e of W().entries) if (e.name.length >= 5 && !known.some(k => k.id === e.id)) known.push({ name: e.name, id: e.id });
+  const isWordChar = ch => !!ch && /[\p{L}\p{N}]/u.test(ch);
   let out = text;
   for (const k of known.sort((a, b) => b.name.length - a.name.length)) {
     // only replace outside existing @[...](...) links
@@ -271,7 +274,8 @@ function linkify(text, r) {
     for (let i = 0; i < parts.length && !done; i += 2) {
       for (const v of variants) {
         const lower = parts[i].toLowerCase();
-        let j = lower.indexOf(v.toLowerCase());
+        let j = -1;
+        for (let from = 0; ; ) { const at = lower.indexOf(v.toLowerCase(), from); if (at < 0) break; if (!isWordChar(parts[i][at - 1]) && !isWordChar(parts[i][at + v.length])) { j = at; break; } from = at + 1; }
         if (j < 0) continue;
         let len = v.length;
         if (v !== k.name && lower.slice(Math.max(0, j - 4), j) === 'the ') { j -= 4; len += 4; }
