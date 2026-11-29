@@ -3,7 +3,7 @@
 import { W, uid, save, getMap, getEntry, newEntry, TYPES } from '../store.js';
 import { esc, md, openModal, closeModal, confirmDialog, editorHTML, attachEditor, typeColor, toast, contextMenu, closeContextMenu, go } from '../util.js';
 import * as A from '../assets.js';
-import { ensureCosmosRoots, ensureSystemEntries, separatePlanes, makePlace, kindOf as placeKind } from '../places.js';
+import { ensureCosmosRoots, ensureSystemEntries, separatePlanes, makePlace, linkBodyMaps, kindOf as placeKind } from '../places.js';
 import { parentOf } from '../hierarchy.js';
 import { continentName, realmBase } from '../gen/names.js';
 import { rng } from '../gen/core.js';
@@ -26,6 +26,7 @@ export function render(main) {
   cz.systems = cz.systems || [];
   const ensureSystem = () => { if (!cz.systems.length) cz.systems.push({ id: uid(), name: 'Home system', color: '#f4b740', x: 0, y: 0, z: 0, entryId: '' }); return cz.systems[0]; };
   if (cz.bodies.length) ensureSystem();
+  if (linkBodyMaps(w)) save();
   for (const b of cz.bodies) if (cz.systems.length && !cz.systems.some(x => x.id === b.systemId)) b.systemId = cz.systems[0].id;
   // which solar system is on screen ('all' = the whole universe)
   let cur = cz.current === 'all' || cz.systems.some(x => x.id === cz.current) ? cz.current : (cz.systems[0]?.id || 'all');

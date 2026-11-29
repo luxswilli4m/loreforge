@@ -1,6 +1,6 @@
 import { W, uid, save, getMap, getEntry, newEntry, TYPES } from '../store.js';
 import { ensureGovernment } from '../realms.js';
-import { isCelestial, ensureCosmosRoots, kindOf as placeKind } from '../places.js';
+import { isCelestial, ensureCosmosRoots, linkBodyMaps, kindOf as placeKind } from '../places.js';
 import { parentOf } from '../hierarchy.js';
 import { esc, query, go, toast, openModal, closeModal, promptDialog, pickFile, contextMenu, closeContextMenu } from '../util.js';
 import { openGlobe } from './globe.js';
@@ -1632,6 +1632,7 @@ export function render(main) {
       }
     }
     w.maps.push(map);
+    linkBodyMaps(w);
     save();
     return map;
   }

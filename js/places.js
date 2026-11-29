@@ -129,3 +129,15 @@ export function tidyPlaces(w) {
   }
   return { moved, made, planet: main?.name || '' };
 }
+
+// A map made for a place (a planet's world map) shows up on that place's body in the Cosmos view.
+// Maps keep the place in map.placeId; bodies keep their own mapIds list — this keeps the two in step.
+export function linkBodyMaps(w) {
+  let changed = false;
+  for (const b of w.cosmos?.bodies || []) {
+    if (!b.entryId) continue;
+    b.mapIds = (b.mapIds || []).filter(id => w.maps.some(m => m.id === id));
+    for (const m of w.maps) if (m.placeId === b.entryId && !b.mapIds.includes(m.id)) { b.mapIds.push(m.id); changed = true; }
+  }
+  return changed;
+}
