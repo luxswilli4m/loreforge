@@ -224,20 +224,20 @@ document.addEventListener('keydown', e => {
 
 // ---------- back / forward through what you've opened ----------
 // Following links builds a trail you can step back and forward through. Choosing something in the sidebar starts a new trail.
-const trail = { list: [], i: -1, stepping: 0, fromNav: false };
+const trail = { list: [], i: -1, gen: 0, fromNav: false, popped: undefined };
+// each browser history entry remembers where it sits in the trail, so back/forward (ours or the browser's)
+// moves along the trail, while following any link — even one back to a page you just left — adds a new step
+window.addEventListener('popstate', e => { trail.popped = e.state; });
 function trackTrail() {
-  const h = location.hash || '#/';
-  if (trail.stepping) { trail.stepping = 0; }
-  else if (trail.fromNav || trail.i < 0) { trail.list = [h]; trail.i = 0; }
-  else if (trail.list[trail.i] !== h) {
-    if (trail.list[trail.i - 1] === h) trail.i--; // the browser's own back button
-    else if (trail.list[trail.i + 1] === h) trail.i++;
-    else { trail.list = trail.list.slice(0, trail.i + 1); trail.list.push(h); if (trail.list.length > 100) trail.list.shift(); trail.i = trail.list.length - 1; }
-  }
+  const h = location.hash || '#/', st = trail.popped; trail.popped = undefined;
+  if (trail.fromNav || trail.i < 0) { trail.list = [h]; trail.i = 0; trail.gen = Date.now() + Math.random(); }
+  else if (st && st.tg === trail.gen && trail.list[st.ti] === h) trail.i = st.ti;
+  else if (trail.list[trail.i] !== h) { trail.list = trail.list.slice(0, trail.i + 1); trail.list.push(h); if (trail.list.length > 100) { trail.list.shift(); } trail.i = trail.list.length - 1; }
   trail.fromNav = false;
+  try { history.replaceState({ ...(history.state || {}), tg: trail.gen, ti: trail.i }, ''); } catch { /* sandboxed */ }
   $('#nav-back').disabled = trail.i <= 0; $('#nav-fwd').disabled = trail.i >= trail.list.length - 1;
 }
-function stepTrail(d) { const j = trail.i + d; if (j < 0 || j >= trail.list.length) return; trail.i = j; trail.stepping = 1; location.hash = trail.list[j]; }
+function stepTrail(d) { const j = trail.i + d; if (j < 0 || j >= trail.list.length) return; history.go(d); }
 $('#nav-back').onclick = () => stepTrail(-1);
 $('#nav-fwd').onclick = () => stepTrail(1);
 $('#sidebar').addEventListener('click', e => { if (e.target.closest('#nav a, .brand')) trail.fromNav = true; }, true);
