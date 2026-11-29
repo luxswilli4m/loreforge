@@ -272,3 +272,13 @@ body.nav-collapsed .sync-ind { font-size: 0; } body.nav-collapsed .sync-ind span
   body.edge #peek.paper { border-left: 1px solid var(--line); }
   body.edge #main { padding: 34px 30px 48px; }
 }
+@media (min-width: 901px) {
+  body.edge.creased .paper-wrap { position: relative; }
+  body.edge.creased .paper-wrap::after { content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 4; background: var(--crease, none) 0 0 / 100% 100% no-repeat; }
+}
+.custom-vibe { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; gap: 2px; }
+.custom-vibe.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.cv-pick { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; }
+.cv-pick input[type=color] { width: 46px; height: 46px; padding: 0; border: 2px solid var(--line); border-radius: 50%; background: none; cursor: pointer; overflow: hidden; }
+.cv-pick input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
+.cv-pick input[type=color]::-webkit-color-swatch { border: 0; border-radius: 50%; }

@@ -9,7 +9,35 @@ export const THEMES = {
   arcane: { label: 'Arcane', desc: 'Starlit blues & glowing runes', swatch: ['#171b33', '#7cc4ff', '#e4e6f5'], mapStyle: 'night' },
   verdant: { label: 'Verdant', desc: 'Mossy forest & druid green', swatch: ['#17221b', '#9ccf6b', '#e6efe3'], mapStyle: 'atlas' },
   ember: { label: 'Ember', desc: 'Forge-fire reds & ash', swatch: ['#261512', '#ff8a4c', '#f3e3d6'], mapStyle: 'night' },
+  custom: { label: 'Your own', desc: 'Pick your paper & accent colours',
+    get swatch() { const c = getPrefs().custom, v = customVars(c); return [c.paper, c.accent, v['--text']]; },
+    get mapStyle() { return lum(getPrefs().custom.paper) > 0.5 ? 'parchment' : 'night'; } },
 };
+
+// ---------- a vibe of your own: everything is worked out from a paper colour and an accent colour ----------
+const hex2rgb = h => { const m = /^#?([0-9a-f]{6})$/i.exec(h || ''); const n = m ? parseInt(m[1], 16) : 0x1d1a24; return [n >> 16, (n >> 8) & 255, n & 255]; };
+const rgb2hex = c => '#' + c.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
+const mixC = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+function lum(h) { const [r, g, b] = hex2rgb(h).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; }
+export function customVars(c) {
+  const P = hex2rgb(c.paper), A = hex2rgb(c.accent), light = lum(c.paper) > 0.4;
+  const K = [0, 0, 0], Wh = [255, 255, 255];
+  const text = light ? mixC(P, K, 0.85) : mixC(P, Wh, 0.88);
+  return {
+    '--bg': rgb2hex(mixC(P, K, light ? 0.14 : 0.3)),
+    '--bg-2': rgb2hex(P),
+    '--bg-3': rgb2hex(light ? mixC(P, K, 0.06) : mixC(P, Wh, 0.07)),
+    '--line': rgb2hex(light ? mixC(P, K, 0.18) : mixC(P, Wh, 0.16)),
+    '--text': rgb2hex(text),
+    '--muted': rgb2hex(mixC(text, P, 0.38)),
+    '--accent': rgb2hex(A),
+    '--accent-2': rgb2hex(light ? mixC(A, K, 0.22) : mixC(A, Wh, 0.3)),
+    '--panel-rgb': P.map(Math.round).join(' '),
+    '--on-accent': lum(c.accent) > 0.35 ? rgb2hex(mixC(A, K, 0.85)) : rgb2hex(mixC(A, Wh, 0.92)),
+    '--edge': light ? `rgba(${mixC(P, K, 0.6).map(Math.round).join(',')},.42)` : 'rgba(0,0,0,.6)',
+  };
+}
+const CUSTOM_KEYS = Object.keys(customVars({ paper: '#000000', accent: '#ffffff' }));
 
 export const PRESETS = {
   night: { label: 'Night sky', css: 'radial-gradient(ellipse at 20% 10%, #2a2350 0%, transparent 55%), radial-gradient(ellipse at 85% 90%, #3b1d3a 0%, transparent 50%), #0c0b14' },
@@ -21,7 +49,7 @@ export const PRESETS = {
 };
 
 const DEFAULTS = {
-  theme: 'tavern', edge: true, torn: true, tear: 1, panelOpacity: 0.9, fontSize: 15, easyRead: false,
+  theme: 'tavern', custom: { paper: '#2a1f2e', accent: '#e0a458' }, edge: true, torn: true, tear: 1, panelOpacity: 0.9, fontSize: 15, easyRead: false,
   bg: { kind: 'generated', seed: '', preset: 'night', dim: 0.22, blur: 0, mapId: '' },
 };
 
@@ -29,13 +57,13 @@ export function getPrefs() {
   let p = {};
   try { p = JSON.parse(localStorage.getItem('loreforge:prefs') || '{}'); } catch { /* ignore */ }
   if (p.light && !p.theme) p.theme = 'parchment';
-  const out = { ...DEFAULTS, ...p, bg: { ...DEFAULTS.bg, ...(p.bg || {}) } };
+  const out = { ...DEFAULTS, ...p, bg: { ...DEFAULTS.bg, ...(p.bg || {}) }, custom: { ...DEFAULTS.custom, ...(p.custom || {}) } };
   if (!out.bg.seed) { out.bg.seed = randomSeed(); localStorage.setItem('loreforge:prefs', JSON.stringify(out)); }
   return out;
 }
 export function setPrefs(patch) {
   const p = getPrefs();
-  const next = { ...p, ...patch, bg: { ...p.bg, ...(patch.bg || {}) } };
+  const next = { ...p, ...patch, bg: { ...p.bg, ...(patch.bg || {}) }, custom: { ...p.custom, ...(patch.custom || {}) } };
   localStorage.setItem('loreforge:prefs', JSON.stringify(next));
   applyTheme();
   return next;
@@ -90,6 +118,81 @@ function applyTorn(enabled, depth) {
     });
     ro.observe(el);
     tornObservers.set(el, ro);
+  });
+}
+
+// ---------- cracked & creased edges (edge-to-edge layout) ----------
+const creaseObs = new Map();
+function drawCrease(w, h, seed, d) {
+  const dpr = Math.min(1.5, devicePixelRatio || 1);
+  const c = document.createElement('canvas'); c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
+  const g = c.getContext('2d'); g.scale(dpr, dpr);
+  const r = rng(seed + ':crease'), n = makeNoise(r);
+  const per = 2 * (w + h);
+  // a point on the edge and the direction pointing into the paper
+  const edgePt = t => { t = ((t % per) + per) % per;
+    if (t < w) return [t, 0, Math.PI / 2]; t -= w;
+    if (t < h) return [w, t, Math.PI]; t -= h;
+    if (t < w) return [w - t, h, -Math.PI / 2]; t -= w;
+    return [0, h - t, 0]; };
+  // worn, darkened rim: many short strokes of uneven depth
+  for (let t = 0; t < per; t += 2) {
+    const [x, y, a] = edgePt(t), k = 0.5 + 0.5 * n(t / 70, 1.7), len = (1 + k * 4 + r() * 1.5) * d;
+    g.strokeStyle = `rgba(0,0,0,${(0.03 + 0.05 * k) * Math.min(1.4, d)})`; g.lineWidth = 2.2;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len); g.stroke();
+  }
+  const path = pts => { g.beginPath(); g.moveTo(pts[0][0], pts[0][1]); for (const q of pts.slice(1)) g.lineTo(q[0], q[1]); };
+  const pair = (pts, dark, lightA, wd) => { // a crack or fold: a shadow line with a thin highlight beside it
+    g.lineJoin = 'round'; g.lineCap = 'round';
+    g.strokeStyle = `rgba(255,255,255,${lightA})`; g.lineWidth = wd * 0.8; path(pts.map(q => [q[0] + 0.9, q[1] + 0.9])); g.stroke();
+    g.strokeStyle = `rgba(0,0,0,${dark})`; g.lineWidth = wd; path(pts); g.stroke();
+  };
+  // little cracks, branching in from the edge
+  const crack = (x, y, a, len, wd, depth2) => {
+    const pts = [[x, y]]; let L = 0;
+    while (L < len) { const st = 2.5 + r() * 4; a += (r() - 0.5) * 0.9; x += Math.cos(a) * st; y += Math.sin(a) * st; L += st; pts.push([x, y]);
+      if (depth2 < 2 && r() < 0.06) crack(x, y, a + (r() < 0.5 ? -1 : 1) * (0.5 + r() * 0.6), (len - L) * 0.6, wd * 0.7, depth2 + 1); }
+    pair(pts, 0.34 - depth2 * 0.08, 0.13, wd);
+  };
+  const nCracks = Math.round(per / 120 * d);
+  for (let i = 0; i < nCracks; i++) { const [x, y, a] = edgePt(r() * per); crack(x, y, a + (r() - 0.5) * 0.8, (3 + r() ** 3 * 24) * d, 0.8 + r() * 0.4, 0); }
+  // long soft creases, fading as they run into the page
+  const nCreases = Math.round(per / 700 * d);
+  for (let i = 0; i < nCreases; i++) {
+    let [x, y, a] = edgePt(r() * per); a += (r() < 0.5 ? -1 : 1) * (0.35 + r() * 0.7);
+    const len = (20 + r() * 60) * d, segs = 12;
+    for (let s2 = 0; s2 < segs; s2++) {
+      const nx = x + Math.cos(a) * len / segs, ny = y + Math.sin(a) * len / segs, f = 1 - s2 / segs;
+      pair([[x, y], [nx, ny]], 0.14 * f, 0.08 * f, 1.2); x = nx; y = ny; a += (r() - 0.5) * 0.08;
+    }
+  }
+  // dog-eared corners
+  for (const [cx, cy, sx, sy] of [[0, 0, 1, 1], [w, 0, -1, 1], [w, h, -1, -1], [0, h, 1, -1]]) {
+    if (r() > Math.min(0.9, 0.35 * d)) continue;
+    const s3 = (8 + r() * 12) * d, a1 = [cx + sx * s3 * (0.7 + r() * 0.6), cy], a2 = [cx, cy + sy * s3 * (0.7 + r() * 0.6)];
+    const gr = g.createLinearGradient(cx, cy, (a1[0] + a2[0]) / 2, (a1[1] + a2[1]) / 2);
+    gr.addColorStop(0, 'rgba(0,0,0,.28)'); gr.addColorStop(1, 'rgba(255,255,255,.06)');
+    g.fillStyle = gr; g.beginPath(); g.moveTo(cx, cy); g.lineTo(...a1); g.lineTo(...a2); g.closePath(); g.fill();
+    pair([a1, a2], 0.4, 0.2, 1.1);
+  }
+  return c;
+}
+function applyCrease(enabled, depth) {
+  for (const [el, o] of creaseObs) { o.ro.disconnect(); clearTimeout(o.t); if (o.url) URL.revokeObjectURL(o.url); el.style.removeProperty('--crease'); }
+  creaseObs.clear();
+  if (!enabled || innerWidth < 900) return;
+  document.querySelectorAll('.paper-wrap').forEach(el => {
+    const o = { url: '', t: 0 };
+    const redraw = () => {
+      const { width, height } = el.getBoundingClientRect(); if (!width || !height) return;
+      drawCrease(width, height, el.id || 'paper', depth).toBlob(b => {
+        if (!b || creaseObs.get(el) !== o) return;
+        if (o.url) URL.revokeObjectURL(o.url);
+        o.url = URL.createObjectURL(b); el.style.setProperty('--crease', `url(${o.url})`);
+      });
+    };
+    o.ro = new ResizeObserver(() => { clearTimeout(o.t); o.t = setTimeout(redraw, 120); });
+    o.ro.observe(el); creaseObs.set(el, o);
   });
 }
 
@@ -148,6 +251,8 @@ export function applyTheme() {
   const p = getPrefs();
   const b = document.body;
   b.dataset.theme = THEMES[p.theme] ? p.theme : 'tavern';
+  if (p.theme === 'custom') { const v = customVars(p.custom); for (const k of CUSTOM_KEYS) b.style.setProperty(k, v[k]); }
+  else for (const k of CUSTOM_KEYS) b.style.removeProperty(k);
   b.classList.toggle('easy-read', !!p.easyRead);
   b.classList.remove('light');
   document.documentElement.style.setProperty('--fs', (p.fontSize || 15) + 'px');
@@ -157,6 +262,9 @@ export function applyTheme() {
   b.classList.toggle('edge', !!p.edge);
   b.classList.toggle('torn', !!p.torn && !p.edge);
   applyTorn(p.torn && !p.edge, p.tear || 1);
+  // edge to edge has nothing to tear, so the same setting cracks and creases the paper's edges instead
+  b.classList.toggle('creased', !!p.torn && !!p.edge);
+  applyCrease(p.torn && p.edge, p.tear || 1);
   const dim = document.querySelector('#backdrop .bd-dim');
   if (dim) dim.style.background = `rgba(0,0,0,${p.bg.dim})`;
 }

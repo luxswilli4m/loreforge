@@ -19,13 +19,21 @@ export function render(main) {
           <div class="tc-prev" style="background:${t.swatch[0]}"><b style="color:${t.swatch[2]}">Aa</b><i style="background:${t.swatch[1]}"></i></div>
           <div class="tc-body"><b>${t.label}</b><small>${t.desc}</small></div>
         </button>`).join('')}</div>
+      <div class="custom-vibe ${p.theme === 'custom' ? 'on' : ''}">
+        <b>🎨 Your own vibe</b><span class="muted small">Pick any colours — the rest of the palette is worked out to match. Panel opacity below still applies.</span>
+        <div class="row" style="gap:22px;flex-wrap:wrap;margin-top:10px;align-items:center;justify-content:flex-start">
+          <label class="cv-pick"><input type="color" id="cv-paper" value="${p.custom.paper}"> Paper</label>
+          <label class="cv-pick"><input type="color" id="cv-accent" value="${p.custom.accent}"> Accent</label>
+          <button class="small" id="cv-from" style="flex:none" title="Start from the colours of the vibe you have now">Copy current vibe</button>
+        </div>
+      </div>
     </section>
 
     <section class="appearance-section">
       <h2>Paper</h2>
       <label class="check"><input type="checkbox" id="edge" ${p.edge ? 'checked' : ''}> Edge to edge — panels fill the whole window (more room; the background still shows through them)</label>
-      <label class="check"><input type="checkbox" id="torn" ${p.torn ? 'checked' : ''} ${p.edge ? 'disabled' : ''}> Torn paper edges on panels ${p.edge ? '<span class="muted small">(only when not edge to edge)</span>' : ''}</label>
-      <div class="slider-row"><span>Tear depth</span><input type="range" id="tear" min="0.4" max="2.2" step="0.1" value="${p.tear}" ${p.torn && !p.edge ? '' : 'disabled'}><span id="tearv">${Math.round(p.tear * 100)}%</span></div>
+      <label class="check"><input type="checkbox" id="torn" ${p.torn ? 'checked' : ''}> ${p.edge ? 'Cracked &amp; creased paper edges' : 'Torn paper edges on panels'}</label>
+      <div class="slider-row"><span>${p.edge ? 'Wear' : 'Tear depth'}</span><input type="range" id="tear" min="0.4" max="2.2" step="0.1" value="${p.tear}" ${p.torn ? '' : 'disabled'}><span id="tearv">${Math.round(p.tear * 100)}%</span></div>
       <div class="slider-row"><span>Panel opacity</span><input type="range" id="op" min="0.6" max="1" step="0.01" value="${p.panelOpacity}"><span id="opv">${Math.round(p.panelOpacity * 100)}%</span></div>
     </section>
 
@@ -64,6 +72,22 @@ export function render(main) {
     rerender();
     if (before.bg.kind === 'generated' && THEMES[before.theme]?.mapStyle !== THEMES[b.dataset.theme]?.mapStyle) { toast('Repainting the background…'); await applyBackground(W()); rerender(); }
   });
+  const pickCustom = async patch => {
+    const before = getPrefs();
+    setPrefs({ theme: 'custom', custom: patch });
+    main.querySelectorAll('.theme-card').forEach(c => c.classList.toggle('on', c.dataset.theme === 'custom'));
+    $m('.custom-vibe').classList.add('on');
+    const prev = main.querySelector('.theme-card[data-theme="custom"] .tc-prev'), sw = THEMES.custom.swatch;
+    if (prev) { prev.style.background = sw[0]; prev.querySelector('b').style.color = sw[2]; prev.querySelector('i').style.background = sw[1]; }
+    if (before.bg.kind === 'generated' && THEMES[before.theme]?.mapStyle !== THEMES.custom.mapStyle) { clearTimeout(pickCustom.t); pickCustom.t = setTimeout(() => applyBackground(W()), 600); }
+  };
+  $m('#cv-paper').oninput = e => pickCustom({ paper: e.target.value });
+  $m('#cv-accent').oninput = e => pickCustom({ accent: e.target.value });
+  $m('#cv-from').onclick = () => {
+    const cs = getComputedStyle(document.body), hex = v => { const m = v.trim(); if (m.startsWith('#')) return m.length === 4 ? '#' + [...m.slice(1)].map(x => x + x).join('') : m; const n = m.match(/\d+/g) || [0, 0, 0]; return '#' + n.slice(0, 3).map(x => (+x).toString(16).padStart(2, '0')).join(''); };
+    const paper = hex(cs.getPropertyValue('--bg-2')), accent = hex(cs.getPropertyValue('--accent'));
+    $m('#cv-paper').value = paper; $m('#cv-accent').value = accent; pickCustom({ paper, accent });
+  };
   $m('#edge').onchange = e => { setPrefs({ edge: e.target.checked }); rerender(); window.dispatchEvent(new Event('resize')); };
   $m('#torn').onchange = e => { setPrefs({ torn: e.target.checked }); rerender(); };
   $m('#tear').oninput = e => { setPrefs({ tear: +e.target.value }); $m('#tearv').textContent = Math.round(e.target.value * 100) + '%'; };
