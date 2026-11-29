@@ -170,14 +170,14 @@ export function render(main) {
         `<label class="check"><input type="checkbox" data-k="${k}" ${o[k] ? 'checked' : ''}> ${l}</label>`).join('')}</div>`;
     const hasEdits = mode === 'world' ? ed : ced;
     return `
-      <div class="seg" id="mode"><button data-mode="world" class="${mode === 'world' ? 'on' : ''}">🌍 World</button><button data-mode="city" class="${mode === 'city' ? 'on' : ''}">🏰 City</button></div>
+      ${editMapId ? '' : `<div class="seg" id="mode"><button data-mode="world" class="${mode === 'world' ? 'on' : ''}">🌍 World</button><button data-mode="city" class="${mode === 'city' ? 'on' : ''}">🏰 City</button></div>`}
+      ${tabsHTML()}
       ${atlasHTML()}
-      ${hasEdits ? `<p class="small edit-note">✏️ This map has hand edits. Changing the options below starts a fresh map.</p>` : ''}
+      ${hasEdits ? `<p class="small edit-note">✏️ This map has hand edits. Changing an option below regenerates it and replaces them — you’ll be asked first, and the map title is always safe to change.</p>` : ''}
       ${common}
       ${mode === 'world' ? world : city}
       <label>Style</label><div class="swatches">${styleButtons(o)}</div>
       ${mode === 'world' ? layersHTML(o) : ''}
-      <button id="startedit" class="edit-btn">✏️ ${hasEdits ? 'Keep editing' : 'Edit this map'} <span class="muted small">— ${mode === 'world' ? 'brushes, biomes, realms, towns' : 'buildings, roofs, walls, roads, trees'}</span></button>
       <div class="gen-actions">
         <button id="newmap">✨ Surprise me</button>
         <button id="shot" title="Save what’s inside the frame as a picture attached to this map">📸 Snapshot</button>
@@ -187,6 +187,8 @@ export function render(main) {
       ${link ? `<p class="small muted" style="margin:10px 0 0">Will open from the pin on <b>${esc(getMap(link.parent)?.name || 'your map')}</b>.</p>` : ''}`;
   }
 
+  // one generator, two tabs: the options that build the map, and the hand tools that touch it up
+  const tabsHTML = () => `<div class="seg gen-tabs"><button data-gtab="setup" class="${editing() ? '' : 'on'}" title="Template, size, continents, realms, towns, climate">⚙️ Generate</button><button data-gtab="edit" class="${editing() ? 'on' : ''}" title="${memo.mode === 'world' ? 'Brushes, biomes, realms, towns, labels' : 'Buildings, roofs, walls, roads, trees'}">✏️ Edit by hand</button></div>`;
   // ---- atlas: hop between a world map and the detailed maps of its continents, in either editor ----
   const kindField = e => (e.fields.find(f => /^kind$/i.test(f.k)) || {}).v || '';
   const continentsOf = wm => W().entries.filter(e => e.type === 'location' && e.mapId === wm.id && /continent|island/i.test(kindField(e)));
@@ -208,7 +210,7 @@ export function render(main) {
         : sub ? `${btn(`#/generate?edit=${sub.id}`, '✏️ Edit')}${btn(`#/map/${sub.id}`, 'Open')}`
         : btn(`#/generate?continent=${c.id}&from=${wm.id}`, '🔍 Make detailed map')}</div>`;
     }).join('');
-    return `<details class="atlas" open><summary>🗺️ Atlas — ${esc(wm.name)}</summary>
+    return `<details class="atlas" ${memo.atlasShut ? '' : 'open'}><summary>🗺️ Atlas — ${esc(wm.name)}</summary>
       <div class="atlas-row ${worldHere ? 'here' : ''}"><span>🌍 World map</span>${worldHere ? '<span class="small muted">you’re here</span>' : `${btn(`#/generate?edit=${wm.id}`, '✏️ Edit')}${btn(`#/map/${wm.id}`, 'Open')}`}</div>
       ${rows || '<p class="small muted" style="margin:6px 0 0">No continents saved from this map yet — save it once more and they’ll appear.</p>'}</details>`;
   }
@@ -254,8 +256,9 @@ export function render(main) {
     const realms = `<details class="realm-list" ${t.tool === 'realm' ? 'open' : ''}><summary>Realms (${ed.realms.length})</summary>${ed.realms.map(rl =>
       `<div class="row realm-row"><input type="color" data-rc="${rl.id}" value="${rl.color}"><input data-rn="${rl.id}" value="${esc(rl.name)}"></div>`).join('') || '<p class="small muted">Make a town a capital to found a realm.</p>'}</details>`;
     return `
-      <div class="edit-head"><b>✏️ Editing ${esc(o.name || 'map')}</b><button class="small" id="enddone">Done</button></div>
+      ${tabsHTML()}
       ${atlasHTML()}
+      <div class="edit-head"><b>✏️ Editing ${esc(o.name || 'map')}</b></div>
       ${tools}
       <p class="small muted tool-help">${esc(TOOL_HELP[t.tool])}</p>
       ${brush}${biome}${realm}${riverOpt}${labelOpt}${t.tool === 'icon' ? iconPanelHTML(t, o.style) : ''}${bendOpt}${town}${drawn}
@@ -332,7 +335,8 @@ export function render(main) {
 
     const drawing = poly ? `<div class="row" style="margin-top:8px"><button class="small primary" id="c-finish">Finish ${POLY_NAME[t.tool] || 'line'}</button><button class="small" id="c-cancel">Cancel</button></div>` : '';
     return `
-      <div class="edit-head"><b>✏️ Editing ${esc(o.name || 'city')}</b><button class="small" id="enddone">Done</button></div>
+      ${tabsHTML()}
+      <div class="edit-head"><b>✏️ Editing ${esc(o.name || 'city')}</b></div>
       ${tools}
       <p class="small muted tool-help">${esc(CITY_HELP[t.tool])}</p>
       ${stampP}${bld}${size}${roof}${roadMode}${road}${wall}${river}${icons}${bendOpt}${drawing}
@@ -1285,7 +1289,9 @@ export function render(main) {
     const hasEdits = memo.mode === 'world' ? ed : ced;
     if (hasEdits && k !== 'name') {
       if (!confirm('Changing this starts a fresh map and throws away your hand edits. Continue?')) { drawControls(); return; }
-      discardEdits(); drawControls();
+      discardEdits();
+      if (t.type === 'checkbox') o[k] = t.checked; else o[k] = t.dataset.num != null ? +t.value : t.value;
+      drawControls();
     }
     if (t.type === 'checkbox') o[k] = t.checked;
     else o[k] = t.dataset.num != null ? +t.value : t.value;
@@ -1316,6 +1322,7 @@ export function render(main) {
   ctl.addEventListener('change', e => { if (e.target.id === 'st-snap') memo.ctool.stampSnap = e.target.checked; if (e.target.id === 'st-label') memo.ctool.stampLabel = e.target.checked; if (e.target.id === 'ic-size') sizeUndoArmed = true; if (e.target.dataset.bw) widthUndoArmed = true; });
   ctl.addEventListener('focusin', e => { if (e.target.id === 'tw-name') nameUndoArmed = true; });
   ctl.addEventListener('click', e => {
+    const sm = e.target.closest('.atlas > summary'); if (sm) { memo.atlasShut = sm.parentElement.open; return; }
     const b = e.target.closest('button'); if (!b) return;
     const o = memo[memo.mode];
     if (b.dataset.tool) { selIcon = null; bendSel = null; wpoly = null; clearCov(); memo.tool.tool = b.dataset.tool; if (b.dataset.tool !== 'town') selTown = -1; if (b.dataset.tool === 'realm' && +memo.tool.realm === -2 && ed.realms[0]) memo.tool.realm = ed.realms[0].id; drawControls(); }
@@ -1361,6 +1368,7 @@ export function render(main) {
     else if (b.id === 'reset') { if (confirm('Throw away every hand edit and go back to the generated map?')) { discardEdits(); drawControls(); regen(true); } }
     else if (b.id === 'tw-done') { selTown = -1; drawControls(); }
     else if (b.dataset.atlas) leaveTo(b.dataset.atlas);
+    else if (b.dataset.gtab) { if (b.dataset.gtab === 'edit') { if (!editing()) startEditing(); } else if (editing()) { wEdit = cEdit = false; poly = null; drawPoly(); cur.style.display = 'none'; drawControls(); } }
     else if (b.dataset.cv === 'open') leaveTo(`#/map/${b.dataset.map}`);
     else if (b.dataset.cv === 'edit') leaveTo(`#/generate?edit=${b.dataset.map}`);
     else if (b.dataset.cv === 'gen') { const tw = ed.towns[selTown]; leaveTo(`#/generate?mode=city&name=${encodeURIComponent(tw?.name || '')}&parent=${editMapId}&pin=${b.dataset.pin}`); }

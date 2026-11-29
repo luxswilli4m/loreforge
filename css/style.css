@@ -270,6 +270,8 @@ input[type=range] { accent-color: var(--accent); padding: 0; height: 22px; backg
 .seg { display: flex; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 3px; }
 .seg button { flex: 1; justify-content: center; border: 0; background: transparent; border-radius: 7px; padding: 7px 8px; }
 .seg button.on { background: var(--bg-3); color: var(--accent-2); box-shadow: 0 1px 0 rgba(255,255,255,.04), 0 2px 8px rgba(0,0,0,.25); }
+.gen-tabs { margin: 10px 0 10px; }
+.gen-tabs button.on { color: var(--accent); }
 .seg.small button { font-size: .82em; padding: 6px 4px; }
 .swatches { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .swatch { flex-direction: column; gap: 6px; padding: 6px; font-size: .78em; justify-content: center; }
