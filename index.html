@@ -16,11 +16,13 @@
   <div id="app">
     <div class="paper-wrap" id="sidebar-wrap">
       <aside id="sidebar" class="paper">
-        <a class="brand" href="#/">Lore<span>forge</span></a>
+        <div class="side-head"><a class="brand" href="#/" title="Loreforge"><b>Lore</b><span>forge</span></a>
+          <button id="nav-toggle" class="icon" title="Collapse the sidebar">⇤</button></div>
         <div id="world-name" class="world-name"></div>
+        <div class="nav-hist"><button id="nav-back" class="icon" title="Back (Alt+←)" disabled>←</button><button id="nav-fwd" class="icon" title="Forward (Alt+→)" disabled>→</button></div>
         <nav id="nav"></nav>
         <div class="sidebar-foot">
-          <button id="btn-search" class="ghost" title="Search (Ctrl+K)">🔍 Search <kbd>Ctrl K</kbd></button>
+          <button id="btn-search" class="ghost" title="Search (Ctrl+K)"><span>🔍</span><span class="nl">Search</span> <kbd>Ctrl K</kbd></button>
         </div>
       </aside>
     </div>

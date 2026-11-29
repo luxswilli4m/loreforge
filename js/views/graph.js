@@ -6,7 +6,8 @@ import { REL_KINDS, relKind, relColor, familyLink, parentOf, mapHref, relKindPic
 const hidden = new Set();
 let showMentions = true;
 // web settings kept between visits
-const opt = { masters: true, nest: true, rel: 'all', mode: 'web', famFocus: '', depth: 9 };
+const opt = { masters: true, nest: true, rel: 'all', mode: 'web', famFocus: '', depth: 99 };
+let maxLvl = 1; // the deepest level of sub-nodes in the current web
 const collapsed = new Set();
 // filters are remembered per world in this browser, so the web looks the same when you come back
 const prefKey = () => 'loreforge:web:' + (W()?.id || '');
@@ -183,8 +184,9 @@ export function render(main) {
       <button class="chip ${opt.masters ? 'on' : ''}" data-o="masters" title="A centre node for the world, a node for each entry type, and every entry hanging off its type">◎ Master nodes</button>
       <button class="chip ${opt.nest ? 'on' : ''}" data-o="nest" title="Towns inside realms, realms inside planets… as sub-nodes">⤷ Places inside places</button>
       <button class="chip ${showMentions ? 'on' : ''}" data-o="mentions">@ mentions</button>
-      <label class="row shrink depth-ctl" style="margin:0 0 0 6px;gap:6px" title="How many levels of sub-nodes to show (towns inside realms inside planets…)">Depth
-        <input type="range" id="depth" min="1" max="6" step="1" value="${Math.min(6, opt.depth)}"><b id="depthv">${opt.depth >= 6 ? 'All' : opt.depth}</b></label>
+      <span class="depth-ctl" title="How many levels of sub-nodes to show (towns inside realms inside planets…)">Levels
+        <button class="icon small" id="dminus" title="Show one level less">−</button><b id="depthv"></b><button class="icon small" id="dplus" title="Show one level more">+</button>
+        <select id="djump" title="Jump straight to a level"></select></span>
       <label class="row shrink" style="margin:0 0 0 6px;gap:6px">Relationships
         <select id="relf">${relOpts.map(([k, l]) => `<option value="${k}" ${opt.rel === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
     wopts.querySelectorAll('[data-o]').forEach(b => b.onclick = () => {
@@ -193,7 +195,20 @@ export function render(main) {
       drawOpts(); rebuild(); alpha = 1;
     });
     wopts.querySelector('#relf').onchange = e => { opt.rel = e.target.value; rebuild(); alpha = 1; };
-    wopts.querySelector('#depth').oninput = e => { const v = +e.target.value; opt.depth = v >= 6 ? 9 : v; wopts.querySelector('#depthv').textContent = v >= 6 ? 'All' : v; rebuild(); alpha = Math.max(alpha, 0.6); };
+    const setDepth = v => { opt.depth = v >= maxLvl ? 99 : Math.max(1, v); rebuild(); alpha = Math.max(alpha, 0.6); };
+    wopts.querySelector('#dminus').onclick = () => setDepth(Math.min(opt.depth, maxLvl) - 1);
+    wopts.querySelector('#dplus').onclick = () => setDepth(Math.min(opt.depth, maxLvl) + 1);
+    wopts.querySelector('#djump').onchange = e => setDepth(+e.target.value);
+    depthUI();
+  }
+  // the level controls: − and + step one level at a time, the list jumps straight to any level
+  function depthUI() {
+    const v = wopts.querySelector('#depthv'), sel = wopts.querySelector('#djump'); if (!v || !sel) return;
+    const cur = Math.min(opt.depth, maxLvl), all = opt.depth >= maxLvl;
+    v.textContent = all ? `All (${maxLvl})` : `${cur} of ${maxLvl}`;
+    sel.innerHTML = `<option value="" disabled>Jump to a level…</option>` + Array.from({ length: maxLvl }, (_, i) => `<option value="${i + 1}" ${!all && cur === i + 1 ? 'selected' : ''}>${i + 1 === 1 ? 'Level 1 — top entries only' : `Level ${i + 1}`}${i + 1 === maxLvl ? ' (all)' : ''}</option>`).join('');
+    if (all) sel.value = String(maxLvl);
+    wopts.querySelector('#dminus').disabled = cur <= 1; wopts.querySelector('#dplus').disabled = all;
   }
   function drawLegend() {
     if (opt.mode === 'family') {
@@ -240,10 +255,10 @@ export function render(main) {
     for (const e of ents) {
       const p = opt.nest ? parentOf(e) : '';
       if (p && vis.has(p)) parent[e.id] = p;
-      // the cosmos sits at the very centre: solar systems and other cosmos entries hang straight off it
-      else if (opt.masters) parent[e.id] = e.type === 'cosmos' ? ROOT : TN(e.type);
+      // the world sits at the very centre; every category (the cosmos included) is a master node off it
+      else if (opt.masters) parent[e.id] = TN(e.type);
     }
-    const types = Object.keys(TYPES).filter(t => t !== 'cosmos' && !hidden.has(t) && ents.some(e => e.type === t));
+    const types = Object.keys(TYPES).filter(t => !hidden.has(t) && ents.some(e => e.type === t));
     if (opt.masters) for (const t of types) parent[TN(t)] = ROOT;
     kidsOf = {};
     for (const [c, p] of Object.entries(parent)) (kidsOf[p] = kidsOf[p] || []).push(c);
@@ -251,13 +266,15 @@ export function render(main) {
     const folded = id => { let p = parent[id]; for (let i = 0; i < 40 && p; i++) { if (collapsed.has(p)) return true; p = parent[p]; } return levelOf(id) > opt.depth; };
     // level 1 = entries sitting right on a master node (or top-level entries), 2 = places inside those, and so on
     const levelOf = id => { let d = 0, p = id; for (let i = 0; i < 40 && p && p !== ROOT && !p.startsWith('__t:'); i++) { d++; p = parent[p]; } return d; };
+    maxLvl = Math.max(1, ...ents.map(e => levelOf(e.id)));
+    depthUI();
     const descCount = {};
     const countDesc = id => { if (descCount[id] != null) return descCount[id]; let n = 0; for (const c of kidsOf[id] || []) n += 1 + countDesc(c); return (descCount[id] = n); };
 
     nodes = [];
     if (opt.masters) {
       const rs = nodeState(ROOT); rs.x = rs.x || 0; rs.y = rs.y || 0;
-      nodes.push(Object.assign(rs, { id: ROOT, virt: 'root', name: W().cosmos?.name || 'The Cosmos', deg: 0, fixed: true }));
+      nodes.push(Object.assign(rs, { id: ROOT, virt: 'root', name: W().name || 'My world', deg: 0, fixed: true }));
       rs.x = 0; rs.y = 0;
       types.forEach((t, i) => {
         if (folded(TN(t))) return;
@@ -421,7 +438,7 @@ export function render(main) {
         ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, Math.PI * 2); ctx.fillStyle = halo(); ctx.fill();
         ctx.lineWidth = 3; ctx.strokeStyle = col; ctx.stroke();
         ctx.font = `${n.virt === 'root' ? 28 : 20}px "Segoe UI Emoji","Apple Color Emoji",sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillStyle = textCol(); ctx.fillText(n.virt === 'root' ? '🌌' : TYPES[n.type].icon, n.x, n.y + 1);
+        ctx.fillStyle = textCol(); ctx.fillText(n.virt === 'root' ? '🌍' : TYPES[n.type].icon, n.x, n.y + 1);
         ctx.textBaseline = 'alphabetic';
       } else {
         ctx.fillStyle = col;
@@ -646,8 +663,8 @@ export function render(main) {
         { header: n.name },
         { icon: '⊖', label: 'Fold every type', action: () => { for (const t of Object.keys(TYPES)) collapsed.add(TN(t)); rebuild(); } },
         { icon: '⊕', label: 'Unfold everything', action: () => { collapsed.clear(); rebuild(); } },
-        { icon: '✎', label: 'Rename the cosmos…', action: async () => { const { promptDialog } = await import('../util.js'); const v = await promptDialog('Name your cosmos', W().cosmos?.name || 'The Cosmos'); if (v) { W().cosmos.name = v; save(); rebuild(); } } },
-        { icon: '🌌', label: 'Open the Cosmos star chart', action: () => go('#/cosmos') },
+        { icon: '✎', label: 'Rename this world…', action: async () => { const { promptDialog } = await import('../util.js'); const v = await promptDialog('Name your world', W().name); if (v) { W().name = v; save(); rebuild(); const wn = document.getElementById('world-name'); if (wn) wn.textContent = v; } } },
+        { icon: '🏷️', label: 'Edit the categories (master nodes)…', action: async () => { const { categoriesDialog } = await import('./entries.js'); categoriesDialog(() => render(main)); } },
         { icon: '◎', label: 'Hide master nodes', action: () => { opt.masters = false; drawOpts(); rebuild(); alpha = 1; } },
       ]);
       return;
@@ -813,7 +830,7 @@ export function render(main) {
     const p = toWorld(ev.clientX, ev.clientY);
     if (opt.mode === 'family') { const id = famHit(p); if (id) go(`#/entry/${id}`); return; }
     const n = hitNode(p); if (!n) return;
-    if (n.virt) { if (n.virt === 'type') toggleFold(n.id); else go('#/cosmos'); return; }
+    if (n.virt) { if (n.virt === 'type') toggleFold(n.id); else go('#/'); return; }
     const mh = mapHref(n.e);
     go(mh || `#/entry/${n.id}`);
   });

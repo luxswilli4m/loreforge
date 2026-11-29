@@ -1,24 +1,29 @@
-import { W, TYPES, getEntry, newEntry, deleteEntry, backlinks, mentionsIn, save, uid, formatDate } from '../store.js';
+import { W, TYPES, DEFAULT_TYPES, CORE_TYPES, defaultCategories, applyCategories, getEntry, newEntry, deleteEntry, backlinks, mentionsIn, save, uid, formatDate } from '../store.js';
 import { suggestName } from '../tools/generators.js';
 import * as A from '../assets.js';
 import { parentOf, childrenOf, ancestorsOf, isDescendant, mapsFor, placeOfMap, relColor, relKindPicker, wireRelKindPicker } from '../hierarchy.js';
 import { mountSheet } from './sheet.js';
 import { esc, md, typeBadge, typeColor, mentionLink, openModal, closeModal, confirmDialog, editorHTML, attachEditor, pickFile, imageToDataURL, toast, go, rerender } from '../util.js';
 
-let listFilter = { q: '', tag: '' };
+let listFilter = { q: '', tag: '', tagsOpen: false, tagQ: '' };
 
 export function renderList(main, type) {
   const w = W();
-  const allTags = [...new Set(w.entries.flatMap(e => e.tags))].sort();
+  if (type && !TYPES[type]) type = '';
+  const tagCount = {}; for (const e of w.entries) for (const t of e.tags) tagCount[t] = (tagCount[t] || 0) + 1;
+  const allTags = Object.keys(tagCount).sort();
   main.innerHTML = `
     <div class="page-head"><h1>World Bible</h1>
       <input id="q" placeholder="Filter…" value="${esc(listFilter.q)}" style="max-width:220px">
       <button class="primary" id="new">＋ New entry</button></div>
     <div class="filters">
       <a class="chip ${!type ? 'on' : ''}" href="#/entries">All (${w.entries.length})</a>
-      ${Object.entries(TYPES).map(([k, t]) => `<a class="chip ${type === k ? 'on' : ''}" style="--tc:${t.color};text-decoration:none" href="#/entries/${k}">${t.icon} ${t.plural} (${w.entries.filter(e => e.type === k).length})</a>`).join('')}
+      ${Object.entries(TYPES).map(([k, t]) => `<a class="chip ${type === k ? 'on' : ''}" style="--tc:${t.color};text-decoration:none" href="#/entries/${k}">${t.icon} ${esc(t.plural)} (${w.entries.filter(e => e.type === k).length})</a>`).join('')}
+      <button class="chip ghost" id="cats" title="Add, remove, rename or restyle the categories (the World Web's master nodes)">✎ Categories</button>
     </div>
-    ${allTags.length ? `<div class="filters">${allTags.map(t => `<button class="chip ${listFilter.tag === t ? 'on' : ''}" data-tag="${esc(t)}">#${esc(t)}</button>`).join('')}</div>` : ''}
+    ${allTags.length ? `<details class="tagbar" ${listFilter.tagsOpen || listFilter.tag ? 'open' : ''}><summary><span>#</span> Tags <span class="muted small">(${allTags.length})</span>${listFilter.tag ? ` <span class="chip on small">#${esc(listFilter.tag)} ✕</span>` : ''}</summary>
+      <input id="tagq" placeholder="Search tags…" value="${esc(listFilter.tagQ)}">
+      <div class="filters" id="tags"></div></details>` : ''}
     <div id="list"></div>`;
   const draw = () => {
     const q = listFilter.q.toLowerCase();
@@ -30,10 +35,83 @@ export function renderList(main, type) {
     main.querySelector('#list').innerHTML = items.length ? `<div class="grid">${items.map(cardHTML).join('')}</div>`
       : `<div class="empty"><div class="big">${type ? TYPES[type].icon : '📚'}</div>Nothing here yet.</div>`;
   };
-  draw();
+  const drawTags = () => {
+    const el = main.querySelector('#tags'); if (!el) return;
+    const tq = listFilter.tagQ.toLowerCase().replace(/^#/, '');
+    const shown = allTags.filter(t => !tq || t.toLowerCase().includes(tq));
+    el.innerHTML = shown.map(t => `<button class="chip ${listFilter.tag === t ? 'on' : ''}" data-tag="${esc(t)}">#${esc(t)} <span class="muted small">${tagCount[t]}</span></button>`).join('') || '<span class="muted small">No tags match.</span>';
+  };
+  draw(); drawTags();
   main.querySelector('#q').addEventListener('input', e => { listFilter.q = e.target.value; draw(); });
-  main.querySelectorAll('[data-tag]').forEach(b => b.onclick = () => { listFilter.tag = listFilter.tag === b.dataset.tag ? '' : b.dataset.tag; renderList(main, type); });
+  main.querySelector('#tagq')?.addEventListener('input', e => { listFilter.tagQ = e.target.value; drawTags(); });
+  main.querySelector('.tagbar')?.addEventListener('toggle', e => { listFilter.tagsOpen = e.target.open; });
+  main.querySelector('.tagbar summary .chip')?.addEventListener('click', e => { e.preventDefault(); listFilter.tag = ''; renderList(main, type); });
+  main.querySelector('#tags')?.addEventListener('click', e => { const b = e.target.closest('[data-tag]'); if (!b) return; listFilter.tag = listFilter.tag === b.dataset.tag ? '' : b.dataset.tag; renderList(main, type); });
   main.querySelector('#new').onclick = () => newEntryDialog(type);
+  main.querySelector('#cats').onclick = () => categoriesDialog(() => renderList(main, type));
+}
+
+// ---------- the categories themselves (the master nodes of the World Web) ----------
+export function categoriesDialog(onDone) {
+  const w = W();
+  let cats = JSON.parse(JSON.stringify(Array.isArray(w.categories) && w.categories.length ? w.categories : defaultCategories()));
+  const moves = {}; // removed key -> key its entries move to
+  const count = k => w.entries.filter(e => e.type === k).length;
+  const row = (c, i) => {
+    const core = CORE_TYPES.includes(c.key), n = count(c.key);
+    return `<div class="cat-row" data-i="${i}">
+      <div class="cat-move"><button class="icon small" data-a="up" ${i ? '' : 'disabled'} title="Move up">▲</button><button class="icon small" data-a="down" ${i < cats.length - 1 ? '' : 'disabled'} title="Move down">▼</button></div>
+      <input class="cat-icon" data-f="icon" value="${esc(c.icon)}" maxlength="4" title="Icon (any emoji)">
+      <input data-f="label" value="${esc(c.label)}" placeholder="Name (one)" title="Name for one entry, e.g. Faction">
+      <input data-f="plural" value="${esc(c.plural)}" placeholder="Name (many)" title="Name for the group, e.g. Factions">
+      <input type="color" data-f="hex" value="${esc(c.hex || '#9aa0b4')}" title="Colour">
+      <input class="cat-fields" data-f="fields" value="${esc((c.fields || []).join(', '))}" placeholder="Fields, comma separated" title="The details every new entry of this kind starts with">
+      <span class="muted small cat-n">${n} ${n === 1 ? 'entry' : 'entries'}</span>
+      ${core ? `<span class="muted small" title="Maps, the character sheet and the Cosmos rely on this category, so it can be renamed but not removed">🔒</span>` : `<button class="icon small danger" data-a="del" title="Remove this category">🗑️</button>`}
+    </div>`;
+  };
+  openModal(`<h2>Categories</h2>
+    <p class="muted small">These are the World Bible's categories and the master nodes of the World Web. Rename them, change their icons and colours, reorder them, or add your own. Renaming never breaks links: entries keep their place in the web.</p>
+    <div id="cat-list" class="cat-list"></div>
+    <div class="row" style="gap:8px;margin-top:10px"><button id="cat-add">＋ Add a category</button><button id="cat-reset" class="ghost">↺ Back to the defaults</button></div>
+    <div class="modal-actions"><button data-a="no">Cancel</button><button class="primary" data-a="save">Save</button></div>`, m => {
+    m.classList.add('modal-wide');
+    const list = m.querySelector('#cat-list');
+    const draw = () => { list.innerHTML = cats.map(row).join(''); };
+    draw();
+    list.addEventListener('input', e => { const r = e.target.closest('.cat-row'), f = e.target.dataset.f; if (!r || !f) return; const c = cats[+r.dataset.i]; c[f] = f === 'fields' ? e.target.value.split(',').map(x => x.trim()).filter(Boolean) : e.target.value; });
+    list.addEventListener('click', e => {
+      const b = e.target.closest('[data-a]'), r = e.target.closest('.cat-row'); if (!b || !r) return;
+      const i = +r.dataset.i, a = b.dataset.a;
+      if (a === 'up' || a === 'down') { const j = a === 'up' ? i - 1 : i + 1; [cats[i], cats[j]] = [cats[j], cats[i]]; draw(); }
+      if (a === 'del') {
+        const c = cats[i], n = count(c.key);
+        if (!n) { cats.splice(i, 1); draw(); return; }
+        const others = cats.filter(x => x.key !== c.key);
+        r.outerHTML = `<div class="cat-row cat-del" data-i="${i}"><span>Remove <b>${esc(c.icon)} ${esc(c.plural)}</b>? Its ${n} ${n === 1 ? 'entry moves' : 'entries move'} to</span>
+          <select data-to>${others.map(o => `<option value="${o.key}">${esc(o.icon)} ${esc(o.plural)}</option>`).join('')}</select>
+          <button class="small danger" data-a="confirm">Remove</button><button class="small" data-a="keep">Keep it</button></div>`;
+      }
+      if (a === 'confirm') { const to = r.querySelector('[data-to]').value; moves[cats[i].key] = to; cats.splice(i, 1); draw(); }
+      if (a === 'keep') draw();
+    });
+    m.querySelector('#cat-add').onclick = () => { cats.push({ key: 'c_' + uid(), label: 'New category', plural: 'New category', icon: '🏷️', hex: '#8fb0a8', fields: [] }); draw(); list.lastElementChild?.querySelector('[data-f=label]')?.select(); };
+    m.querySelector('#cat-reset').onclick = () => {
+      // keep any custom categories that still have entries, so nothing goes missing
+      cats = [...defaultCategories(), ...cats.filter(c => !DEFAULT_TYPES[c.key] && count(c.key))]; draw();
+    };
+    m.addEventListener('click', e => {
+      const a = e.target.dataset.a; if (a !== 'no' && a !== 'save') return;
+      if (a === 'save') {
+        for (const c of cats) { c.label = (c.label || '').trim() || 'Untitled'; c.plural = (c.plural || '').trim() || c.label; c.icon = (c.icon || '').trim() || '🏷️'; }
+        // entries of removed categories move where you said (following the chain if their new home was removed too)
+        const dest = k => { for (let i = 0; i < 10 && moves[k]; i++) k = moves[k]; return k; };
+        for (const e of w.entries) if (moves[e.type]) e.type = dest(e.type);
+        w.categories = cats; applyCategories(w); save(); toast('Categories saved');
+      }
+      closeModal(); if (a === 'save') onDone?.();
+    });
+  });
 }
 
 function cardHTML(e) {

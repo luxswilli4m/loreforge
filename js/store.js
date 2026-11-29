@@ -1,6 +1,8 @@
 import { dbAll, dbPut, dbDel, assetGet, assetPut } from './db.js';
+import { migrateRealms } from './realms.js';
 
-export const TYPES = {
+// The built-in categories (the World Web's master nodes). Each world can rename, recolour, reorder and add to them (world.categories).
+export const DEFAULT_TYPES = {
   character: { label: 'Character', plural: 'Characters', icon: '🧙', color: 'var(--c-character)', hex: '#e07a5f',
     fields: ['Race', 'Role', 'Age', 'Alignment', 'Status'] },
   location: { label: 'Location', plural: 'Locations', icon: '🏰', color: 'var(--c-location)', hex: '#5fa8d3',
@@ -16,6 +18,22 @@ export const TYPES = {
   cosmos: { label: 'Cosmos', plural: 'Cosmos', icon: '🪐', color: 'var(--c-cosmos)', hex: '#6f8cf0',
     fields: ['Kind', 'Inhabitants', 'Ruler', 'Reached by'] },
 };
+// categories features depend on: they can be renamed and restyled, but not removed
+export const CORE_TYPES = ['character', 'location', 'cosmos'];
+// TYPES always reflects the open world's categories. A removed built-in still answers when asked for by name
+// (so anything that refers to it keeps working), but no longer appears in lists.
+const _types = {};
+export const TYPES = new Proxy(_types, { get: (t, k) => k in t ? t[k] : (typeof k === 'string' && DEFAULT_TYPES[k] ? { ...DEFAULT_TYPES[k], removed: true } : undefined) });
+export const defaultCategories = () => Object.entries(DEFAULT_TYPES).map(([key, t]) => ({ key, label: t.label, plural: t.plural, icon: t.icon, hex: t.hex, fields: [...t.fields] }));
+export function applyCategories(w = state.world) {
+  for (const k of Object.keys(_types)) delete _types[k];
+  for (const c of (w && Array.isArray(w.categories) && w.categories.length ? w.categories : defaultCategories())) {
+    const d = DEFAULT_TYPES[c.key];
+    _types[c.key] = { label: c.label || d?.label || c.key, plural: c.plural || c.label || d?.plural || c.key, icon: c.icon || d?.icon || '🏷️',
+      color: d && (!c.hex || c.hex === d.hex) ? d.color : (c.hex || '#9aa0b4'), hex: c.hex || d?.hex || '#9aa0b4', fields: Array.isArray(c.fields) ? c.fields : (d?.fields || []), custom: !d };
+  }
+}
+applyCategories(null);
 
 export const state = { world: null, worlds: [] };
 // other modules (cloud sync) can listen for saves and deletions
@@ -74,6 +92,9 @@ export function normalizeWorld(w) {
     if (!Array.isArray(out[k])) out[k] = [];
   }
   out.calendar = Object.assign(blankWorld('').calendar, w.calendar || {});
+  if (!out.calendar.id) out.calendar.id = 'main';
+  if (!Array.isArray(out.calendars)) out.calendars = [];
+  for (const c of out.calendars) { c.id = c.id || uid(); c.months = c.months?.length ? c.months : [{ name: 'Month', days: 30 }]; c.weekdays = c.weekdays?.length ? c.weekdays : ['Day']; c.eras = c.eras || []; }
   out.settings = Object.assign(blankWorld('').settings, w.settings || {});
   out.combat = Object.assign({ round: 1, turn: 0, list: [] }, w.combat || {});
   out.cosmos = { bodies: [], links: [], ...(w.cosmos || {}) };
@@ -84,6 +105,8 @@ export function normalizeWorld(w) {
   if (out.cosmos.bodies.length && !out.cosmos.systems.length) out.cosmos.systems.push({ id: uid(), name: 'Home system', color: '#f4b740', x: 0, y: 0, z: 0, entryId: '' });
   for (const b of out.cosmos.bodies) if (!out.cosmos.systems.some(s => s.id === b.systemId)) b.systemId = out.cosmos.systems[0].id;
   if (!out.hierV) { migrateHierarchy(out); out.hierV = 1; }
+  // realms and cities filed as factions become places, each ruled by its own faction
+  if (out.hierV < 2) { migrateRealms(out); out.hierV = 2; }
   return out;
 }
 
@@ -160,6 +183,7 @@ export function openWorld(id) {
   const i = state.worlds.findIndex(w => w.id === id);
   if (i >= 0) {
     state.world = state.worlds[i] = normalizeWorld(state.worlds[i]);
+    applyCategories(state.world);
     localStorage.setItem('loreforge:last', id);
   }
   return state.world;
@@ -218,31 +242,54 @@ export function dateKey(d) {
   if (!d) return 0;
   return (+d.year || 0) * 100000 + (+d.month || 0) * 1000 + (+d.day || 0);
 }
-export function eraFor(year) {
-  const eras = [...W().calendar.eras].sort((a, b) => a.start - b.start);
+// A world can keep several calendars: the main one, plus one for any planet whose days, months and years differ.
+// Dates are stored in the main calendar; a planet's calendar knows how long its day is (in hours) and which main-calendar
+// day its year 1 began on, so any date can be shown in any calendar.
+export const allCalendars = () => [W().calendar, ...(W().calendars || [])];
+export const calOf = c => !c ? W().calendar : typeof c === 'string' ? (allCalendars().find(x => x.id === c) || W().calendar) : c;
+export function eraFor(year, cal) {
+  const eras = [...calOf(cal).eras].sort((a, b) => a.start - b.start);
   let era = null;
   for (const e of eras) if (year >= e.start) era = e;
   return era;
 }
-export function formatDate(d, withWeekday = false) {
+export function formatDate(d, withWeekday = false, cal) {
   if (!d || d.year === '' || d.year == null) return '';
-  const cal = W().calendar;
-  const era = eraFor(+d.year);
+  cal = calOf(cal);
+  const era = eraFor(+d.year, cal);
   const yr = era ? `${+d.year - era.start + 1} ${era.abbr || era.name}` : `Year ${d.year}`;
   const month = cal.months[+d.month]?.name || '';
   let s = `${d.day || ''} ${month}, ${yr}`.trim();
-  if (withWeekday && cal.weekdays.length) s = `${cal.weekdays[dayIndex(d) % cal.weekdays.length]}, ${s}`;
+  if (withWeekday && cal.weekdays.length) { const n = cal.weekdays.length; s = `${cal.weekdays[((dayIndex(d, cal) % n) + n) % n]}, ${s}`; }
   return s;
 }
-export function yearLength() {
-  return W().calendar.months.reduce((a, m) => a + (+m.days || 0), 0) || 1;
+export function yearLength(cal) {
+  return calOf(cal).months.reduce((a, m) => a + (+m.days || 0), 0) || 1;
 }
-export function dayIndex(d) {
-  const cal = W().calendar;
-  let n = (+d.year - 1) * yearLength();
+// days since the start of year 1 (negative before it)
+export function dayIndex(d, cal) {
+  cal = calOf(cal);
+  let n = (+d.year - 1) * yearLength(cal);
   for (let i = 0; i < +d.month; i++) n += +cal.months[i]?.days || 0;
-  return Math.max(0, n + (+d.day || 1) - 1);
+  return n + (+d.day || 1) - 1;
 }
+export function fromDayIndex(n, cal) {
+  cal = calOf(cal);
+  const yl = yearLength(cal), year = Math.floor(n / yl) + 1;
+  let r = n - (year - 1) * yl, month = 0;
+  while (month < cal.months.length - 1 && r >= (+cal.months[month].days || 0)) { r -= +cal.months[month].days || 0; month++; }
+  return { year, month, day: r + 1 };
+}
+const hoursOf = cal => +cal.hoursPerDay > 0 ? +cal.hoursPerDay : 24;
+// a date in one calendar, as the same moment in another
+export function convertDate(d, from, to) {
+  from = calOf(from); to = calOf(to);
+  if (!d || from === to) return d;
+  const hours = dayIndex(d, from) * hoursOf(from) + (+from.epoch || 0);
+  return fromDayIndex(Math.floor((hours - (+to.epoch || 0)) / hoursOf(to)), to);
+}
+// the hours offset that makes year 1, day 1 of a calendar fall on a given main-calendar date
+export const epochFor = mainDate => dayIndex(mainDate, W().calendar) * hoursOf(W().calendar);
 
 // ---------- Import / export ----------
 export function exportWorld() {
@@ -254,7 +301,7 @@ export async function exportBackup() {
   const w = W();
   const libraryFiles = {}, imageFiles = {};
   for (const d of w.library || []) { const b = await assetGet('lib:' + d.id); if (b) libraryFiles[d.id] = await blobToDataURL(b); }
-  for (const ref of [...w.entries.map(e => e.image), ...w.maps.map(m => m.image)]) {
+  for (const ref of [...w.entries.map(e => e.image), ...w.maps.map(m => m.image), ...w.journals.flatMap(j => (j.media || []).map(m => m.ref))]) {
     if (typeof ref !== 'string' || !ref.startsWith('asset:') || imageFiles[ref.slice(6)]) continue;
     const b = await assetGet('img:' + ref.slice(6)); if (b) imageFiles[ref.slice(6)] = await blobToDataURL(b);
   }

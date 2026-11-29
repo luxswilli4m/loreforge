@@ -1,4 +1,5 @@
 // Story Forge: builds context from the world, and an offline story engine that uses it.
+import { ancestorsOf } from '../hierarchy.js';
 import { W, TYPES, getEntry, mentionsIn } from '../store.js';
 import { rng, randomSeed } from '../gen/core.js';
 import { placeName } from '../gen/names.js';
@@ -42,6 +43,8 @@ export function gatherContext(locationId, tieIds = []) {
       else if (e.type === 'faction') ctx.factions.push(e);
       else if (e.type === 'location') ctx.places.push(e);
     }
+    // the realm a place sits in: the nearest enclosing place that is a realm, kingdom, duchy…
+    if (!ctx.realm) ctx.realm = ancestorsOf(loc).reverse().find(a => a.type === 'location' && /realm|kingdom|duchy|principality|empire|republic|county|barony|march|reach|dominion|free cit/i.test((a.fields.find(f => /^kind$/i.test(f.k))?.v || '') + ' ' + a.name)) || null;
     const rulerField = loc.fields.find(f => /ruler/i.test(f.k))?.v;
     if (!ctx.ruler && rulerField) { const id = [...mentionsIn(rulerField)][0]; if (getEntry(id)) ctx.ruler = getEntry(id); }
   }

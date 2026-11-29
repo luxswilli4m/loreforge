@@ -1,4 +1,4 @@
-import { W, uid, save, formatDate, dateKey, eraFor, dayIndex, yearLength, getEntry, mentionsIn } from '../store.js';
+import { W, uid, save, formatDate, dateKey, eraFor, dayIndex, yearLength, getEntry, mentionsIn, allCalendars, calOf, convertDate, epochFor, TYPES } from '../store.js';
 import { esc, md, openModal, closeModal, confirmDialog, editorHTML, attachEditor, typeColor } from '../util.js';
 
 export function datePickerHTML(id, d) {
@@ -21,6 +21,10 @@ let calView = null;
 let tlMode = 'list';      // 'list' | 'chart'
 let calZoom = 'month';    // 'month' | 'year' | 'decade'
 let chartView = null;     // { t0, t1 } visible span of the overview, in years
+let viewCalId = 'main';   // which calendar dates are shown in
+const vcal = () => calOf(allCalendars().some(c => c.id === viewCalId) ? viewCalId : 'main');
+const conv = d => d ? convertDate(d, 'main', vcal()) : d;
+export const calLabel = c => c.name || (c.id === 'main' ? 'Main calendar' : 'Calendar') + (c.planetId && getEntry(c.planetId) ? ` · ${getEntry(c.planetId).name}` : '');
 
 function items() {
   const w = W();
@@ -31,32 +35,32 @@ function items() {
 
 export function render(main) {
   const w = W();
-  const cal = w.calendar;
-  if (!calView) calView = { year: cal.current.year, month: cal.current.month };
+  const cal = w.calendar, vc = vcal();
+  if (!calView) { const c = conv(cal.current); calView = { year: c.year, month: c.month }; }
   const list = items();
   let lastEra;
   const listHTML = list.length ? `<div class="timeline">${list.map(it => {
-          const era = eraFor(+it.date.year);
+          const era = eraFor(+conv(it.date).year, vc);
           const head = era !== lastEra ? `<div class="tl-era">${esc(era ? era.name : 'Before recorded eras')}</div>` : '';
           lastEra = era;
           if (it.kind === 'session') return head + `<div class="tl-item" style="--tc:var(--accent)"><a class="card" href="#/session/${it.s.id}" style="display:block;text-decoration:none;color:inherit">
-            <div class="tl-date">${esc(formatDate(it.date, true))}</div><b>🎲 Session ${it.s.number}: ${esc(it.s.title)}</b>
+            <div class="tl-date">${esc(formatDate(conv(it.date), true, vc))}</div><b>🎲 Session ${it.s.number}: ${esc(it.s.title)}</b>
             ${it.s.recap ? `<div class="prose small muted">${md(it.s.recap.split('\n')[0])}</div>` : ''}</a></div>`;
           const ev = it.ev;
           const first = [...mentionsIn(ev.desc)].map(getEntry).find(Boolean);
           return head + `<div class="tl-item" style="--tc:${first ? typeColor(first.type) : 'var(--muted)'}"><div class="card">
-            <div class="row"><div class="tl-date">${esc(formatDate(ev.date, true))}</div>
+            <div class="row"><div class="tl-date">${esc(formatDate(conv(ev.date), true, vc))}</div>
               <button class="icon small shrink" data-edit="${ev.id}">✎</button><button class="icon small shrink" data-del="${ev.id}">🗑</button></div>
             <b>${esc(ev.title)}</b><div class="prose">${md(ev.desc)}</div></div></div>`;
         }).join('')}</div>` : `<div class="empty"><div class="big">⏳</div>Record wars, births, coronations and prophecies. Sessions with an in-world date appear here too.</div>`;
   const sideHTML = `<div class="card side-box" id="cal"></div>
-        <div class="card side-box"><h4>Eras</h4>${cal.eras.map(e => `<p style="margin:0 0 4px"><b>${esc(e.name)}</b> <span class="muted small">(${esc(e.abbr)}) from year ${e.start}</span></p>`).join('') || '<p class="muted small">None</p>'}</div>`;
+        <div class="card side-box"><h4>Eras</h4>${vc.eras.map(e => `<p style="margin:0 0 4px"><b>${esc(e.name)}</b> <span class="muted small">(${esc(e.abbr)}) from year ${e.start}</span></p>`).join('') || '<p class="muted small">None</p>'}</div>`;
   main.innerHTML = `
     <div class="page-head"><h1>Timeline</h1>
       <div class="seg small" id="tlmode"><button data-tm="list" class="${tlMode === 'list' ? 'on' : ''}">☰ List</button><button data-tm="chart" class="${tlMode === 'chart' ? 'on' : ''}">⟷ Overview</button></div>
       <label class="row shrink" style="margin:0;gap:6px;color:var(--text)"><input type="checkbox" id="ss" ${showSessions ? 'checked' : ''}> Show sessions</label>
       <button id="calset">🗓 Calendar settings</button><button class="primary" id="add">＋ Event</button></div>
-    <p><span class="muted">Today in-world:</span> <b>${esc(formatDate(cal.current, true))}</b></p>
+    <p class="row" style="gap:10px;align-items:center;flex-wrap:wrap"><span><span class="muted">Today in-world:</span> <b>${esc(formatDate(conv(cal.current), true, vc))}</b></span>${allCalendars().length > 1 ? `<label class="row shrink" style="margin:0;gap:6px"><span class="muted small">Show dates in</span><select id="vcal" style="width:auto">${allCalendars().map(c => `<option value="${c.id}" ${c === vc ? 'selected' : ''}>${esc(calLabel(c))}</option>`).join('')}</select></label>` : ''}</p>
     ${tlMode === 'chart' ? `
       <div class="card tl-chart-card"><div class="tl-chart-tools"><span class="muted small">Scroll to zoom · drag to move · hover for dates · click an event to open it</span>
         <button class="small" id="tz-out">－</button><button class="small" id="tz-in">＋</button><button class="small" id="tz-fit">⤢ Fit</button></div>
@@ -65,6 +69,7 @@ export function render(main) {
     : `<div class="entry-layout"><div>${listHTML}</div><div>${sideHTML}</div></div>`}`;
   drawCal(main);
   main.querySelector('#ss').onchange = e => { showSessions = e.target.checked; render(main); };
+  main.querySelector('#vcal')?.addEventListener('change', e => { viewCalId = e.target.value; calView = null; render(main); });
   main.querySelectorAll('[data-tm]').forEach(b => b.onclick = () => { tlMode = b.dataset.tm; render(main); });
   main.querySelector('#add').onclick = () => eventDialog(null, main);
   main.querySelector('#calset').onclick = () => calendarDialog(main);
@@ -75,12 +80,12 @@ export function render(main) {
   if (tlMode === 'chart') return drawChart(main, list);
 }
 
-const yearLabel = y => { const era = eraFor(+y); return era ? `${+y - era.start + 1} ${era.abbr || era.name}` : `Year ${y}`; };
+const yearLabel = (y, cal = vcal()) => { const era = eraFor(+y, cal); return era ? `${+y - era.start + 1} ${era.abbr || era.name}` : `Year ${y}`; };
 
 function drawCal(main) {
-  const w = W(), cal = w.calendar;
+  const w = W(), cal = vcal(), cur = conv(w.calendar.current);
   const box = main.querySelector('#cal');
-  const all = items();
+  const all = items().map(it => ({ ...it, date: conv(it.date) }));
   const nav = (title, sub) => `<div class="row cal-nav"><button class="icon shrink" id="pm">‹</button>
     <button class="cal-title" id="zoomout" title="${calZoom === 'decade' ? '' : 'Zoom out'}"><b>${esc(title)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</button><button class="icon shrink" id="nm">›</button></div>`;
   const step = dir => {
@@ -92,9 +97,9 @@ function drawCal(main) {
   if (calZoom === 'month') {
     const month = cal.months[calView.month] || cal.months[0];
     const wd = cal.weekdays.length || 7;
-    const offset = dayIndex({ year: calView.year, month: calView.month, day: 1 }) % wd;
+    const offset = ((dayIndex({ year: calView.year, month: calView.month, day: 1 }, cal) % wd) + wd) % wd;
     const marks = new Set(all.filter(it => +it.date.year === +calView.year && +it.date.month === +calView.month).map(it => +it.date.day));
-    const today = +cal.current.year === +calView.year && +cal.current.month === +calView.month ? +cal.current.day : -1;
+    const today = +cur.year === +calView.year && +cur.month === +calView.month ? +cur.day : -1;
     box.innerHTML = nav(`${month?.name || ''} · ${yearLabel(calView.year)}`, '') + `
     <div class="cal-grid" style="--cols:${wd}">
       ${cal.weekdays.map(d => `<div class="head">${esc(d.slice(0, 2))}</div>`).join('')}
@@ -104,15 +109,15 @@ function drawCal(main) {
   } else if (calZoom === 'year') {
     const count = m => all.filter(it => +it.date.year === +calView.year && +it.date.month === m).length;
     box.innerHTML = nav(yearLabel(calView.year), `Year ${calView.year}`) + `<div class="cal-year">${cal.months.map((mo, i) => {
-      const n = count(i), cur = +cal.current.year === +calView.year && +cal.current.month === i;
-      return `<button class="cal-cell ${n ? 'has' : ''} ${cur ? 'today' : ''}" data-month="${i}"><span>${esc(mo.name)}</span>${n ? `<small>${n} event${n > 1 ? 's' : ''}</small>` : ''}</button>`;
+      const n = count(i), isCur = +cur.year === +calView.year && +cur.month === i;
+      return `<button class="cal-cell ${n ? 'has' : ''} ${isCur ? 'today' : ''}" data-month="${i}"><span>${esc(mo.name)}</span>${n ? `<small>${n} event${n > 1 ? 's' : ''}</small>` : ''}</button>`;
     }).join('')}</div>`;
   } else {
     const start = calView.year - ((calView.year % 12) + 12) % 12;
     const years = Array.from({ length: 12 }, (_, i) => start + i);
     box.innerHTML = nav(`${yearLabel(start)} – ${yearLabel(start + 11)}`, '') + `<div class="cal-year">${years.map(y => {
-      const n = all.filter(it => +it.date.year === y).length, cur = +cal.current.year === y;
-      return `<button class="cal-cell ${n ? 'has' : ''} ${cur ? 'today' : ''}" data-year="${y}"><span>${esc(yearLabel(y))}</span>${n ? `<small>${n} event${n > 1 ? 's' : ''}</small>` : ''}</button>`;
+      const n = all.filter(it => +it.date.year === y).length, isCur = +cur.year === y;
+      return `<button class="cal-cell ${n ? 'has' : ''} ${isCur ? 'today' : ''}" data-year="${y}"><span>${esc(yearLabel(y))}</span>${n ? `<small>${n} event${n > 1 ? 's' : ''}</small>` : ''}</button>`;
     }).join('')}</div>`;
   }
   box.querySelector('#pm').onclick = () => step(-1);
@@ -170,7 +175,7 @@ function drawChart(main, list) {
     for (let t = Math.ceil(t0 / st) * st; t <= t1; t += st) {
       const x = X(t); c.beginPath(); c.moveTo(x, axisY); c.lineTo(x, axisY + 7); c.stroke();
       const d = fromT(t + 1e-9);
-      const lbl = st >= 1 ? yearLabel(Math.round(t)) : st >= 1 / 12 - 1e-9 ? `${months[d.month]?.name?.slice(0, 3) || ''} ${yearLabel(d.year)}` : `${d.day} ${months[d.month]?.name?.slice(0, 3) || ''}`;
+      const lbl = st >= 1 ? yearLabel(Math.round(t), cal) : st >= 1 / 12 - 1e-9 ? `${months[d.month]?.name?.slice(0, 3) || ''} ${yearLabel(d.year, cal)}` : `${d.day} ${months[d.month]?.name?.slice(0, 3) || ''}`;
       c.fillText(lbl, x, axisY + 22);
       c.strokeStyle = line + '55'; c.beginPath(); c.moveTo(x, 34); c.lineTo(x, axisY); c.stroke(); c.strokeStyle = line;
     }
@@ -210,7 +215,7 @@ function drawChart(main, list) {
       const t = t0 + mouseX / W2 * (t1 - t0), d = fromT(t);
       c.strokeStyle = text; c.globalAlpha = 0.5; c.beginPath(); c.moveTo(mouseX, 30); c.lineTo(mouseX, H2); c.stroke(); c.globalAlpha = 1;
       tip.classList.remove('hidden');
-      tip.innerHTML = `<b>${esc(yearLabel(d.year))}</b>${t1 - t0 < 40 ? `<br><span class="muted">${esc(formatDate(d))}</span>` : ''}<br><span class="muted small">Year ${d.year}${eraFor(d.year) ? ' · ' + esc(eraFor(d.year).name) : ''}</span>`;
+      tip.innerHTML = `<b>${esc(yearLabel(d.year, cal))}</b>${t1 - t0 < 40 ? `<br><span class="muted">${esc(formatDate(d))}</span>` : ''}<br><span class="muted small">Year ${d.year}${eraFor(d.year) ? ' · ' + esc(eraFor(d.year).name) : ''}</span>`;
       tip.style.left = Math.min(W2 - 190, mouseX + 12) + 'px'; tip.style.top = (axisY - 110) + 'px';
     } else if (hover) {
       const p = hover.p;
@@ -276,46 +281,75 @@ function eventDialog(ev, main) {
 }
 
 function calendarDialog(main) {
-  const cal = W().calendar;
-  const d = JSON.parse(JSON.stringify(cal));
+  const w = W();
+  // edit copies of every calendar; the main one is always first
+  const cals = JSON.parse(JSON.stringify(allCalendars()));
+  let sel = Math.max(0, cals.findIndex(c => c.id === viewCalId));
+  const planets = w.entries.filter(e => e.type === 'cosmos').sort((a, b) => a.name.localeCompare(b.name));
+  const mainCal = () => cals[0];
+  // year 1, day 1 of a planet's calendar, as a main-calendar date
+  const startOf = c => { const hpd = +mainCal().hoursPerDay > 0 ? +mainCal().hoursPerDay : 24; const n = Math.floor((+c.epoch || 0) / hpd); const yl = mainCal().months.reduce((a, m) => a + (+m.days || 0), 0) || 1; const year = Math.floor(n / yl) + 1; let r = n - (year - 1) * yl, month = 0; while (month < mainCal().months.length - 1 && r >= +mainCal().months[month].days) { r -= +mainCal().months[month].days; month++; } return { year, month, day: r + 1 }; };
   const draw = m => {
-    m.innerHTML = `<h2>Calendar settings</h2>
-      <p class="muted small">Make the calendar your world actually uses.</p>
-      <label>Months (name · days)</label>
-      <div id="months">${d.months.map((x, i) => `<div class="field-row"><input data-mn="${i}" value="${esc(x.name)}"><input data-md="${i}" type="number" min="1" value="${x.days}"><button class="icon" data-mdel="${i}">✕</button></div>`).join('')}</div>
-      <button class="small" id="addm">＋ Month</button>
-      <label>Weekdays (comma separated)</label><input id="wds" value="${esc(d.weekdays.join(', '))}">
-      <label>Eras (name · abbreviation · starts in year)</label>
-      <div id="eras">${d.eras.map((x, i) => `<div class="field-row" style="grid-template-columns:2fr 1fr 1fr auto"><input data-en="${i}" value="${esc(x.name)}"><input data-ea="${i}" value="${esc(x.abbr)}"><input data-es="${i}" type="number" value="${x.start}"><button class="icon" data-edel="${i}">✕</button></div>`).join('')}</div>
-      <button class="small" id="adde">＋ Era</button>
-      <label>Today’s in-world date</label>${datePickerHTML('cur', d.current)}
-      <p class="muted small">Years count continuously; eras just change how they're labelled (e.g. year 1201 shown as “1 SR” if the Second Reign starts in 1201).</p>
+    const d = cals[sel], isMain = sel === 0;
+    m.innerHTML = `<h2>Calendars</h2>
+      <p class="muted small">The main calendar is the one your dates are kept in. Add a calendar for any planet or moon whose days, months or years run differently; the Timeline can then show every date in that planet's reckoning.</p>
+      <div class="seg small cal-tabs">${cals.map((c, i) => `<button data-tab="${i}" class="${i === sel ? 'on' : ''}">${i ? '🪐' : '🗓'} ${esc(calLabel(c))}</button>`).join('')}<button id="addcal" title="A calendar for another planet">＋ Planet calendar</button></div>
+      <div class="cal-ed">
+        <div class="row" style="gap:8px"><div><label>Calendar name</label><input id="cname" value="${esc(d.name || '')}" placeholder="${isMain ? 'Main calendar' : 'e.g. Kethian reckoning'}"></div>
+          <div><label>Planet</label><select id="cplanet"><option value="">${isMain ? '— the main world —' : '— none —'}</option>${planets.map(p => `<option value="${p.id}" ${d.planetId === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
+          <div style="max-width:150px"><label>Hours in a day</label><input id="chours" type="number" min="1" step="0.5" value="${+d.hoursPerDay || 24}"></div></div>
+        ${planets.length ? '' : '<p class="muted small">Planets and moons are Cosmos entries in the World Bible; add one there to tie a calendar to it.</p>'}
+        <label>Months (name · days)</label>
+        <div id="months">${d.months.map((x, i) => `<div class="field-row"><input data-mn="${i}" value="${esc(x.name)}"><input data-md="${i}" type="number" min="1" value="${x.days}"><button class="icon" data-mdel="${i}">✕</button></div>`).join('')}</div>
+        <button class="small" id="addm">＋ Month</button> <span class="muted small">${d.months.reduce((a, x) => a + (+x.days || 0), 0)} days a year</span>
+        <label>Weekdays (comma separated)</label><input id="wds" value="${esc(d.weekdays.join(', '))}">
+        <label>Eras (name · abbreviation · starts in year)</label>
+        <div id="eras">${d.eras.map((x, i) => `<div class="field-row" style="grid-template-columns:2fr 1fr 1fr auto"><input data-en="${i}" value="${esc(x.name)}"><input data-ea="${i}" value="${esc(x.abbr)}"><input data-es="${i}" type="number" value="${x.start}"><button class="icon" data-edel="${i}">✕</button></div>`).join('')}</div>
+        <button class="small" id="adde">＋ Era</button>
+        ${isMain ? `<label>Today’s in-world date</label>${datePickerHTML('cur', d.current)}
+          <p class="muted small">Years count continuously; eras just change how they're labelled (e.g. year 1201 shown as “1 SR” if the Second Reign starts in 1201).</p>`
+          : `<label>Year 1, day 1 of this calendar fell on (main calendar)</label>${datePickerHTML('start', startOf(d))}
+          <p class="muted small">That lines the two calendars up. Together with the length of a day, it lets any date be shown in either.</p>
+          <button class="small danger" id="delcal">🗑️ Remove this calendar</button>`}
+      </div>
       <div class="modal-actions"><button data-a="no">Cancel</button><button class="primary" data-a="yes">Save</button></div>`;
   };
   openModal('', m => {
+    m.classList.add('modal-wide');
     draw(m);
     m.addEventListener('input', e => {
-      const t = e.target.dataset;
+      const d = cals[sel], t = e.target.dataset;
       if (t.mn) d.months[+t.mn].name = e.target.value;
       if (t.md) d.months[+t.md].days = Math.max(1, +e.target.value || 1);
       if (t.en) d.eras[+t.en].name = e.target.value;
       if (t.ea) d.eras[+t.ea].abbr = e.target.value;
       if (t.es) d.eras[+t.es].start = +e.target.value || 0;
+      if (e.target.id === 'cname') d.name = e.target.value;
+      if (e.target.id === 'cplanet') d.planetId = e.target.value;
+      if (e.target.id === 'chours') d.hoursPerDay = Math.max(0.5, +e.target.value || 24);
       if (e.target.closest('#cur')) d.current = readDatePicker(m, 'cur') || d.current;
-      if (e.target.id === 'wds') d.weekdays = e.target.value.split(',').map(s => s.trim()).filter(Boolean);
+      if (e.target.closest('#start')) { const st = readDatePicker(m, 'start'); if (st) d.epoch = dayIndexIn(st, mainCal()) * (+mainCal().hoursPerDay || 24); }
+      if (e.target.id === 'wds') d.weekdays = e.target.value.split(',').map(x => x.trim()).filter(Boolean);
     });
+    m.addEventListener('change', e => { if (e.target.id === 'cplanet') { const d = cals[sel]; if (!d.name && e.target.value) d.name = (getEntry(e.target.value)?.name || '') + ' calendar'; draw(m); } });
     m.addEventListener('click', e => {
-      const t = e.target.dataset;
+      const d = cals[sel], t = e.target.dataset;
+      if (t.tab) { sel = +t.tab; draw(m); return; }
+      if (e.target.id === 'addcal') { cals.push({ id: uid(), name: '', planetId: '', hoursPerDay: 24, epoch: 0, months: JSON.parse(JSON.stringify(mainCal().months)), weekdays: [...mainCal().weekdays], eras: [] }); sel = cals.length - 1; draw(m); return; }
+      if (e.target.id === 'delcal' && sel > 0) { cals.splice(sel, 1); sel = 0; draw(m); return; }
       if (t.mdel && d.months.length > 1) { d.months.splice(+t.mdel, 1); draw(m); }
       if (t.edel) { d.eras.splice(+t.edel, 1); draw(m); }
       if (e.target.id === 'addm') { d.months.push({ name: 'New month', days: 30 }); draw(m); }
       if (e.target.id === 'adde') { d.eras.push({ name: 'New era', abbr: 'NE', start: (d.eras.at(-1)?.start || 0) + 100 }); draw(m); }
       if (t.a === 'yes') {
-        d.current = readDatePicker(m, 'cur') || d.current;
-        if (!d.weekdays.length) d.weekdays = ['Day'];
-        Object.assign(cal, d); save(); calView = null; closeModal(); render(main);
+        for (const c of cals) if (!c.weekdays.length) c.weekdays = ['Day'];
+        Object.assign(w.calendar, cals[0]); w.calendars = cals.slice(1);
+        if (!allCalendars().some(c => c.id === viewCalId)) viewCalId = 'main';
+        save(); calView = null; closeModal(); render(main);
       }
       if (t.a === 'no') closeModal();
     });
   });
 }
+// days since year 1 in a calendar that hasn't been saved yet
+function dayIndexIn(d, cal) { let n = (+d.year - 1) * (cal.months.reduce((a, m) => a + (+m.days || 0), 0) || 1); for (let i = 0; i < +d.month; i++) n += +cal.months[i]?.days || 0; return n + (+d.day || 1) - 1; }

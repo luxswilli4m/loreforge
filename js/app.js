@@ -1,4 +1,4 @@
-import { state, loadWorlds, openWorld, saveNow, save, W, TYPES, getEntry, getSession, getJournal, getMap, getQuest, getDoc } from './store.js';
+import { state, loadWorlds, openWorld, saveNow, save, W, TYPES, applyCategories, getEntry, getSession, getJournal, getMap, getQuest, getDoc } from './store.js';
 import { $, esc, openModal, closeModal, typeColor, plain, toast } from './util.js';
 import * as home from './views/home.js';
 import * as entries from './views/entries.js';
@@ -76,13 +76,13 @@ function renderNav(path) {
       { href: '#/appearance', icon: '🎨', label: 'Appearance', match: /^appearance/ },
       { href: '#/cloud', icon: '☁️', label: 'Cloud & devices', match: /^cloud/ },
     ];
-    nav.innerHTML = basic.map(n => `<a href="${n.href}" class="${n.match.test(path) ? 'active' : ''}"><span>${n.icon}</span>${n.label}</a>`).join('');
+    nav.innerHTML = basic.map(n => `<a href="${n.href}" class="${n.match.test(path) ? 'active' : ''}" title="${n.label}"><span>${n.icon}</span><span class="nl">${n.label}</span></a>`).join('');
     return;
   }
   $('#world-name').textContent = W().name;
   const favs = W().entries.filter(e => e.fav).sort((a, b) => a.name.localeCompare(b.name));
-  nav.innerHTML = NAV.map(n => n ? `<a href="${n.href}" class="${n.match.test(path) ? 'active' : ''}"><span>${n.icon}</span>${n.label}</a>` : '<div class="nav-sep"></div>').join('')
-    + (favs.length ? `<div class="nav-sep"></div><div class="nav-pins-head">⭐ Pinned</div>${favs.map(e => `<a href="#/entry/${e.id}" class="nav-pin ${path === 'entry/' + e.id ? 'active' : ''}"><span class="type-dot" style="--tc:${typeColor(e.type)}"></span>${esc(e.name)}</a>`).join('')}` : '');
+  nav.innerHTML = NAV.map(n => n ? `<a href="${n.href}" class="${n.match.test(path) ? 'active' : ''}" title="${n.label}"><span>${n.icon}</span><span class="nl">${n.label}</span></a>` : '<div class="nav-sep"></div>').join('')
+    + (favs.length ? `<div class="nav-sep"></div><div class="nav-pins-head"><span>⭐</span><span class="nl"> Pinned</span></div>${favs.map(e => `<a href="#/entry/${e.id}" class="nav-pin ${path === 'entry/' + e.id ? 'active' : ''}" title="${esc(e.name)}"><span class="type-dot" style="--tc:${typeColor(e.type)}"></span><span class="nl">${esc(e.name)}</span></a>`).join('')}` : '');
 }
 
 export function route() {
@@ -95,6 +95,7 @@ export function route() {
 
   // a world-specific background (one of its maps) follows the open world
   trackUndo();
+  applyCategories();
   const wid = W()?.id || '';
   if (wid !== lastWorldId) {
     lastWorldId = wid;
@@ -221,7 +222,35 @@ document.addEventListener('keydown', e => {
 });
 
 
-window.addEventListener('hashchange', route);
+// ---------- back / forward through what you've opened ----------
+// Following links builds a trail you can step back and forward through. Choosing something in the sidebar starts a new trail.
+const trail = { list: [], i: -1, stepping: 0, fromNav: false };
+function trackTrail() {
+  const h = location.hash || '#/';
+  if (trail.stepping) { trail.stepping = 0; }
+  else if (trail.fromNav || trail.i < 0) { trail.list = [h]; trail.i = 0; }
+  else if (trail.list[trail.i] !== h) {
+    if (trail.list[trail.i - 1] === h) trail.i--; // the browser's own back button
+    else if (trail.list[trail.i + 1] === h) trail.i++;
+    else { trail.list = trail.list.slice(0, trail.i + 1); trail.list.push(h); if (trail.list.length > 100) trail.list.shift(); trail.i = trail.list.length - 1; }
+  }
+  trail.fromNav = false;
+  $('#nav-back').disabled = trail.i <= 0; $('#nav-fwd').disabled = trail.i >= trail.list.length - 1;
+}
+function stepTrail(d) { const j = trail.i + d; if (j < 0 || j >= trail.list.length) return; trail.i = j; trail.stepping = 1; location.hash = trail.list[j]; }
+$('#nav-back').onclick = () => stepTrail(-1);
+$('#nav-fwd').onclick = () => stepTrail(1);
+$('#sidebar').addEventListener('click', e => { if (e.target.closest('#nav a, .brand')) trail.fromNav = true; }, true);
+document.addEventListener('keydown', e => { if (e.altKey && !e.ctrlKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); stepTrail(e.key === 'ArrowLeft' ? -1 : 1); } });
+document.addEventListener('mouseup', e => { if (e.button === 3 || e.button === 4) { e.preventDefault(); stepTrail(e.button === 3 ? -1 : 1); } });
+
+// ---------- a sidebar that folds down to its icons ----------
+const NAVK = 'loreforge:navCollapsed';
+function setCollapsed(on) { document.body.classList.toggle('nav-collapsed', on); $('#nav-toggle').textContent = on ? '⇥' : '⇤'; $('#nav-toggle').title = on ? 'Expand the sidebar' : 'Collapse the sidebar to icons'; try { localStorage.setItem(NAVK, on ? '1' : ''); } catch { /* private mode */ } window.dispatchEvent(new Event('resize')); }
+$('#nav-toggle').onclick = () => setCollapsed(!document.body.classList.contains('nav-collapsed'));
+setCollapsed(!!localStorage.getItem(NAVK));
+
+window.addEventListener('hashchange', () => { trackTrail(); route(); });
 window.addEventListener('beforeunload', () => { saveNow(); });
 
 (async function init() {
@@ -231,7 +260,7 @@ window.addEventListener('beforeunload', () => { saveNow(); });
   await loadWorlds();
   const last = localStorage.getItem('loreforge:last');
   if (last && state.worlds.some(w => w.id === last)) openWorld(last);
-  route();
+  trackTrail(); route();
   setTimeout(() => applyBackground(W()), 60);
   onConflict(cloudView.conflictPrompt);
   initCloud();
@@ -281,7 +310,7 @@ window.addEventListener('lf-sync', e => {
 // ---------- undo / redo ----------
 const undoBar = document.createElement('div');
 undoBar.className = 'undo-bar';
-undoBar.innerHTML = `<button class="icon" id="u-undo" title="Undo (Ctrl+Z)">↶ Undo</button><button class="icon" id="u-redo" title="Redo (Ctrl+Y)">↷ Redo</button><button class="icon" id="u-ms" title="Save a milestone backup">⭐ Milestone</button>`;
+undoBar.innerHTML = `<button id="u-undo" title="Undo (Ctrl+Z)">↶<span class="nl"> Undo</span></button><button id="u-redo" title="Redo (Ctrl+Y)">↷<span class="nl"> Redo</span></button><button id="u-ms" title="Save a milestone backup">⭐<span class="nl"> Save</span></button>`;
 document.querySelector('.sidebar-foot').prepend(undoBar);
 const drawUndo = () => { $('#u-undo').disabled = !canUndo(); $('#u-redo').disabled = !canRedo(); undoBar.classList.toggle('hidden', !W()); };
 window.addEventListener('lf-undo', drawUndo);

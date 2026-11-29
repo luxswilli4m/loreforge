@@ -1,4 +1,5 @@
 import { W, uid, save, getMap, getEntry, newEntry, TYPES } from '../store.js';
+import { ensureGovernment } from '../realms.js';
 import { esc, query, go, toast, openModal, closeModal, promptDialog, pickFile, contextMenu, closeContextMenu } from '../util.js';
 import { openGlobe } from './globe.js';
 import { randomSeed, ensureFonts, drawFrame, drawCompass, drawScaleBar, drawCartouche, chaikin } from '../gen/core.js';
@@ -1446,7 +1447,7 @@ export function render(main) {
       const realmEnt = {};
       if (isWorld) for (const rl of data.gen.realms) {
         let re = w.entries.find(x => x.name.toLowerCase() === rl.name.toLowerCase());
-        if (!re && opts.entries) { re = newEntry('location', rl.name); re.summary = `A realm of ${opts.name}.`; re.tags = ['generated']; const kf = re.fields.find(f => f.k === 'Kind'); if (kf) kf.v = 'Realm'; re.fields.push({ k: 'Capital', v: rl.capital?.name || '' }); }
+        if (!re && opts.entries) { re = newEntry('location', rl.name); re.summary = `A realm of ${opts.name}.`; re.tags = ['generated']; const kf = re.fields.find(f => f.k === 'Kind'); if (kf) kf.v = 'Realm'; re.fields.push({ k: 'Capital', v: rl.capital?.name || '' }); ensureGovernment(w, re); }
         if (re) { if (!re.mapId) re.mapId = map.id; realmEnt[rl.name] = re; }
       }
       const autoParent = ent => !ent.parentId || getEntry(ent.parentId)?.mapId === map.id;
@@ -1504,6 +1505,8 @@ export function render(main) {
       if (opts.entries) for (const rl of data.gen.realms) {
         const re = realmEntries[rl.name] = findOrCreate(rl.name, 'location', `A realm of ${opts.name}.`, { Kind: 'Realm', Capital: rl.capital.name });
         if (!re.mapId) re.mapId = map.id;
+        // the realm is a place; the court or council that rules it is a faction of its own
+        if (re.type === 'location') ensureGovernment(w, re);
       }
       for (const p of res.pins) {
         let ent = null;
