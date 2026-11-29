@@ -8,6 +8,9 @@ let showMentions = true;
 // web settings kept between visits
 const opt = { masters: true, nest: true, rel: 'all', mode: 'web', famFocus: '', depth: 99 };
 let maxLvl = 1; // the deepest level of sub-nodes in the current web
+// level 1 is the world and its master nodes; level 2 the entries on them; level 3 what sits inside those, and so on
+const lvlOff = () => opt.masters && opt.mode !== 'family' ? 1 : 0;
+const levelName = n => lvlOff() ? (n === 1 ? 'Level 1 — the world and its categories' : n === 2 ? 'Level 2 — top entries' : `Level ${n}`) : (n === 1 ? 'Level 1 — top entries' : `Level ${n}`);
 const collapsed = new Set();
 // filters are remembered per world in this browser, so the web looks the same when you come back
 const prefKey = () => 'loreforge:web:' + (W()?.id || '');
@@ -206,7 +209,7 @@ export function render(main) {
     const v = wopts.querySelector('#depthv'), sel = wopts.querySelector('#djump'); if (!v || !sel) return;
     const cur = Math.min(opt.depth, maxLvl), all = opt.depth >= maxLvl;
     v.textContent = all ? `All (${maxLvl})` : `${cur} of ${maxLvl}`;
-    sel.innerHTML = `<option value="" disabled>Jump to a level…</option>` + Array.from({ length: maxLvl }, (_, i) => `<option value="${i + 1}" ${!all && cur === i + 1 ? 'selected' : ''}>${i + 1 === 1 ? 'Level 1 — top entries only' : `Level ${i + 1}`}${i + 1 === maxLvl ? ' (all)' : ''}</option>`).join('');
+    sel.innerHTML = `<option value="" disabled>Jump to a level…</option>` + Array.from({ length: maxLvl }, (_, i) => `<option value="${i + 1}" ${!all && cur === i + 1 ? 'selected' : ''}>${levelName(i + 1)}${i + 1 === maxLvl ? ' (all)' : ''}</option>`).join('');
     if (all) sel.value = String(maxLvl);
     wopts.querySelector('#dminus').disabled = cur <= 1; wopts.querySelector('#dplus').disabled = all;
   }
@@ -263,10 +266,10 @@ export function render(main) {
     kidsOf = {};
     for (const [c, p] of Object.entries(parent)) (kidsOf[p] = kidsOf[p] || []).push(c);
     // hide everything under a folded node
-    const folded = id => { let p = parent[id]; for (let i = 0; i < 40 && p; i++) { if (collapsed.has(p)) return true; p = parent[p]; } return levelOf(id) > opt.depth; };
+    const folded = id => { let p = parent[id]; for (let i = 0; i < 40 && p; i++) { if (collapsed.has(p)) return true; p = parent[p]; } return levelOf(id) + lvlOff() > opt.depth; };
     // level 1 = entries sitting right on a master node (or top-level entries), 2 = places inside those, and so on
     const levelOf = id => { let d = 0, p = id; for (let i = 0; i < 40 && p && p !== ROOT && !p.startsWith('__t:'); i++) { d++; p = parent[p]; } return d; };
-    maxLvl = Math.max(1, ...ents.map(e => levelOf(e.id)));
+    maxLvl = Math.max(1, ...ents.map(e => levelOf(e.id) + lvlOff()));
     depthUI();
     const descCount = {};
     const countDesc = id => { if (descCount[id] != null) return descCount[id]; let n = 0; for (const c of kidsOf[id] || []) n += 1 + countDesc(c); return (descCount[id] = n); };
@@ -293,7 +296,7 @@ export function render(main) {
       const n = Object.assign(st, { id: e.id, e, virt: null, type: e.type, name: e.name, deg: 0, fixed: false });
       nodes.push(n); byId[e.id] = n;
     }
-    for (const n of nodes) { n.desc = countDesc(n.id); n.hiddenKids = collapsed.has(n.id) || (!n.virt && levelOf(n.id) >= opt.depth) ? n.desc : 0; if (n.virt === 'type') n.total = ents.filter(e => e.type === n.type).length; }
+    for (const n of nodes) { n.desc = countDesc(n.id); n.hiddenKids = collapsed.has(n.id) || (!n.virt && levelOf(n.id) + lvlOff() >= opt.depth) || (n.virt === 'type' && opt.depth <= 1) ? n.desc : 0; if (n.virt === 'type') n.total = ents.filter(e => e.type === n.type).length; }
     tree = [];
     for (const [c, p] of Object.entries(parent)) if (byId[c] && byId[p]) tree.push({ s: byId[c], t: byId[p], tree: true, master: p === ROOT || p.startsWith('__t:') });
     links = [];
