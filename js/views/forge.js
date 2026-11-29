@@ -84,7 +84,7 @@ export function render(main) {
       if (req.engine === 'ai') {
         const p = aiPrompt(req, null);
         const text = await complete({ system: p.system, user: p.user, maxTokens: 2200 });
-        result = parseAI(text);
+        result = parseAI(text, req.kind);
       } else {
         await new Promise(r => setTimeout(r, 250));
         result = offlineStory({ ...req, kind: req.kind === 'custom' ? 'quest' : req.kind });

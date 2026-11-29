@@ -95,22 +95,37 @@ export function aiPrompt(req, ctx) {
   "hooks": ["only for an NPC: 2-3 ways the party gets involved with them, otherwise []"],
   "new_entries": [ { "name": "", "type": "character|location|faction|item|creature|lore", "summary": "" } ]
 }`;
-  const npcExtra = req.kind === 'npc' ? `\nFor this NPC, the "target" is the character. Also give target these keys: "race", "role", "age", "alignment", "appearance" (1-2 sentences), "personality", "voice" (voice & mannerisms), "wants", "fears". Link them to several existing entries through "ties", each with a "relation".` : '';
-  const user = `Create a ${k.label.toUpperCase()} for my game.${npcExtra}
+  const npcSchema = `{
+  "npc": { "name": "the NPC's own personal name (never 'the party' or the players)", "id": "existing id or null", "race": "", "role": "their job or place in the world", "age": "", "alignment": "",
+    "description": "2-3 sentences: who they are and where to find them", "appearance": "1-2 sentences", "personality": "", "voice": "voice & mannerisms", "wants": "", "fears": "", "secret": "a GM-only truth" },
+  "hook": "1-2 sentences: how the party first meets them",
+  "ties": [ { "name": "existing place/faction/religion/person", "id": "existing id or null", "relation": "short link from the NPC's side, e.g. member of, serves, rival of, lives in", "detail": "how it connects" } ],
+  "hooks": ["2-3 ways the party gets involved with them"],
+  "new_entries": [ { "name": "", "type": "character|location|faction|item|creature|lore", "summary": "" } ]
+}`;
+  const user = `Create ${req.kind === 'npc' ? 'ONE NON-PLAYER CHARACTER (a single named person the party can meet)' : `a ${k.label.toUpperCase()}`} for my game.
 Request: ${req.text || '(no extra details — surprise me)'}
 Tone: ${req.tone}. Party level: ${req.level}.
 
 ${contextText(gatherContext(req.location, req.ties))}
 
 Return JSON exactly in this shape:
-${schema}`;
+${req.kind === 'npc' ? npcSchema : schema}`;
   return { system, user };
 }
 
-export function parseAI(text) {
+export function parseAI(text, kind = '') {
   const s = text.indexOf('{'), e = text.lastIndexOf('}');
   if (s < 0 || e < s) throw new Error('The AI did not return a story I could read. Try again.');
   const j = JSON.parse(text.slice(s, e + 1));
+  // an NPC is the character itself; never let "the party" (or whoever they're after) stand in for them
+  if (kind === 'npc') {
+    const notAPerson = n => !n || /^(the )?(party|players?|adventurers?|heroes|pcs?)$/i.test(String(n).trim());
+    const c = j.npc || (j.target && !notAPerson(j.target.name) ? j.target : null) || (j.giver && !notAPerson(j.giver.name) ? j.giver : null) || { name: j.title };
+    if (notAPerson(c.name)) c.name = (String(j.title || '').match(/[A-Z][\w'’-]+(?: [A-Z][\w'’-]+)*/) || ['Unnamed stranger'])[0];
+    j.target = { ...c, type: 'character' };
+    j.title = c.name; j.summary = j.summary || c.description || ''; j.giver = null;
+  }
   const arr = x => Array.isArray(x) ? x.filter(Boolean).map(String) : x ? [String(x)] : [];
   const valid = id => id && getEntry(id) ? id : null;
   return {
