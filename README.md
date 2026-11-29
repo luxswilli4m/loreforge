@@ -83,7 +83,7 @@ The **🌌 Cosmos** star chart holds **star systems** (＋ Star system), each wi
 
 **Side panel.** Ctrl+click (⌘+click on Mac) any link to open it beside what you're working on.
 
-**Getting around.** The **← →** buttons under the world name (or Alt+← / Alt+→, or a mouse's back and forward buttons) step back and forward through the links you've followed; choosing something in the sidebar starts a fresh trail. **⇤** folds the sidebar down to its icons for more room.
+**Getting around.** The **← →** buttons at the top left of the page (or Alt+← / Alt+→, or a mouse's back and forward buttons) step back and forward through the links you've followed; choosing something in the sidebar starts a fresh trail. **⇤** folds the sidebar down to its icons for more room.
 
 **Search.** Ctrl+K searches everything.
 
