@@ -262,3 +262,13 @@ body.nav-collapsed .undo-bar { flex-direction: column; }
 body.nav-collapsed .sidebar-foot button, body.nav-collapsed .sync-ind { justify-content: center; padding-left: 0; padding-right: 0; }
 body.nav-collapsed .sync-ind { font-size: 0; } body.nav-collapsed .sync-ind span { font-size: 15px; }
 @media (max-width: 900px) { #nav-toggle { display: none; } }
+
+/* ---------- Edge to edge: no margin around the panels, the backdrop still shows through them ---------- */
+@media (min-width: 901px) {
+  body.edge #app { padding: 0; gap: 0; }
+  body.edge .paper-wrap { height: 100vh; filter: none; }
+  body.edge .paper { border-radius: 0; clip-path: none !important; box-shadow: inset 0 0 60px var(--edge); }
+  body.edge #sidebar.paper { border-right: 1px solid var(--line); padding: 20px 14px 16px; }
+  body.edge #peek.paper { border-left: 1px solid var(--line); }
+  body.edge #main { padding: 34px 30px 48px; }
+}

@@ -23,8 +23,9 @@ export function render(main) {
 
     <section class="appearance-section">
       <h2>Paper</h2>
-      <label class="check"><input type="checkbox" id="torn" ${p.torn ? 'checked' : ''}> Torn paper edges on panels</label>
-      <div class="slider-row"><span>Tear depth</span><input type="range" id="tear" min="0.4" max="2.2" step="0.1" value="${p.tear}" ${p.torn ? '' : 'disabled'}><span id="tearv">${Math.round(p.tear * 100)}%</span></div>
+      <label class="check"><input type="checkbox" id="edge" ${p.edge ? 'checked' : ''}> Edge to edge — panels fill the whole window (more room; the background still shows through them)</label>
+      <label class="check"><input type="checkbox" id="torn" ${p.torn ? 'checked' : ''} ${p.edge ? 'disabled' : ''}> Torn paper edges on panels ${p.edge ? '<span class="muted small">(only when not edge to edge)</span>' : ''}</label>
+      <div class="slider-row"><span>Tear depth</span><input type="range" id="tear" min="0.4" max="2.2" step="0.1" value="${p.tear}" ${p.torn && !p.edge ? '' : 'disabled'}><span id="tearv">${Math.round(p.tear * 100)}%</span></div>
       <div class="slider-row"><span>Panel opacity</span><input type="range" id="op" min="0.6" max="1" step="0.01" value="${p.panelOpacity}"><span id="opv">${Math.round(p.panelOpacity * 100)}%</span></div>
     </section>
 
@@ -63,6 +64,7 @@ export function render(main) {
     rerender();
     if (before.bg.kind === 'generated' && THEMES[before.theme]?.mapStyle !== THEMES[b.dataset.theme]?.mapStyle) { toast('Repainting the background…'); await applyBackground(W()); rerender(); }
   });
+  $m('#edge').onchange = e => { setPrefs({ edge: e.target.checked }); rerender(); window.dispatchEvent(new Event('resize')); };
   $m('#torn').onchange = e => { setPrefs({ torn: e.target.checked }); rerender(); };
   $m('#tear').oninput = e => { setPrefs({ tear: +e.target.value }); $m('#tearv').textContent = Math.round(e.target.value * 100) + '%'; };
   $m('#op').oninput = e => { setPrefs({ panelOpacity: +e.target.value }); $m('#opv').textContent = Math.round(e.target.value * 100) + '%'; };

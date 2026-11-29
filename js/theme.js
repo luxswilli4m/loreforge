@@ -21,7 +21,7 @@ export const PRESETS = {
 };
 
 const DEFAULTS = {
-  theme: 'tavern', torn: true, tear: 1, panelOpacity: 0.9, fontSize: 15, easyRead: false,
+  theme: 'tavern', edge: true, torn: true, tear: 1, panelOpacity: 0.9, fontSize: 15, easyRead: false,
   bg: { kind: 'generated', seed: '', preset: 'night', dim: 0.22, blur: 0, mapId: '' },
 };
 
@@ -153,8 +153,10 @@ export function applyTheme() {
   document.documentElement.style.setProperty('--fs', (p.fontSize || 15) + 'px');
   document.documentElement.style.setProperty('--panel-a', p.panelOpacity);
   document.documentElement.style.setProperty('--grain', `url(${grain()})`);
-  b.classList.toggle('torn', !!p.torn);
-  applyTorn(p.torn, p.tear || 1);
+  // edge to edge: panels fill the window with no margin around them; the background still shows through them
+  b.classList.toggle('edge', !!p.edge);
+  b.classList.toggle('torn', !!p.torn && !p.edge);
+  applyTorn(p.torn && !p.edge, p.tear || 1);
   const dim = document.querySelector('#backdrop .bd-dim');
   if (dim) dim.style.background = `rgba(0,0,0,${p.bg.dim})`;
 }
