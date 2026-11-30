@@ -30,7 +30,7 @@ export async function loadWorldMap(m) {
   const blob = await A.getBlob(m.gen.edit); if (!blob) return null;
   const st = await editFromBlob(blob), o = { ...WORLD_DEFAULTS, ...st.o };
   const data = generateWorld(o, st.edit);
-  const out = { data, o, whole: o.size === 'world' || (o.mapW && o.mapW / Math.max(1, o.mapH) > 1.8) };
+  const out = { data, o, edit: st.edit, whole: o.size === 'world' || (o.mapW && o.mapW / Math.max(1, o.mapH) > 1.8) };
   if (worldCache.size > 4) worldCache.clear();
   worldCache.set(key, out);
   return out;

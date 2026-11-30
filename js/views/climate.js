@@ -8,6 +8,7 @@ import { solveFor, averageOf, paramsFor, seasonShift, climateOf, modeFor, curves
 import { createGlobe, mapTexture, textureFromCanvas, openMapGlobe } from './globe.js';
 import { BIOME_LABELS } from '../gen/world.js';
 import { drawOrbit } from './orbitView.js';
+import { elevations } from '../science/mapClimate.js';
 import { orbitParent, orbitChildren, WORLDISH } from '../science/panel.js';
 import { openModal, closeModal } from '../util.js';
 import { getMap } from '../store.js';
@@ -436,9 +437,7 @@ export function render(main, id) {
     if (!world) return 0;
     const d = world.data;
     if (!elev) {
-      let mx = 0; for (let i = 0; i < d.h.length; i++) if (!d.isOcean[i] && d.h[i] > mx) mx = d.h[i];
-      const span = Math.max(1e-6, mx - d.sea), pk = c.peakM || 6000;
-      elev = new Float32Array(d.h.length); for (let i = 0; i < d.h.length; i++) elev[i] = d.isOcean[i] || d.lake?.[i] ? 0 : Math.max(0, (d.h[i] - d.sea) / span * pk);
+      elev = elevations(world, c.peakM || 6000);
     }
     const gx = Math.min(d.GW - 1, Math.floor(u / 2048 * d.GW)), gy = Math.min(d.GH - 1, Math.floor(v / 1024 * d.GH));
     return elev[gy * d.GW + gx];

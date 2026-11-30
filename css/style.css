@@ -1567,3 +1567,18 @@ body.nav-collapsed .offline-ind { justify-content: center; padding: 4px 0; }
 .y-rule.hidden { display: none; }
 .y-rule select { width: auto; padding: 3px 6px; }
 .y-rule p { flex-basis: 100%; }
+/* climate on maps */
+.mc-legend { display: flex; flex-wrap: wrap; gap: 6px; font-size: .74em; margin-top: 6px; }
+.mc-legend span { display: inline-flex; gap: 3px; align-items: center; }
+.mc-legend i { width: 12px; height: 9px; border-radius: 2px; display: inline-block; }
+.mc-lines { margin-top: 8px; padding: 6px 8px; border: 1px dashed var(--line); border-radius: 8px; }
+.mc-find { margin-top: 8px; font-size: .9em; }
+.mc-find summary { cursor: pointer; color: var(--accent); }
+#t-read { position: absolute; z-index: 5; pointer-events: none; }
+.rc-compare { position: relative; overflow: hidden; border-radius: 10px; cursor: ew-resize; user-select: none; }
+.rc-compare img { display: block; width: 100%; }
+.rc-after { position: absolute; inset: 0 auto 0 0; overflow: hidden; }
+.rc-after img { width: auto; height: 100%; max-width: none; }
+.rc-bar { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); }
+.rc-l, .rc-r { position: absolute; top: 8px; background: rgba(0,0,0,.6); color: #fff; font-size: .78em; padding: 2px 8px; border-radius: 999px; }
+.rc-l { right: 8px; } .rc-r { left: 8px; }
