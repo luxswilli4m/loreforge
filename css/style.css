@@ -1395,3 +1395,7 @@ body.sb-resizing.sb-snap #app { transition: grid-template-columns .18s ease; }
 .web-panel.dragging { transition: none; }
 .web-panel.dragging.snap { transition: width .18s ease; }
 .web-panel .wp-lab { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* offline mode badge */
+.offline-ind { display: none; align-items: center; gap: 8px; font-size: .8em; color: var(--accent-2, var(--accent)); padding: 4px 10px; cursor: help; }
+body.is-offline .offline-ind { display: flex; }
+body.nav-collapsed .offline-ind { justify-content: center; padding: 4px 0; }

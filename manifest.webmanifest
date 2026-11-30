@@ -1,0 +1,14 @@
+{
+  "name": "Loreforge",
+  "short_name": "Loreforge",
+  "description": "Build your worlds, run your campaigns.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#1f1a22",
+  "theme_color": "#1f1a22",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

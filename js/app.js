@@ -444,3 +444,23 @@ function fitFill() {
 }
 new MutationObserver(fitFill).observe($('#main-paper'), { childList: true, subtree: true });
 window.addEventListener('resize', fitFill);
+
+// ---------- offline mode ----------
+// a saved copy of the whole app (sw.js), so Loreforge opens and works with no internet
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => { /* not supported here: works online as before */ }));
+}
+// while offline, a badge in the sidebar says what's paused
+const offEl = document.createElement('div');
+offEl.className = 'offline-ind';
+offEl.innerHTML = '<span>📴</span><span class="nl">Offline mode</span>';
+offEl.title = 'You’re offline. Everything you write is saved on this computer as normal. The AI tools (Story Forge, scene art, AI help) and cloud sync are paused until you’re back online.';
+document.querySelector('.sidebar-foot').prepend(offEl);
+const showOnline = (first) => {
+  const off = !navigator.onLine;
+  document.body.classList.toggle('is-offline', off);
+  if (!first) toast(off ? '📴 You’re offline — everything still saves on this computer. AI tools and sync are paused.' : '🌐 Back online.');
+};
+window.addEventListener('online', () => showOnline());
+window.addEventListener('offline', () => showOnline());
+showOnline(true);

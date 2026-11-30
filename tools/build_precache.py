@@ -1,0 +1,28 @@
+"""Fill in sw.js with every file the app needs offline, plus a version that changes whenever any of them does.
+Run from the repo root before committing:  python3 tools/build_precache.py"""
+import hashlib, json, os, re
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+KEEP = ('.js', '.css', '.json', '.html', '.png', '.svg', '.webmanifest', '.woff2', '.jpg', '.webp')
+SKIP_DIRS = {'.git', 'cloudflare', 'tools', 'node_modules'}
+
+files = []
+for d, dirs, fs in os.walk(ROOT):
+    dirs[:] = sorted(x for x in dirs if x not in SKIP_DIRS)
+    for f in sorted(fs):
+        if f == 'sw.js' or not f.endswith(KEEP): continue
+        files.append(os.path.relpath(os.path.join(d, f), ROOT).replace(os.sep, '/'))
+
+h = hashlib.sha1()
+for f in files:
+    with open(os.path.join(ROOT, f), 'rb') as fh: h.update(f.encode()); h.update(fh.read())
+
+html = open(os.path.join(ROOT, 'index.html'), encoding='utf-8').read()
+font = re.search(r'href="(https://fonts\.googleapis\.com/css2\?[^"]+)"', html).group(1).replace('&amp;', '&')
+
+p = os.path.join(ROOT, 'sw.js'); s = open(p, encoding='utf-8').read()
+s = re.sub(r"const VERSION = .*?; // PRECACHE-VERSION", f"const VERSION = 'lf-{h.hexdigest()[:10]}'; // PRECACHE-VERSION", s)
+s = re.sub(r"const FILES = .*?; // PRECACHE-FILES", "const FILES = " + json.dumps(['./'] + files) + "; // PRECACHE-FILES", s, flags=re.S)
+s = re.sub(r"const FONT_CSS = .*?; // FONT-CSS", "const FONT_CSS = " + json.dumps(font) + "; // FONT-CSS", s)
+open(p, 'w', encoding='utf-8').write(s)
+print(f'{len(files)} files, version lf-{h.hexdigest()[:10]}')
