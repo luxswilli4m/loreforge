@@ -308,9 +308,9 @@ label.check { display: flex; align-items: center; gap: 7px; color: var(--text); 
 .codex-kinds { flex: 1; gap: 4px; margin: 0; }
 .codex-kinds .chip { padding: 4px 8px; }
 .codex-cats:not(.open) .ck-lab { display: none; }
-.codex-cats.open .codex-kinds { flex-direction: column; align-items: stretch; }
-.codex-cats.open .codex-kinds .chip { justify-content: flex-start; }
-.codex-cats.open .chip-sep { width: auto; height: 1px; margin: 3px 0; }
+.codex-index .codex-cats.open .codex-kinds { flex-direction: column; align-items: stretch; }
+.codex-index .codex-cats.open .codex-kinds .chip { justify-content: flex-start; }
+.codex-index .codex-cats.open .chip-sep { width: auto; height: 1px; margin: 3px 0; }
 .cats-toggle { flex: none; padding: 3px 7px; border: 0; background: transparent; color: var(--muted); }
 .cats-toggle:hover { color: var(--accent-2); }
 .stat-add { border-style: dashed !important; color: var(--muted); cursor: pointer; background: transparent; }
@@ -1356,3 +1356,5 @@ body.player-view #main-wrap { grid-column: 1 / -1; }
 .chip-sep { width: 1px; align-self: stretch; background: var(--line); margin: 2px 4px; }
 .bible-kinds { margin-bottom: 10px; }
 .page-head .seg button { white-space: nowrap; flex-direction: row; gap: 5px; }
+/* the category bar at the top of the Cards view: same piece as in the List view's index */
+.page-head + .codex-cats, .page-head ~ .codex-cats { margin: 0 0 10px; }

@@ -1,16 +1,17 @@
-import { W, TYPES, DEFAULT_TYPES, CORE_TYPES, defaultCategories, applyCategories, getEntry, newEntry, deleteEntry, backlinks, mentionsIn, save, uid, formatDate } from '../store.js';
+import { W, TYPES, recordKinds, DEFAULT_RECORDS, DEFAULT_TYPES, CORE_TYPES, defaultCategories, applyCategories, getEntry, newEntry, deleteEntry, backlinks, mentionsIn, save, uid, formatDate } from '../store.js';
 import { suggestName } from '../tools/generators.js';
 import * as A from '../assets.js';
 import { parentOf, childrenOf, ancestorsOf, isDescendant, mapsFor, placeOfMap, relColor, relKindPicker, wireRelKindPicker } from '../hierarchy.js';
 import { mountSheet } from './sheet.js';
-import { render as codexRender, bibleView as codexBibleView, viewSeg as codexViewSeg, bindViewSeg } from './codex.js';
+import { render as codexRender, bibleView as codexBibleView, viewSeg as codexViewSeg, bindViewSeg, categoryBarHTML, bindCategoryBar } from './codex.js';
 import { PLACE_KINDS, kindOf as placeKind, kindIcon } from '../places.js';
 import { esc, md, typeBadge, typeColor, mentionLink, openModal, closeModal, confirmDialog, editorHTML, attachEditor, pickFile, imageToDataURL, toast, go, rerender } from '../util.js';
 
 let listFilter = { q: '', tag: '', tagsOpen: false, tagQ: '', kind: '' };
 
 export function renderList(main, type) {
-  if (codexBibleView() === 'list') return codexRender(main, type || '');
+  // journals, quests and other records only have the list view
+  if (codexBibleView() === 'list' || (type && DEFAULT_RECORDS[type])) return codexRender(main, type || '');
   return renderCards(main, type);
 }
 export function renderCards(main, type) {
@@ -23,11 +24,8 @@ export function renderCards(main, type) {
       ${codexViewSeg('cards')}
       <input id="q" placeholder="Filter…" value="${esc(listFilter.q)}" style="max-width:220px">
       <button class="primary" id="new">＋ New entry</button></div>
-    <div class="filters">
-      <a class="chip ${!type ? 'on' : ''}" href="#/entries">All (${w.entries.length})</a>
-      ${Object.entries(TYPES).map(([k, t]) => `<a class="chip ${type === k ? 'on' : ''}" style="--tc:${t.color};text-decoration:none" href="#/entries/${k}">${t.ih} ${esc(t.plural)} (${w.entries.filter(e => e.type === k).length})</a>`).join('')}
-      <button class="chip ghost" id="cats" title="Add, remove, rename or restyle the categories (the World Web's master nodes)">✎ Categories</button>
-    </div>
+    ${categoryBarHTML(type || '', { ...Object.fromEntries(Object.keys(TYPES).map(k => [k, w.entries.filter(e => e.type === k).length])),
+      journal: w.journals.length, quest: w.quests.length, session: w.sessions.length, map: w.maps.filter(m => !m.layerOf).length, event: w.events.length, doc: (w.library || []).length })}
     ${type === 'location' ? (() => { const ks = [...new Set(w.entries.filter(e => e.type === 'location').map(e => placeKind(e).trim()).filter(Boolean))]; const rank = k => { const i = PLACE_KINDS.findIndex(([n]) => n.toLowerCase() === k.toLowerCase()); return i < 0 ? 99 : i; }; ks.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)); if (listFilter.kind && !ks.includes(listFilter.kind)) listFilter.kind = '';
       return ks.length > 1 ? `<div class="filters kind-filters"><button class="chip ${!listFilter.kind ? 'on' : ''}" data-kind="">Every kind</button>${ks.map(k => `<button class="chip ${listFilter.kind === k ? 'on' : ''}" data-kind="${esc(k)}">${kindIcon({ fields: [{ k: 'Kind', v: k }] })} ${esc(k)} <span class="muted small">${w.entries.filter(e => e.type === 'location' && placeKind(e).trim() === k).length}</span></button>`).join('')}</div>` : ''; })() : ''}
     ${allTags.length ? `<details class="tagbar" ${listFilter.tagsOpen || listFilter.tag ? 'open' : ''}><summary><span>#</span> Tags <span class="muted small">(${allTags.length})</span>${listFilter.tag ? ` <span class="chip on small">#${esc(listFilter.tag)} ✕</span>` : ''}</summary>
@@ -60,7 +58,7 @@ export function renderCards(main, type) {
   main.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => { listFilter.kind = b.dataset.kind; renderList(main, type); });
   main.querySelector('#new').onclick = () => newEntryDialog(type);
   bindViewSeg(main, type);
-  main.querySelector('#cats').onclick = () => categoriesDialog(() => renderList(main, type));
+  bindCategoryBar(main, () => renderList(main, type));
 }
 
 // ---------- the categories themselves (the master nodes of the World Web) ----------
@@ -119,14 +117,30 @@ export function categoriesDialog(onDone, { add = false, focus = '' } = {}) {
     <div class="cat-row cat-head"><span></span><span>Icon</span><span>Name for one</span><span title="The plural, used for groups: World Bible tabs, filters and master nodes">Name for many (plural)</span><span>Colour</span><span title="See the note below">Starting fields</span><span></span><span></span></div>
     <div id="cat-list" class="cat-list"></div>
     <p class="muted small cat-note"><b>Name for one / many:</b> “Character” is used for a single entry (“New character”, the type on an entry), “Characters” for groups (World Bible tabs, the Filters panel, master nodes). <b>Starting fields:</b> the details a new entry of this category comes with, ready to fill in — e.g. every new Character starts with Race, Role, Age… You can still add or remove fields on any entry. Mostly they’re for your notes, but a few names are read by the app: a Location’s <i>Kind</i> places it in the Universe tree and on maps (Planet, Continent, Realm, Town…), and the Story Forge fills in <i>Race, Role, Age, Alignment, Status</i>. Changing this list only affects new entries.</p>
-    <div class="row" style="gap:8px;margin-top:10px"><button id="cat-add">＋ Add a category</button><button id="cat-reset" class="ghost">↺ Back to the defaults</button></div>
+    <div class="row" style="gap:8px;margin-top:10px"><button id="cat-add">＋ Add a category</button><span style="flex:1"></span></div>
+    <h4 style="margin:16px 0 4px">Other records <span class="muted small" style="font-weight:400">— also listed in the World Bible. Rename them or change their icons and colours; they can’t be removed.</span></h4>
+    <div id="rec-list" class="cat-list"></div>
+    <div class="row" style="gap:8px;margin-top:10px"><button id="cat-reset" class="ghost">↺ Back to the defaults</button></div>
     <div class="modal-actions"><button data-a="no">Cancel</button><button class="primary" data-a="save">Save</button></div>`, m => {
     m.classList.add('modal-wide');
     const list = m.querySelector('#cat-list');
     const draw = () => { list.innerHTML = cats.map(row).join(''); };
+    // records (journals, quests…) in the same layout, minus fields and removal
+    const recs = JSON.parse(JSON.stringify(w.recordKinds || {})), recNow = k => ({ ...DEFAULT_RECORDS[k], ...(recs[k] || {}) });
+    const recList = m.querySelector('#rec-list');
+    const drawRecs = () => { recList.innerHTML = Object.keys(DEFAULT_RECORDS).map(k => { const c = recNow(k); return `<div class="cat-row rec-row" data-rk="${k}"><span></span>
+      <button type="button" class="cat-icon" data-a="ricon" data-emoji="${esc(c.icon)}" title="Choose an icon">${c.img ? `<img class="ic-img" src="${c.img}" alt="">` : esc(c.icon)}</button>
+      <input data-r="label" value="${esc(c.label)}" title="Name for one"><input data-r="plural" value="${esc(c.plural)}" title="Name for many (plural)">
+      <input type="color" data-r="hex" value="${esc(c.hex)}" title="Colour"><span class="muted small">Built in</span><span></span><span class="muted small" title="Built in, so it can be renamed but not removed">🔒</span></div>`; }).join(''); };
+    drawRecs();
+    recList.addEventListener('input', e => { const r = e.target.closest('[data-rk]'), f = e.target.dataset.r; if (!r || !f) return; (recs[r.dataset.rk] = recs[r.dataset.rk] || {})[f] = e.target.value; });
+    recList.addEventListener('click', e => { const b = e.target.closest('[data-a=ricon]'); if (!b) return; const k = b.closest('[data-rk]').dataset.rk;
+      iconPicker(b, (ic, img) => { const r = recs[k] = recs[k] || {}; if (img) r.img = img; else { r.icon = ic; delete r.img; } b.innerHTML = img ? `<img class="ic-img" src="${img}" alt="">` : esc(ic); }, !!recNow(k).img); });
+    m._saveRecs = () => { w.recordKinds = recs; };
     draw();
     // opened from a category's menu: start on that row, or with a fresh row ready to fill in
     if (add) setTimeout(() => m.querySelector('#cat-add').click());
+    else if (focus && DEFAULT_RECORDS[focus]) { const r = m.querySelector(`[data-rk="${focus}"]`); if (r) { r.classList.add('cat-focus'); r.scrollIntoView({ block: 'center' }); r.querySelector('[data-r=label]')?.select(); } }
     else if (focus) { const i = cats.findIndex(c => c.key === focus); const r = list.children[i]; if (r) { r.classList.add('cat-focus'); r.scrollIntoView({ block: 'center' }); r.querySelector('[data-f=label]')?.select(); } }
     list.addEventListener('input', e => { const r = e.target.closest('.cat-row'), f = e.target.dataset.f; if (!r || !f) return; const c = cats[+r.dataset.i]; c[f] = f === 'fields' ? e.target.value.split(',').map(x => x.trim()).filter(Boolean) : e.target.value; });
     list.addEventListener('click', e => {
@@ -157,7 +171,7 @@ export function categoriesDialog(onDone, { add = false, focus = '' } = {}) {
         // entries of removed categories move where you said (following the chain if their new home was removed too)
         const dest = k => { for (let i = 0; i < 10 && moves[k]; i++) k = moves[k]; return k; };
         for (const e of w.entries) if (moves[e.type]) e.type = dest(e.type);
-        w.categories = cats; applyCategories(w); save(); toast('Categories saved');
+        w.categories = cats; m._saveRecs?.(); applyCategories(w); save(); toast('Categories saved');
       }
       document.querySelector('.icon-pop')?.remove(); closeModal(); if (a === 'save') onDone?.();
     });
@@ -379,6 +393,7 @@ export function renderEdit(main, id) {
 // ---------- one category at a time: the menu you get by right-clicking a category anywhere ----------
 function setCategory(key, patch) {
   const w = W();
+  if (DEFAULT_RECORDS[key]) { const rk = w.recordKinds = w.recordKinds || {}; const c = rk[key] = { ...(rk[key] || {}), ...patch }; for (const k of Object.keys(patch)) if (patch[k] == null) delete c[k]; save(); return; }
   const cats = JSON.parse(JSON.stringify(Array.isArray(w.categories) && w.categories.length ? w.categories : defaultCategories()));
   const c = cats.find(x => x.key === key); if (!c) return;
   Object.assign(c, patch); for (const k of Object.keys(patch)) if (patch[k] == null) delete c[k];
@@ -386,13 +401,14 @@ function setCategory(key, patch) {
 }
 export function categoryMenu(ev, key, onDone) {
   ev.preventDefault();
-  const t = TYPES[key]; if (!t) return;
+  const rec = DEFAULT_RECORDS[key] ? recordKinds()[key] : null;
+  const t = rec || TYPES[key]; if (!t) return;
   const anchor = ev.target.closest('a,button,div') || ev.target;
   const x = ev.clientX, y = ev.clientY;
   import('../util.js').then(({ contextMenu, promptDialog }) => contextMenu(x, y, [
     { header: `${t.icon} ${t.plural}` },
-    { icon: '📚', label: `Open ${t.plural}`, action: () => go(`#/entries/${key}`) },
-    { icon: '＋', label: `New ${t.label.toLowerCase()}…`, action: () => newEntryDialog(key) },
+    { icon: '📚', label: `Show ${t.plural}`, action: () => go(`#/entries/${key}`) },
+    ...(rec ? [{ icon: '↗', label: `Open the ${t.plural} page`, action: () => go(rec.href) }] : [{ icon: '＋', label: `New ${t.label.toLowerCase()}…`, action: () => newEntryDialog(key) }]),
     '-',
     { icon: '😀', label: 'Change icon…', action: () => iconPicker(anchor, (ic, img) => { setCategory(key, img ? { img } : { icon: ic, img: null }); onDone?.(); }, !!t.img) },
     { icon: '✎', label: 'Rename…', action: async () => {

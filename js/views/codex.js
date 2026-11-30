@@ -1,5 +1,5 @@
 // Encyclopedia: one index of everything in the world, A–Z or by category/tag, with a reading pane.
-import { W, TYPES, getEntry, formatDate, mentionsIn } from '../store.js';
+import { W, TYPES, getEntry, formatDate, mentionsIn, recordKinds } from '../store.js';
 import { esc, md, query, typeColor, mentionLink } from '../util.js';
 import * as entries from './entries.js';
 import * as journals from './journals.js';
@@ -17,15 +17,43 @@ export const setBibleView = v => { try { localStorage.setItem(VIEW_KEY, v); } ca
 export const viewSeg = v => `<div class="seg shrink bible-view" style="width:auto" title="How to show the World Bible"><button data-view="list" class="${v === 'list' ? 'on' : ''}" title="A–Z index with a reading pane">☰ List</button><button data-view="cards" class="${v === 'cards' ? 'on' : ''}" title="Cards with summaries">▦ Cards</button></div>`;
 
 let KINDS = [], kindInfo = {};
-const kindsNow = () => { KINDS = [
-  ...Object.entries(TYPES).map(([k, t]) => ({ k, label: t.plural, icon: t.ih, color: t.color })),
-  { k: 'journal', label: 'Journals', icon: '✒️', color: 'var(--muted)' },
-  { k: 'quest', label: 'Quests', icon: '🧭', color: 'var(--accent)' },
-  { k: 'session', label: 'Sessions', icon: '🎲', color: 'var(--accent)' },
-  { k: 'map', label: 'Maps', icon: '🗺️', color: 'var(--muted)' },
-  { k: 'event', label: 'Timeline events', icon: '⏳', color: 'var(--muted)' },
-  { k: 'doc', label: 'Library', icon: '🏛️', color: 'var(--muted)' },
-]; kindInfo = Object.fromEntries(KINDS.map(k => [k.k, k])); };
+const kindsNow = () => {
+  const R = recordKinds();
+  KINDS = [
+    ...Object.entries(TYPES).map(([k, t]) => ({ k, label: t.plural, icon: t.ih, color: t.color })),
+    ...Object.entries(R).map(([k, r]) => ({ k, label: r.plural, icon: r.ih, color: r.color, record: true })),
+  ];
+  kindInfo = Object.fromEntries(KINDS.map(k => [k.k, k]));
+};
+
+// ---------- the category bar: one piece shared by the List and Cards views, so they always match ----------
+// counts: kind -> number. Records (journals, quests…) only appear where they have something to show.
+export function categoryBarHTML(kind, counts, { records = true } = {}) {
+  kindsNow();
+  const all = Object.values(counts).reduce((a, b) => a + b, 0);
+  const chip = (k, label, icon, color, n) => `<a class="chip ${kind === k ? 'on' : ''}" ${color ? `style="--tc:${color};text-decoration:none"` : 'style="text-decoration:none"'} href="#/entries${k ? '/' + k : ''}" data-kind="${k}" title="${esc(label)} (${n})${k ? ' — right-click to edit' : ''}">${icon}<span class="ck-lab"> ${esc(label)} <span class="muted">${n}</span></span></a>`;
+  const ents = KINDS.filter(k => !k.record), recs = records ? KINDS.filter(k => k.record && counts[k.k]) : [];
+  return `<div class="codex-cats ${state.catsOpen ? 'open' : ''}">
+    <div class="filters codex-kinds">
+      ${chip('', 'All', '🌐', '', all)}
+      ${ents.map(k => chip(k.k, k.label, k.icon, k.color, counts[k.k] || 0)).join('')}
+      ${recs.length ? '<span class="chip-sep"></span>' + recs.map(k => chip(k.k, k.label, k.icon, k.color, counts[k.k])).join('') : ''}
+      <button class="chip ghost" data-catadd title="Add a category">＋<span class="ck-lab"> Add category</span></button>
+      <button class="chip ghost" data-catedit title="Edit all the categories">✎<span class="ck-lab"> Edit categories</span></button>
+    </div>
+    <button class="cats-toggle" data-cattoggle title="${state.catsOpen ? 'Just the icons' : 'Show what each icon is'}">${state.catsOpen ? '▴' : '▾'}</button>
+  </div>`;
+}
+export function bindCategoryBar(el, again) {
+  const bar = el.querySelector('.codex-cats'); if (!bar) return;
+  bar.addEventListener('click', e => {
+    if (e.target.closest('[data-catadd]')) return entries.addCategory(again);
+    if (e.target.closest('[data-catedit]')) return entries.categoriesDialog(again);
+    if (e.target.closest('[data-cattoggle]')) { state.catsOpen = !state.catsOpen; again(); }
+  });
+  bar.addEventListener('contextmenu', e => { const c = e.target.closest('[data-kind]'); if (c?.dataset.kind && kindInfo[c.dataset.kind]) entries.categoryMenu(e, c.dataset.kind, again); else if (c) e.preventDefault(); });
+}
+export const isRecordKind = k => !!recordKinds()[k];
 
 function allItems() {
   const w = W();
@@ -56,8 +84,6 @@ export function render(main, type = '') {
   // the category in the address (#/entries/faction) picks the filter, like the cards view
   if (type !== undefined) state.kind = kindInfo[type] ? type : '';
   const w = W(), items0 = allItems(), cnt = k => items0.filter(it => it.kind === k).length;
-  const entryKinds = Object.keys(TYPES), extra = KINDS.filter(k => !TYPES[k.k] && cnt(k.k));
-  const chip = (k, label, icon, color, n) => `<a class="chip ${state.kind === k ? 'on' : ''}" ${color ? `style="--tc:${color};text-decoration:none"` : 'style="text-decoration:none"'} href="#/entries${k ? '/' + k : ''}" data-kind="${k}" title="${esc(label)} (${n})${TYPES[k] ? ' — right-click to edit' : ''}">${icon}<span class="ck-lab"> ${esc(label)} <span class="muted">${n}</span></span></a>`;
   main.innerHTML = `
     <div class="page-head"><h1>World Bible</h1>
       ${viewSeg('list')}
@@ -69,16 +95,7 @@ export function render(main, type = '') {
     <div class="codex">
       <div class="codex-index card">
         <input id="cq" placeholder="Search${state.kind ? ' ' + esc(kindInfo[state.kind].label.toLowerCase()) : ' everything'}…" value="${esc(state.q)}">
-        <div class="codex-cats ${state.catsOpen ? 'open' : ''}">
-          <div class="filters codex-kinds">
-            ${chip('', 'All', '🌐', '', items0.length)}
-            ${entryKinds.map(k => chip(k, TYPES[k].plural, TYPES[k].ih, TYPES[k].color, cnt(k))).join('')}
-            ${extra.length ? '<span class="chip-sep"></span>' + extra.map(k => chip(k.k, k.label, k.icon, k.color, cnt(k.k))).join('') : ''}
-            <button class="chip ghost cat-plus" id="addcat" title="Add a category">＋<span class="ck-lab"> Add category</span></button>
-            <button class="chip ghost" id="cats" title="Edit all the categories">✎<span class="ck-lab"> Edit</span></button>
-          </div>
-          <button class="cats-toggle" id="cats-toggle" title="${state.catsOpen ? 'Just the icons' : 'Show what each icon is'}">${state.catsOpen ? '▴' : '▾'}</button>
-        </div>
+        ${categoryBarHTML(state.kind, Object.fromEntries(KINDS.map(k => [k.k, cnt(k.k)])))}
         <div class="letterbar" id="letters"></div>
         <div class="codex-list" id="list"></div>
       </div>
@@ -86,11 +103,7 @@ export function render(main, type = '') {
     </div>`;
   main.querySelector('#new').onclick = () => entries.newEntryDialog(TYPES[state.kind] ? state.kind : 'character');
   const again = () => render(main, state.kind);
-  main.querySelector('#cats').onclick = () => entries.categoriesDialog(again);
-  main.querySelector('#addcat').onclick = () => entries.addCategory(again);
-  main.querySelector('#cats-toggle').onclick = () => { state.catsOpen = !state.catsOpen; again(); };
-  // right-click a category (chip or tile) to rename it, change its icon or colour
-  main.addEventListener('contextmenu', e => { const el = e.target.closest('[data-kind],[data-cat]'); const k = el && (el.dataset.kind ?? el.dataset.cat); if (k && TYPES[k]) entries.categoryMenu(e, k, again); });
+  bindCategoryBar(main, again);
   bindViewSeg(main, state.kind);
   const list = main.querySelector('#list'), art = main.querySelector('#art'), letters = main.querySelector('#letters');
 
@@ -139,7 +152,7 @@ export function render(main, type = '') {
       art.innerHTML = `<div class="codex-welcome">
         <div class="big">📜</div><h1>The ${esc(w.name)} World Bible</h1>
         <p class="muted">Everything in your world in one place. Pick an article on the left, search, or browse by category.</p>
-        <div class="stats">${counts.map(c => `<button class="card stat" data-cat="${c.k.k}" ${TYPES[c.k.k] ? 'title="Right-click to rename it, change its icon or colour"' : ''}><b style="color:${c.k.color}">${c.n}</b>${c.k.icon} ${c.k.label}</button>`).join('')}
+        <div class="stats">${counts.map(c => `<button class="card stat" data-cat="${c.k.k}" title="Right-click to rename it, change its icon or colour"><b style="color:${c.k.color}">${c.n}</b>${c.k.icon} ${c.k.label}</button>`).join('')}
           <button class="card stat stat-add" data-addcat title="Add a category to the World Bible and the World Web"><b>＋</b>Add category</button></div>
       </div>`;
       return;
@@ -173,6 +186,7 @@ export function render(main, type = '') {
     const r = e.target.closest('.codex-row');
     if (r && !(e.ctrlKey || e.metaKey)) { e.preventDefault(); select(r.dataset.key); }
   });
+  art.addEventListener('contextmenu', e => { const t = e.target.closest('[data-cat]'); if (t && kindInfo[t.dataset.cat]) entries.categoryMenu(e, t.dataset.cat, () => render(main, state.kind)); });
   // follow links inside the article without leaving the encyclopedia
   art.addEventListener('click', e => {
     if (e.target.closest('[data-addcat]')) { entries.addCategory(() => render(main, state.kind)); return; }

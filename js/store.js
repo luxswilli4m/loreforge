@@ -41,6 +41,23 @@ export function applyCategories(w = state.world) {
 }
 applyCategories(null);
 
+// the World Bible also lists your other records; their names, icons and colours can be changed too (not removed)
+export const DEFAULT_RECORDS = {
+  journal: { label: 'Journal', plural: 'Journals', icon: '✒️', hex: '#9a9488', href: '#/journals' },
+  quest: { label: 'Quest', plural: 'Quests', icon: '🧭', hex: '#d4a24c', href: '#/quests' },
+  session: { label: 'Session', plural: 'Sessions', icon: '🎲', hex: '#d4a24c', href: '#/campaign' },
+  map: { label: 'Map', plural: 'Maps', icon: '🗺️', hex: '#9a9488', href: '#/maps' },
+  event: { label: 'Timeline event', plural: 'Timeline events', icon: '⏳', hex: '#9a9488', href: '#/timeline' },
+  doc: { label: 'Library document', plural: 'Library', icon: '🏛️', hex: '#9a9488', href: '#/library' },
+};
+export function recordKinds(w = state.world) {
+  const o = w?.recordKinds || {};
+  return Object.fromEntries(Object.entries(DEFAULT_RECORDS).map(([k, d]) => {
+    const c = { ...d, ...(o[k] || {}) };
+    return [k, { ...c, color: c.hex, ih: c.img ? `<img class="ic-img" src="${c.img}" alt="">` : c.icon }];
+  }));
+}
+
 export const state = { world: null, worlds: [] };
 // other modules (cloud sync) can listen for saves and deletions
 export const hooks = { afterSave: [], afterDelete: [] };
