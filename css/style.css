@@ -1332,3 +1332,10 @@ body.player-view #main-wrap { grid-column: 1 / -1; }
 .spread-pop { position: fixed; z-index: 300; width: 260px; padding: 12px 14px; background: var(--bg-2); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 14px 34px rgba(0,0,0,.45); }
 .spread-pop .slider-row { grid-template-columns: 40px 1fr 30px; gap: 8px; margin: 10px 0 2px; font-size: .8em; color: var(--muted); }
 .spread-pop .sp-val { text-align: center; color: var(--accent-2); font-weight: 600; font-size: .9em; }
+.cat-head > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cat-head { font-size: .7em; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 0 4px 2px 0; }
+.cat-row button.cat-icon { height: 34px; width: 100%; justify-content: center; font-size: 1.2em; padding: 0; }
+.icon-pop { position: fixed; z-index: 500; width: 300px; padding: 10px; background: var(--bg-2); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 14px 34px rgba(0,0,0,.5); }
+.icon-pop-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; max-height: 240px; overflow-y: auto; }
+.icon-pop-grid button { padding: 4px 0; font-size: 1.25em; justify-content: center; border: 0; background: transparent; border-radius: 6px; }
+.icon-pop-grid button:hover { background: var(--bg-3); }

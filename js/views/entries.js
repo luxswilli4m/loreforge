@@ -57,6 +57,28 @@ export function renderList(main, type) {
 }
 
 // ---------- the categories themselves (the master nodes of the World Web) ----------
+// a grid of icons that suit a fantasy world, plus room to paste or type any other emoji
+const CAT_ICONS = ['🧙', '🧝', '🧛', '🧟', '🤴', '👸', '🥷', '🧚', '🏰', '🏯', '🏛️', '⛪', '🏘️', '🏙️', '🗺️', '🌍', '🪐', '🌌', '⭐', '🌙', '⚜️', '🛡️', '⚔️', '🗡️', '🏹', '🪓', '🔱', '👑', '💍', '💎', '📿', '🔮', '🪄', '🧪', '📜', '📖', '📚', '🕯️', '🗝️', '⚱️',
+  '🐉', '🐲', '🦄', '🐺', '🦅', '🐍', '🕷️', '🦇', '🐙', '🦂', '🌲', '🌋', '⛰️', '🏔️', '🌊', '🔥', '⚡', '❄️', '☠️', '💀', '👁️', '🎭', '⚖️', '💰', '⚓', '⛵', '🐎', '🍺', '🎲', '🏷️', '🧭', '⏳', '🧩', '🌿', '🍄', '🌹', '🕸️', '🪦', '🗿', '🧿'];
+function iconPicker(anchor, onPick) {
+  document.querySelector('.icon-pop')?.remove();
+  const pop = document.createElement('div'); pop.className = 'icon-pop';
+  pop.innerHTML = `<div class="icon-pop-grid">${CAT_ICONS.map(ic => `<button type="button" data-ic="${ic}">${ic}</button>`).join('')}</div>
+    <div class="row" style="gap:6px;margin-top:8px;align-items:center"><input id="ic-own" maxlength="4" placeholder="Any emoji" style="width:90px;text-align:center"><button type="button" class="small" id="ic-use">Use it</button></div>
+    <p class="muted small" style="margin:6px 0 0">Tip: on Windows press <kbd>Win</kbd> + <kbd>.</kbd> for every emoji.</p>`;
+  document.body.append(pop);
+  const r = anchor.getBoundingClientRect();
+  Object.assign(pop.style, { left: Math.min(innerWidth - pop.offsetWidth - 10, r.left) + 'px', top: Math.min(innerHeight - pop.offsetHeight - 10, r.bottom + 6) + 'px' });
+  const close = () => { pop.remove(); document.removeEventListener('pointerdown', out, true); };
+  const out = e => { if (!pop.contains(e.target) && e.target !== anchor) close(); };
+  setTimeout(() => document.addEventListener('pointerdown', out, true));
+  pop.addEventListener('click', e => {
+    const b = e.target.closest('[data-ic]'); if (b) { onPick(b.dataset.ic); close(); }
+    if (e.target.id === 'ic-use') { const v = pop.querySelector('#ic-own').value.trim(); if (v) { onPick(v); close(); } }
+  });
+  pop.querySelector('#ic-own').addEventListener('keydown', e => { if (e.key === 'Enter') pop.querySelector('#ic-use').click(); });
+}
+
 export function categoriesDialog(onDone) {
   const w = W();
   let cats = JSON.parse(JSON.stringify(Array.isArray(w.categories) && w.categories.length ? w.categories : defaultCategories()));
@@ -66,7 +88,7 @@ export function categoriesDialog(onDone) {
     const core = CORE_TYPES.includes(c.key), n = count(c.key);
     return `<div class="cat-row" data-i="${i}">
       <div class="cat-move"><button class="icon small" data-a="up" ${i ? '' : 'disabled'} title="Move up">▲</button><button class="icon small" data-a="down" ${i < cats.length - 1 ? '' : 'disabled'} title="Move down">▼</button></div>
-      <input class="cat-icon" data-f="icon" value="${esc(c.icon)}" maxlength="4" title="Icon (any emoji)">
+      <button type="button" class="cat-icon" data-a="icon" title="Choose an icon">${esc(c.icon)}</button>
       <input data-f="label" value="${esc(c.label)}" placeholder="Name (one)" title="Name for one entry, e.g. Faction">
       <input data-f="plural" value="${esc(c.plural)}" placeholder="Name (many)" title="Name for the group, e.g. Factions">
       <input type="color" data-f="hex" value="${esc(c.hex || '#9aa0b4')}" title="Colour">
@@ -76,7 +98,8 @@ export function categoriesDialog(onDone) {
     </div>`;
   };
   openModal(`<h2>Categories</h2>
-    <p class="muted small">These are the World Bible's categories and the master nodes of the World Web. Rename them, change their icons and colours, reorder them, or add your own. Renaming never breaks links: entries keep their place in the web.</p>
+    <p class="muted small">These are the World Bible's categories and the master nodes of the World Web — a new one shows up as a master node straight away. Click an icon to change it, rename them, recolour or reorder them, or add your own. Renaming never breaks links: entries keep their place in the web.</p>
+    <div class="cat-row cat-head"><span></span><span>Icon</span><span>Name for one</span><span>Name for many</span><span>Colour</span><span>Details each new entry starts with</span><span></span><span></span></div>
     <div id="cat-list" class="cat-list"></div>
     <div class="row" style="gap:8px;margin-top:10px"><button id="cat-add">＋ Add a category</button><button id="cat-reset" class="ghost">↺ Back to the defaults</button></div>
     <div class="modal-actions"><button data-a="no">Cancel</button><button class="primary" data-a="save">Save</button></div>`, m => {
@@ -88,6 +111,7 @@ export function categoriesDialog(onDone) {
     list.addEventListener('click', e => {
       const b = e.target.closest('[data-a]'), r = e.target.closest('.cat-row'); if (!b || !r) return;
       const i = +r.dataset.i, a = b.dataset.a;
+      if (a === 'icon') { iconPicker(b, ic => { cats[i].icon = ic; b.textContent = ic; }); return; }
       if (a === 'up' || a === 'down') { const j = a === 'up' ? i - 1 : i + 1; [cats[i], cats[j]] = [cats[j], cats[i]]; draw(); }
       if (a === 'del') {
         const c = cats[i], n = count(c.key);
@@ -114,7 +138,7 @@ export function categoriesDialog(onDone) {
         for (const e of w.entries) if (moves[e.type]) e.type = dest(e.type);
         w.categories = cats; applyCategories(w); save(); toast('Categories saved');
       }
-      closeModal(); if (a === 'save') onDone?.();
+      document.querySelector('.icon-pop')?.remove(); closeModal(); if (a === 'save') onDone?.();
     });
   });
 }

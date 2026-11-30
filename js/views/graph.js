@@ -343,7 +343,8 @@ export function render(main) {
       // the world sits at the very centre; every category (the cosmos included) is a master node off it
       else if (opt.masters) parent[e.id] = TN(e.type);
     }
-    const types = Object.keys(TYPES).filter(t => !hidden.has(t) && ents.some(e => e.type === t));
+    // every category gets its master node, even before it has entries (right-click it to add the first)
+    const types = Object.keys(TYPES).filter(t => !hidden.has(t));
     if (opt.masters) for (const t of types) parent[TN(t)] = ROOT;
     kidsOf = {};
     for (const [c, p] of Object.entries(parent)) (kidsOf[p] = kidsOf[p] || []).push(c);
