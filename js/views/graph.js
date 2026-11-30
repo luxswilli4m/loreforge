@@ -466,6 +466,11 @@ export function render(main) {
         if (id !== e.id && byId[id] && !seen.has(e.id + id)) { links.push({ s: byId[e.id], t: byId[id], rel: null }); seen.add(e.id + id); seen.add(id + e.id); }
       }
     }
+    // places link to the cultures that live there
+    for (const e of ents) {
+      if (!e.cultures?.length || !byId[e.id]) continue;
+      for (const c of e.cultures) if (byId[c.id] && !seen.has(e.id + c.id)) { links.push({ s: byId[e.id], t: byId[c.id], rel: null, label: c.share ? `${c.share}%` : 'culture' }); seen.add(e.id + c.id); seen.add(c.id + e.id); }
+    }
     // records link to the entries they mention, pin or involve
     for (const r of recs) {
       if (!byId[r.id]) continue;

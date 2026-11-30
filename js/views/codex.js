@@ -90,7 +90,7 @@ export function render(main, type = '') {
       <div class="seg shrink" id="mode" style="width:auto">
         <button data-m="az">A–Z</button><button data-m="category">By category</button><button data-m="tag">By tag</button>
       </div>
-      <button class="primary" id="new">＋ New entry</button>
+      ${state.kind === 'culture' ? '<button data-cult-newlib title="Ready-made cultures to start from">📚 Starter cultures</button>' : ''}<button class="primary" id="new">＋ New entry</button>
     </div>
     <div class="codex">
       <div class="codex-index card">

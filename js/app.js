@@ -23,6 +23,7 @@ import * as gallery from './views/gallery.js';
 import * as cosmos from './views/cosmos.js';
 import * as climateView from './views/climate.js';
 import * as tidesView from './views/tides.js';
+import { wireCultures } from './views/cultures.js';
 import * as assetForge from './views/assets.js';
 import * as diceView from './views/dice.js';
 import * as combat from './views/combat.js';
@@ -377,6 +378,7 @@ SC.on('new-session', () => { if (W()) go(`#/session/${campaign.newSession(W().ar
 SC.on('new-map', () => { if (W()) goNav('#/generate'); });
 for (const [k, h] of Object.entries(SC.GO)) SC.on('go-' + k, () => { if (W() || k === 'appearance') goNav(h); });
 bindNavDrag($('#nav'));
+wireCultures();
 SC.initShortcuts({
   isTyping: () => /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) || !!document.activeElement?.isContentEditable,
   modalOpen: () => !!$('#modal-root').innerHTML,

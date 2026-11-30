@@ -1,3 +1,4 @@
+import { cultureMainHTML, placeCulturesHTML, isCulture, cultureList, libraryDialog, nameFor } from './cultures.js';
 import { W, TYPES, recordKinds, DEFAULT_RECORDS, DEFAULT_TYPES, CORE_TYPES, defaultCategories, applyCategories, getEntry, newEntry, deleteEntry, backlinks, mentionsIn, save, uid, formatDate } from '../store.js';
 import { suggestName } from '../tools/generators.js';
 import * as A from '../assets.js';
@@ -23,7 +24,7 @@ export function renderCards(main, type) {
     <div class="page-head"><h1>Cosmos Encyclopaedia</h1>
       ${codexViewSeg('cards')}
       <input id="q" placeholder="Filter…" value="${esc(listFilter.q)}" style="max-width:220px">
-      <button class="primary" id="new">＋ New entry</button></div>
+      ${type === 'culture' ? '<button data-cult-newlib title="Ready-made cultures to start from">📚 Starter cultures</button>' : ''}<button class="primary" id="new">＋ New entry</button></div>
     ${categoryBarHTML(type || '', { ...Object.fromEntries(Object.keys(TYPES).map(k => [k, w.entries.filter(e => e.type === k).length])),
       journal: w.journals.length, quest: w.quests.length, session: w.sessions.length, map: w.maps.filter(m => !m.layerOf).length, event: w.events.length, doc: (w.library || []).length })}
     ${type === 'location' ? (() => { const ks = [...new Set(w.entries.filter(e => e.type === 'location').map(e => placeKind(e).trim()).filter(Boolean))]; const rank = k => { const i = PLACE_KINDS.findIndex(([n]) => n.toLowerCase() === k.toLowerCase()); return i < 0 ? 99 : i; }; ks.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)); if (listFilter.kind && !ks.includes(listFilter.kind)) listFilter.kind = '';
@@ -191,12 +192,15 @@ export function newEntryDialog(type = 'character', after) {
     <label>Name</label><div class="row"><input id="n" autofocus placeholder="e.g. Captain Mira Vex"><button class="shrink" id="sugg" title="Suggest a name">🎲</button></div>
     <label>Type</label>
     <div class="filters">${Object.entries(TYPES).map(([k, t]) => `<button class="chip ${k === (type || 'character') ? 'on' : ''}" style="--tc:${t.color}" data-t="${k}">${t.ih} ${t.label}</button>`).join('')}</div>
+    ${cultureList().length ? `<label class="row" style="gap:6px;margin-top:8px;font-weight:400">🎲 names in the style of <select id="nstyle" style="width:auto"><option value="">any</option>${cultureList().map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></label>` : ''}
+    <p class="muted small new-cult-lib ${type === 'culture' ? '' : 'hidden'}">Or start from a ready-made culture: <button class="small" data-a="lib">📚 Starter cultures</button></p>
     <div class="modal-actions"><button data-a="no">Cancel</button><button class="primary" data-a="yes">Create</button></div>`, m => {
     let t = type || 'character';
     m.addEventListener('click', e => {
       const b = e.target.closest('[data-t]');
-      if (b) { t = b.dataset.t; m.querySelectorAll('[data-t]').forEach(x => x.classList.toggle('on', x === b)); }
+      if (b) { t = b.dataset.t; m.querySelectorAll('[data-t]').forEach(x => x.classList.toggle('on', x === b)); m.querySelector('.new-cult-lib')?.classList.toggle('hidden', t !== 'culture'); }
       const a = e.target.dataset.a;
+      if (a === 'lib') { closeModal(); libraryDialog(); return; }
       if (a === 'no') closeModal();
       if (a === 'yes') create();
     });
@@ -208,7 +212,7 @@ export function newEntryDialog(type = 'character', after) {
       if (after) after(ent); else go(`#/entry/${ent.id}/edit`);
     };
     m.querySelector('#n').addEventListener('keydown', e => { if (e.key === 'Enter') create(); });
-    m.querySelector('#sugg').onclick = () => { m.querySelector('#n').value = suggestName(t); m.querySelector('#n').focus(); };
+    m.querySelector('#sugg').onclick = () => { const st = m.querySelector('#nstyle')?.value; m.querySelector('#n').value = (st && nameFor(st, t === 'character' || t === 'creature' ? 'person' : 'place')) || suggestName(t); m.querySelector('#n').focus(); };
   });
 }
 
@@ -229,10 +233,12 @@ export function readHTML(e, compact = false) {
       ${ancestorsOf(e).length ? `<div class="place-trail">${ancestorsOf(e).map(a => `<a href="#/entry/${a.id}">${TYPES[a.type]?.ih || ''} ${esc(a.name)}</a>`).join(' <span>›</span> ')} <span>›</span></div>` : ''}
       <h1 style="margin-top:4px">${esc(e.name)}</h1>
       ${e.summary ? `<p class="muted" style="font-size:1.1em;font-style:italic">${md(e.summary).replace(/^<p>|<\/p>$/g, '')}</p>` : ''}
-      <div class="prose">${md(e.body) || '<p class="muted">No description yet.</p>'}</div>
+      <div class="prose">${md(e.body) || (isCulture(e) ? '' : '<p class="muted">No description yet.</p>')}</div>
+      ${cultureMainHTML(e, compact)}
       ${e.secret ? `<div class="secret"><div class="secret-label">🔒 GM secrets — hidden from wiki export</div><div class="prose">${md(e.secret)}</div></div>` : ''}
     </div>
     <div>
+      ${placeCulturesHTML(e, compact)}
       ${fields.length ? `<div class="card side-box"><h4>Details</h4><table class="fields-table">${fields.map(f => `<tr><td>${esc(f.k)}</td><td>${md(f.v).replace(/^<p>|<\/p>$/g, '')}</td></tr>`).join('')}</table></div>` : ''}
       ${e.tags.length ? `<div class="card side-box"><h4>Tags</h4>${e.tags.map(t => `<span class="tag">#${esc(t)}</span>`).join('')}</div>` : ''}
       <div class="card side-box"><h4>Relationships</h4>
@@ -246,7 +252,7 @@ export function readHTML(e, compact = false) {
       </div>
       ${outs.length ? `<div class="card side-box"><h4>Links to</h4><ul class="link-list">${outs.map(id => `<li><span class="type-dot" style="--tc:${typeColor(getEntry(id).type)}"></span>${mentionLink(id)}</li>`).join('')}</ul></div>` : ''}
       ${back.length ? `<div class="card side-box"><h4>Mentioned in</h4><ul class="link-list">${back.map(b => `<li><a href="${kindHref[b.kind](b.item)}">${esc(kindName[b.kind](b.item))}</a><span class="muted small">${b.kind}</span></li>`).join('')}</ul></div>` : ''}
-      ${(() => { const kids = childrenOf(e.id).sort((a, b) => a.name.localeCompare(b.name)); return kids.length ? `<div class="card side-box"><h4>Places inside (${kids.length})</h4><ul class="link-list">${kids.slice(0, 40).map(k => `<li><span class="type-dot" style="--tc:${typeColor(k.type)}"></span><a href="#/entry/${k.id}">${esc(k.name)}</a>${childrenOf(k.id).length ? `<span class="muted small">${childrenOf(k.id).length} inside</span>` : ''}</li>`).join('')}</ul>${kids.length > 40 ? `<p class="small muted">…and ${kids.length - 40} more</p>` : ''}</div>` : ''; })()}
+      ${(() => { const kids = isCulture(e) ? [] : childrenOf(e.id).sort((a, b) => a.name.localeCompare(b.name)); return kids.length ? `<div class="card side-box"><h4>Places inside (${kids.length})</h4><ul class="link-list">${kids.slice(0, 40).map(k => `<li><span class="type-dot" style="--tc:${typeColor(k.type)}"></span><a href="#/entry/${k.id}">${esc(k.name)}</a>${childrenOf(k.id).length ? `<span class="muted small">${childrenOf(k.id).length} inside</span>` : ''}</li>`).join('')}</ul>${kids.length > 40 ? `<p class="small muted">…and ${kids.length - 40} more</p>` : ''}</div>` : ''; })()}
       ${(() => { const own = [...new Set(mapsFor(e).own)].map(id => W().maps.find(m => m.id === id)).filter(m => m && !m.layerOf); const placey = e.type === 'location' || e.type === 'faction';
         return own.length || placey || e.image ? `<div class="card side-box"><h4>Maps of ${esc(e.name)}</h4>${own.length ? `<ul class="link-list">${own.map(m => `<li><a href="#/map/${m.id}">🗺️ ${esc(m.name)}</a>${m.layers?.fill ? '<span class="muted small">traced</span>' : ''}</li>`).join('')}</ul>` : '<p class="small muted" style="margin:0 0 6px">No maps yet. Upload one to pin places on it, or trace it into a map you can edit.</p>'}
           <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px"><button class="small" id="e-upmap">⬆ Upload a map</button>${e.image ? '<button class="small" id="e-picmap" title="Open this entry’s picture on the map page, where you can pin it and trace it">🗺️ Use the picture as a map</button>' : ''}</div></div>` : ''; })()}

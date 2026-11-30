@@ -16,6 +16,8 @@ export const DEFAULT_TYPES = {
     fields: ['Habitat', 'Danger', 'Size'] },
   lore: { label: 'Lore', plural: 'Lore', icon: '📖', color: 'var(--c-lore)', hex: '#a5a5c7',
     fields: ['Category', 'Origin'] },
+  culture: { label: 'Culture', plural: 'Cultures', icon: '🎭', color: '#d68c45', hex: '#d68c45',
+    fields: ['Language', 'Homeland', 'Population'] },
   cosmos: { label: 'Cosmos', plural: 'Cosmos', icon: '🪐', color: 'var(--c-cosmos)', hex: '#6f8cf0',
     fields: ['Kind', 'Inhabitants', 'Ruler', 'Reached by'] },
 };
@@ -115,6 +117,9 @@ export function normalizeWorld(w) {
     if (!Array.isArray(out[k])) out[k] = [];
   }
   if (!out.dayNotes || typeof out.dayNotes !== 'object' || Array.isArray(out.dayNotes)) out.dayNotes = {};
+  // Cultures arrived as a built-in category: add it once to worlds that keep their own category list
+  out.flags = out.flags || {};
+  if (!out.flags.cultureCat) { if (Array.isArray(out.categories) && out.categories.length && !out.categories.some(c => c.key === 'culture')) out.categories.push({ key: 'culture', label: 'Culture', plural: 'Cultures', icon: '🎭', hex: '#d68c45', fields: ['Language', 'Homeland', 'Population'] }); out.flags.cultureCat = true; }
   if (!Array.isArray(out.yearly)) out.yearly = [];
   out.calendar = Object.assign(blankWorld('').calendar, w.calendar || {});
   if (!out.calendar.id) out.calendar.id = 'main';
