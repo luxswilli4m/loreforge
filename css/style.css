@@ -1323,3 +1323,6 @@ body.player-view #main-wrap { grid-column: 1 / -1; }
 .web-panel.mini .depth-ctl { flex-direction: column; gap: 4px; }
 .web-panel.mini .depth-ctl b { font-size: .75em; }
 .web-panel.mini .wp-mini-only { display: inline-flex; }
+.wp-edit { display: flex; align-items: center; gap: 6px; width: 100%; justify-content: flex-start; padding: 5px 10px; margin-top: 2px; border: 1px dashed var(--line); background: transparent; border-radius: 99px; color: var(--muted); font-size: .85em; }
+.wp-edit:hover { color: var(--accent-2); border-color: var(--accent); }
+.web-panel.mini .wp-edit { width: 38px; height: 34px; padding: 0; justify-content: center; }

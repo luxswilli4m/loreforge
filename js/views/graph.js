@@ -173,7 +173,8 @@ export function render(main) {
             <button class="icon small" id="wp-mini" title="${opt.panel === 'mini' ? 'Expand the filters' : 'Shrink to icons'}">${opt.panel === 'mini' ? '⇥' : '⇤'}</button>
             <button class="icon small wp-lab" id="wp-close" title="Hide the filters">✕</button></div>
           <div class="wp-scroll">
-            ${sec('types', 'Entry types', `<div class="wp-list">${Object.entries(TYPES).map(([k, t]) => `<button class="chip ${hidden.has(k) ? '' : 'on'}" style="--tc:${t.color}" data-type="${k}" title="${t.plural}"><span class="wp-ic">${t.icon}</span><span class="wp-lab">${t.plural}</span></button>`).join('')}</div>`)}
+            ${sec('types', 'Entry types', `<div class="wp-list">${Object.entries(TYPES).map(([k, t]) => `<button class="chip ${hidden.has(k) ? '' : 'on'}" style="--tc:${t.color}" data-type="${k}" title="${t.plural} — click to show or hide, right-click for more"><span class="wp-ic">${t.icon}</span><span class="wp-lab">${t.plural}</span></button>`).join('')}
+              <button class="wp-edit" id="wp-cats" title="Edit the categories: rename, change icons and colours, add or remove types"><span class="wp-ic">✏️</span><span class="wp-lab">Edit categories…</span></button></div>`)}
             <div id="wopts"></div>
             ${sec('key', 'Key & tips', '<div id="legend" class="wp-legend"></div>')}
           </div>
@@ -262,6 +263,27 @@ export function render(main) {
   const syncSecs = () => { syncing = true; wpanel.querySelectorAll('.wp-sec').forEach(d => { d.open = opt.panel === 'mini' ? true : opt.secs[d.dataset.sec] !== false; }); setTimeout(() => { syncing = false; }); };
   // the details card sits just right of the panel so they never overlap
   const placeCard = () => { const w = opt.panel === 'full' ? opt.panelW : opt.panel === 'mini' ? 58 : 0; stage.style.setProperty('--wp-off', (w ? w + 20 : 12) + 'px'); };
+  main.querySelector('#wp-cats').onclick = e => { const r = e.currentTarget.getBoundingClientRect(); worldMenu(r.left, r.bottom + 4); };
+  // right-click in the filters: a type gets its own menu, anywhere else gets the world's menu plus the panel's options
+  wpanel.addEventListener('contextmenu', e => {
+    e.preventDefault();
+    const chip = e.target.closest('[data-type]');
+    if (chip) return typeMenu(chip.dataset.type, e.clientX, e.clientY);
+    worldMenu(e.clientX, e.clientY, true);
+  });
+  function worldMenu(x, y, panel = false) {
+    contextMenu(x, y, [
+      { header: W().name },
+      { icon: '🏷️', label: 'Edit the categories (rename, icon, colour, add, remove)…', action: editCategories },
+      { icon: '✎', label: 'Rename this world…', action: async () => { const { promptDialog } = await import('../util.js'); const v = await promptDialog('Name your world', W().name); if (v) { W().name = v; save(); rebuild(); const wn = document.getElementById('world-name'); if (wn) wn.textContent = v; } } },
+      { icon: '＋', label: 'New entry…', action: () => main.querySelector('#newnode').click() },
+      ...(opt.masters ? [{ icon: '⊖', label: 'Fold every type', action: () => { for (const t of Object.keys(TYPES)) collapsed.add(TN(t)); rebuild(); } }, { icon: '⊕', label: 'Unfold everything', action: () => { collapsed.clear(); rebuild(); } }] : []),
+      ...(hidden.size ? [{ icon: '👁️', label: 'Show every type', action: () => { hidden.clear(); syncChips(); savePrefs(); rebuild(); alpha = 1; } }] : []),
+      ...(panel ? ['-', opt.panel === 'mini' ? { icon: '⇥', label: 'Expand the filters', action: () => setPanel('full') } : { icon: '⇤', label: 'Shrink the filters to icons', action: () => setPanel('mini') },
+        { icon: '↔', label: 'Reset the filters’ width', action: () => { opt.panelW = 212; wpanel.style.setProperty('--wpw', '212px'); placeCard(); savePrefs(); } },
+        { icon: '✕', label: 'Hide the filters', action: () => setPanel('closed') }] : []),
+    ]);
+  }
   main.querySelector('#wp-open').onclick = () => setPanel('full');
   main.querySelector('#wp-close').onclick = () => setPanel('closed');
   main.querySelector('#wp-mini').onclick = () => setPanel(opt.panel === 'mini' ? 'full' : 'mini');
@@ -721,13 +743,26 @@ export function render(main) {
       ]);
       return;
     }
-    const t = TYPES[n.type];
+    typeMenu(n.type, x, y, { x: n.x + 60, y: n.y + 60 });
+  }
+  // one menu for an entry type, wherever you right-click it: its master node, its chip in the filters, or the ✏️ button
+  const editCategories = async () => { const { categoriesDialog } = await import('./entries.js'); categoriesDialog(() => render(main)); };
+  const syncChips = () => main.querySelectorAll('[data-type]').forEach(b => b.classList.toggle('on', !hidden.has(b.dataset.type)));
+  function typeMenu(type, x, y, at) {
+    const t = TYPES[type]; if (!t) return;
+    const node = byId[TN(type)], off = hidden.has(type);
+    const centre = () => { const r = stage.getBoundingClientRect(); return toWorld(r.left + r.width / 2, r.top + r.height / 2); };
     contextMenu(x, y, [
       { header: `${t.icon} ${t.plural}` },
-      { icon: collapsed.has(n.id) ? '⊕' : '⊖', label: collapsed.has(n.id) ? 'Unfold' : 'Fold away its entries', action: () => toggleFold(n.id) },
-      { icon: '📚', label: `Open ${t.plural} in the World Bible`, action: () => go(`#/entries/${n.type}`) },
-      { icon: '＋', label: `New ${t.label.toLowerCase()} here…`, action: () => newHere({ x: n.x + 60, y: n.y + 60 }, n.type) },
-      { icon: '🙈', label: `Hide ${t.plural}`, action: () => { hidden.add(n.type); main.querySelector(`[data-type="${n.type}"]`)?.classList.remove('on'); rebuild(); } },
+      ...(node ? [{ icon: collapsed.has(node.id) ? '⊕' : '⊖', label: collapsed.has(node.id) ? 'Unfold' : 'Fold away its entries', action: () => toggleFold(node.id) }] : []),
+      { icon: '📚', label: `Open ${t.plural} in the World Bible`, action: () => go(`#/entries/${type}`) },
+      { icon: '＋', label: `New ${t.label.toLowerCase()}…`, action: () => { if (off) { hidden.delete(type); syncChips(); } newHere(at || centre(), type); } },
+      off ? { icon: '👁️', label: `Show ${t.plural}`, action: () => { hidden.delete(type); syncChips(); savePrefs(); rebuild(); alpha = Math.max(alpha, 0.6); } }
+        : { icon: '🙈', label: `Hide ${t.plural}`, action: () => { hidden.add(type); syncChips(); savePrefs(); rebuild(); } },
+      { icon: '🎯', label: `Show only ${t.plural}`, action: () => { hidden.clear(); for (const k of Object.keys(TYPES)) if (k !== type) hidden.add(k); syncChips(); savePrefs(); rebuild(); alpha = 1; } },
+      ...(hidden.size ? [{ icon: '👁️', label: 'Show every type', action: () => { hidden.clear(); syncChips(); savePrefs(); rebuild(); alpha = 1; } }] : []),
+      '-',
+      { icon: '🏷️', label: 'Edit the categories (rename, icon, colour, add, remove)…', action: editCategories },
     ]);
   }
   function nodeMenu(n, x, y) {
