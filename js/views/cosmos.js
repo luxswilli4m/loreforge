@@ -8,6 +8,7 @@ import { parentOf } from '../hierarchy.js';
 import { continentName, realmBase } from '../gen/names.js';
 import { rng } from '../gen/core.js';
 import { scienceDialog, hasScience, quickFacts } from '../science/panel.js';
+import { openMapGlobe, globeable } from './globe.js';
 
 // what a celestial body can be (the label is also its Kind in the Cosmos Encyclopaedia)
 const KINDS = { star: ['☀️', 'Star'], planet: ['🪐', 'Planet'], gasgiant: ['🟠', 'Gas giant'], dwarf: ['🌑', 'Dwarf planet'], moon: ['🌙', 'Moon'], asteroids: ['☄️', 'Asteroid belt'], comet: ['💫', 'Comet'],
@@ -401,13 +402,14 @@ export function render(main) {
         ${sel.desc ? `<div class="prose small">${md(sel.desc)}</div>` : ''}
         ${hasScience(sel) && quickFacts(sel) ? `<p class="small cz-sci-facts">🔭 ${esc(quickFacts(sel))}</p>` : ''}
         ${ent ? `<p class="small">📖 <a class="mention" style="--tc:${typeColor(ent.type)}" href="#/entry/${ent.id}">${esc(ent.name)}</a></p>` : ''}
-        <label>Maps</label>
+        <label>Maps${maps.some(globeable) ? ` <button class="small" id="b-globe" style="margin-left:6px" title="See ${esc(sel.name)} as a spinning globe">🌐 Globe view</button>` : ''}</label>
         ${maps.length ? `<div class="cz-maps">${maps.map(m => `<a class="cz-map" href="#/map/${m.id}"><img ${A.src(m.image)} alt=""><span>${esc(m.name)}</span></a>`).join('')}</div>` : '<p class="small muted" style="margin:0">No maps linked yet — use Edit to attach some.</p>'}
         <label>Connections</label>
         ${conns.length ? `<ul class="link-list">${conns.map(l => { const o = cz.bodies.find(b => b.id === (l.a === sel.id ? l.b : l.a)); const kk = LINKS[l.kind] || LINKS.route;
           return `<li><a href="#" data-sel-body="${o?.id || ''}">${kk[0]} ${esc(l.label || kk[1])} → ${esc(o?.name || '?')}</a></li>`; }).join('')}</ul>` : '<p class="small muted" style="margin:0">None yet.</p>'}
         <div class="row" style="margin-top:12px;gap:6px;flex-wrap:wrap"><button id="b-edit">✎ Edit</button>${hasScience(sel) ? '<button id="b-sci">🔭 Science</button>' : ''}<button id="b-link">＋ Connect</button><button id="b-focus">🎯 Focus</button><button class="danger" id="b-del">Delete</button></div>`;
       side.querySelector('#b-edit').onclick = () => bodyDialog(sel);
+      side.querySelector('#b-globe')?.addEventListener('click', () => { const mp = maps.find(x => x.gen?.kind === 'world') || maps.find(globeable); if (mp) openMapGlobe(mp); });
       side.querySelector('#b-sci')?.addEventListener('click', () => scienceDialog(sel, () => { drawSide(); poke++; }));
       side.querySelector('#b-link').onclick = () => linkDialog(null, sel.id);
       side.querySelector('#b-focus').onclick = () => { if (cur === 'all') switchTo(sel.systemId); cam.focus = [sel.x, sel.y, sel.z]; cam.dist = Math.max(120, Math.min(cam.dist, 260)); };

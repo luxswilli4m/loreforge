@@ -4,7 +4,10 @@ import { esc, toast, sliderHTML, bindSlider, tipHTML, bindTips, confirmDialog, c
 import * as E from '../science/engine.js';
 import * as C from '../science/climate.js';
 import { scienceDialog, worldFacts } from '../science/panel.js';
-import { climateOf, modeFor, curves, seasonsOf, yearInfo, weatherYear, lockDay, worldsWithClimate, run, SEASON_COLOURS } from '../science/climateData.js';
+import { seasonShift, climateOf, modeFor, curves, seasonsOf, yearInfo, weatherYear, lockDay, worldsWithClimate, run, SEASON_COLOURS, worldMapOf } from '../science/climateData.js';
+import { createGlobe, mapTexture, textureFromCanvas, openMapGlobe } from './globe.js';
+import { BIOME_LABELS } from '../gen/world.js';
+import { getMap } from '../store.js';
 
 const MODE_NOTE = {
   science: '🔬 <b>Science mode</b>: the curve follows physics exactly. Switch the planet to Guided in its 🔭 Science panel to drag it.',
@@ -23,7 +26,8 @@ export function render(main, id) {
   const c = climateOf(b), yi = yearInfo(b), cal = yi.cal;
   const w = W();
   let wxYear = (() => { if (!cal) return 1; const cur = cal.id === 'main' ? w.calendar.current : convertDate(w.calendar.current, 'main', cal); return +cur?.year || 1; })();
-  let pickedDay = null;
+  let pickedDay = null, globeMode = 'map', globeDay = null, picked = null, globe = null;
+  const gstate = {};
 
   // ---- date helpers in the planet's own calendar ----
   const N = () => yi.len(wxYear);
@@ -39,6 +43,9 @@ export function render(main, id) {
         <a class="btn" href="#/cosmos">← Cosmos</a><button id="cl-sci">🔭 ${esc(b.name)} · Science</button><button class="icon" data-tip-show="climate" title="How this works">?</button></div>
       ${tipHTML('climate', 'A year of weather, worked out from the sky', `<p>The curve is the daily high (warm line) and low (cool line) through ${esc(b.name)}’s year at the latitude you choose, worked out from its tilt, orbit, suns, oceans and air. The shaded band is how far a day can stray. Coloured strips along the top are the seasons: drag their edges to move them. In <b>Guided</b> mode, drag the peak, the trough or any point on a line to reshape it; right-click a handle to remove it.</p><p>Below, give each season its notes and its weather odds — like a 90% chance of rain and spells that last 4 days — and a whole year’s weather is rolled out day by day. Lock the days you’ve played so rerolling never changes them.</p>`)}
       <p class="cl-mode">${MODE_NOTE[mode]}</p>
+      ${(() => { if (mode === 'free' || locked) return ''; const cu = curves(b, 45), avg = cu.mean.reduce((a, x) => a + x, 0) / cu.mean.length; if (avg > -8) return '';
+        const sun = (F.centre?.lum || 1) / Math.max(0.01, +b.sci.v.aAU || 1) ** 2;
+        return `<div class="sci-warn cl-frozen">❄️ ${esc(b.name)} is a frozen world: it gets ${Math.round(sun * 100)}% of the sunlight Earth does${sun < 0.9 ? `, sitting ${E.fmt(+b.sci.v.aAU, 2)} AU from its sun` : ''}. To warm it, move it closer in <button class="small" id="cl-sci2">🔭 Science</button> (or pick the Earth-like template there), or raise “Heat trapped by the air” below.</div>`; })()}
       ${locked ? `<div class="card"><h3>Tidally locked</h3><p>${esc(b.name)} always shows the same face to its sun, so it has no seasons and no days: the sunward side bakes, the far side freezes, and a ring of twilight runs between them. Its weather is ruled by the endless wind from the hot side to the cold.</p>
         ${F.temp ? `<p class="muted">Average across the planet with Earth-like air: about ${E.fmt(F.temp.withAir, 0)} °C. The sunward point could be far hotter, the night side far colder.</p>` : ''}</div>` : `
       <div class="cl-top">
@@ -56,11 +63,20 @@ export function render(main, id) {
         </section>
         <section class="card cl-chart-card">
           <div class="cl-chart" id="cl-chart"><canvas></canvas><div class="tl-tip hidden" id="cl-tip"></div></div>
-          <div class="cl-stats" id="cl-stats"></div>
+          <div class="cl-stats" id="cl-stats"></div><p class="muted small" id="cl-hemi" style="margin:6px 0 0"></p>
         </section>
       </div>
-      <section class="card"><div class="row" style="align-items:center;gap:8px"><h3 style="margin:0">Seasons</h3><span class="muted small">${seasons.length} in ${esc(b.name)}’s year · times are in ${cal ? esc(cal.name || 'its calendar') : 'days of its orbit'}</span><span style="flex:1"></span>
+      <section class="card cl-globe-card"><div class="row" style="align-items:center;gap:8px;flex-wrap:wrap"><h3 style="margin:0">🌐 ${esc(b.name)} as a globe</h3>
+        <div class="seg small shrink" style="width:auto"><button data-gm="map" class="${globeMode === 'map' ? 'on' : ''}">🗺 Map</button><button data-gm="temp" class="${globeMode === 'temp' ? 'on' : ''}">🌡 Temperature</button></div>
+        <span style="flex:1"></span>
+        <label class="row shrink" style="margin:0;gap:6px" title="How tall the highest mountain on the world map is. Every 1,000 m up is about 6.5 °C colder.">Highest peak <input type="number" id="cl-peak" min="100" max="30000" step="100" value="${c.peakM || 6000}" style="width:90px"> m</label></div>
+        ${globeMode === 'temp' ? sliderHTML({ id: 'cl-gday', label: 'Day shown', min: 0, max: 0.999, step: 0.002, value: globeDay ?? (c.midsummer ?? 0.47), fmt: dateOf }) : ''}
+        ${globeMode === 'temp' ? `<div class="cl-legend">${[-40, -20, 0, 10, 20, 30, 45].map(t => `<span><i style="background:${(() => { const st = [[-40, [70, 90, 200]], [-15, [120, 170, 240]], [0, [235, 245, 255]], [12, [120, 200, 120]], [24, [240, 200, 80]], [36, [230, 110, 50]], [50, [170, 30, 40]]]; let c = st[st.length - 1][1]; for (let i = 1; i < st.length; i++) if (t <= st[i][0]) { const f = (t - st[i - 1][0]) / (st[i][0] - st[i - 1][0]); c = st[i - 1][1].map((x, j) => Math.round(x + (st[i][1][j] - x) * f)); break; } return `rgb(${c.join(',')})`; })()}"></i>${t}°</span>`).join('')}<span class="muted small">average for the day, colder with height</span></div>` : ''}
+        <div class="cl-globe"><div class="cl-globe-wrap"><canvas id="cl-globe"></canvas></div><div class="cl-place" id="cl-place"></div></div>
+      </section>
+      <section class="card"><div class="row" style="align-items:center;gap:8px"><h3 style="margin:0">Seasons</h3><span class="muted small">${seasons.length} in ${esc(b.name)}’s year · days in ${cal ? esc(cal.name || 'its calendar') : 'its orbit'}</span><span style="flex:1"></span>
         <button class="small" id="cl-suggest" title="Space the seasons evenly, with the coldest in the middle of the first">✨ Line up with the curve</button><button class="small" id="cl-addseason">＋ Season</button></div>
+        <p class="muted small" style="margin:4px 0 0">Start days are for the northern hemisphere; south of the equator each season arrives about half a year later, and the chart and weather follow that automatically.</p>
         <div class="cl-seasons">${seasons.map((s, i) => `<div class="cl-season" data-si="${i}">
           <input type="color" data-sf="color" value="${esc(s.color || SEASON_COLOURS[i % SEASON_COLOURS.length])}">
           <input data-sf="name" value="${esc(s.name)}" class="cl-sname">
@@ -86,9 +102,11 @@ export function render(main, id) {
     bindTips(main);
     main.querySelector('#cl-world').onchange = e => { location.hash = `#/climate/${e.target.value}`; };
     main.querySelector('#cl-sci').onclick = () => scienceDialog(b, () => draw());
+    main.querySelector('#cl-sci2')?.addEventListener('click', () => scienceDialog(b, () => draw()));
     if (locked) return;
     chart(); drawWeather();
     bindControls(mode);
+    initGlobe();
   };
 
   // ---------- controls ----------
@@ -147,7 +165,9 @@ export function render(main, id) {
     const cv = host.querySelector('canvas'), Wd = host.clientWidth, Hd = host.clientHeight, dpr = devicePixelRatio || 1;
     cv.width = Wd * dpr; cv.height = Hd * dpr; cv.style.width = Wd + 'px'; cv.style.height = Hd + 'px';
     const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, Wd, Hd);
-    const mode = modeFor(b), cur = curves(b, c.lat), seasons = [...seasonsOf(b)].sort((a, z) => a.start - z.start);
+    const mode = modeFor(b), cur = curves(b, c.lat), sh = seasonShift(b, c.lat ?? 45);
+    // south of the equator the seasons come later in the year: show them where they fall at this latitude
+    const seasons = [...seasonsOf(b)].map(s => ({ ...s, src: s, start: ((s.start + sh) % 1 + 1) % 1 })).sort((a, z) => a.start - z.start);
     const vary = i => (C.seasonAt(seasons, i / 360)?.vary ?? 3);
     const top = 24, bottom = 24, L = 44, R = 12;
     let tmin = Math.min(...cur.lo.map((x, i) => x - vary(i))), tmax = Math.max(...cur.hi.map((x, i) => x + vary(i)));
@@ -193,6 +213,8 @@ export function render(main, id) {
       }
     }
     stats();
+    const note = main.querySelector('#cl-hemi');
+    if (note) note.textContent = sh ? `Southern hemisphere: the seasons arrive about ${Math.round(sh * N())} days later than in the north, so they’re shown where they fall here.` : Math.abs(c.lat ?? 45) < 12 ? 'Near the equator the tilt barely changes the sunlight, so the seasons here are mild versions of the north’s.' : '';
   }
   function stats() {
     const cur = geo.cur, hiMax = Math.max(...cur.hi), loMin = Math.min(...cur.lo), mean = cur.mean.reduce((a, x) => a + x, 0) / cur.mean.length;
@@ -212,7 +234,7 @@ export function render(main, id) {
     // season edge in the ribbon
     if (y < geo.top) {
       const s = geo.seasons.find(s => Math.abs(geo.X(s.start) - x) < 7);
-      if (s) { if (!c.seasons?.length) c.seasons = seasonsOf(b).map(q => ({ ...q })); drag = { season: c.seasons.find(q => q.id === s.id && q.name === s.name) || c.seasons.find(q => Math.abs(q.start - s.start) < 1e-6) }; cv.setPointerCapture(e.pointerId); return; }
+      if (s) { const fresh = !c.seasons?.length; if (fresh) c.seasons = seasonsOf(b).map(q => ({ ...q })); drag = { season: fresh ? c.seasons.find(q => q.name === s.name && Math.abs(q.start - s.src.start) < 1e-6) : s.src, shift: seasonShift(b, c.lat ?? 45) }; cv.setPointerCapture(e.pointerId); return; }
     }
     if (mode === 'science') return;
     let hd = handles.find(h => Math.hypot(h.x - x, h.y - y) < 9);
@@ -230,7 +252,7 @@ export function render(main, id) {
     const cv = main.querySelector('#cl-chart canvas'); if (!cv || !geo) return;
     const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
     const tAt = Math.max(0, Math.min(0.9999, (x - geo.L) / (geo.Wd - geo.L - geo.R)));
-    if (drag?.season) { drag.season.start = +tAt.toFixed(4); chart(); return; }
+    if (drag?.season) { drag.season.start = +((((tAt - drag.shift) % 1) + 1) % 1).toFixed(4); chart(); return; }
     if (drag?.hd) {
       const perPx = (geo.tmax - geo.tmin) / (geo.Hd - geo.top - geo.bottom);
       drag.hd.h[drag.hd.key] = drag.v0 + (drag.y0 - y) * perPx;
@@ -241,6 +263,7 @@ export function render(main, id) {
     const tip = main.querySelector('#cl-tip'); if (!tip) return;
     if (e.target !== cv || x < geo.L || x > geo.Wd - geo.R) { tip.classList.add('hidden'); return; }
     const k = Math.min(359, Math.round(tAt * 360)), s = C.seasonAt(geo.seasons, tAt);
+    if (s) s.name = s.src?.name || s.name;
     tip.innerHTML = `<b>${esc(dateOf(tAt))}</b>${s ? ` · ${esc(s.name)}` : ''}<br>High ${E.fmt(geo.cur.hi[k], 1)} °C · low ${E.fmt(geo.cur.lo[k], 1)} °C${s?.vary ? ` (± ${s.vary})` : ''}`;
     tip.classList.remove('hidden'); tip.style.left = Math.min(x + 14, geo.Wd - 200) + 'px'; tip.style.top = Math.max(0, y - 40) + 'px';
   });
@@ -286,6 +309,87 @@ export function render(main, id) {
     const sum = seasons.map(s => { const ds = yr.filter(d => d.season === s || d.season?.name === s.name); const wet = ds.filter(d => d.wet || ['rain', 'storm', 'snow', 'sleet'].includes(d.type)).length;
       return ds.length ? `<span style="--tc:${esc(s.color)}"><b>${esc(s.name)}</b> ${wet} wet day${wet === 1 ? '' : 's'} of ${ds.length} · ${E.fmt(ds.reduce((a, d) => a + d.lo, 0) / ds.length, 0)}° to ${E.fmt(ds.reduce((a, d) => a + d.hi, 0) / ds.length, 0)}°${s.notes ? `<span class="muted small"> · ${esc(s.notes.split('\n')[0].slice(0, 80))}</span>` : ''}</span>` : ''; });
     main.querySelector('#cl-wxsum').innerHTML = sum.join('');
+  }
+
+  // ---------- the globe ----------
+  // the planet's whole-world map (terrain and heights), or plain ocean if it has none
+  let world = null, texP = null, texFor = null;
+  const DEGR = Math.PI / 180;
+  function initGlobe() {
+    const cv = main.querySelector('#cl-globe'); if (!cv) return;
+    const mp = worldMapOf(b);
+    const place = main.querySelector('#cl-place');
+    const peakIn = main.querySelector('#cl-peak');
+    peakIn.onchange = () => { c.peakM = Math.max(100, +peakIn.value || 6000); save(); elev = null; globe?.redraw(); showPlace(); };
+    main.querySelectorAll('[data-gm]').forEach(x => x.onclick = () => { globeMode = x.dataset.gm; draw(); });
+    bindSlider(main, 'cl-gday', { fmt: dateOf, onInput: v => { globeDay = v; rows = null; globe?.redraw(); } });
+    globe = createGlobe(cv, cv.parentElement, {
+      size: Math.min(420, Math.max(240, (main.querySelector('.cl-globe')?.clientWidth || 600) * 0.48)), state: gstate,
+      shade: globeMode === 'temp' ? shadeTemp : (world ? null : shadeSea),
+      lines: () => [c.lat ?? 45],
+      marker: () => picked,
+      onPick: (lat, lon) => { picked = { lat, lon }; gstate.spin = false; c.lat = Math.round(lat); save(); const ls = main.querySelector('#cl-lat'); if (ls) { ls.value = c.lat; ls.dispatchEvent(new Event('input')); } chart(); drawWeather(); showPlace(); },
+    });
+    if (mp && texFor !== mp.id + ':' + (mp.gen?.edit || mp.image)) {
+      place.innerHTML = '<p class="muted small">Wrapping the world map round the globe…</p>';
+      mapTexture(mp).then(t => { if (!t) return; texP = t.tex; world = t.world; texFor = mp.id + ':' + (mp.gen?.edit || mp.image); elev = null; globe.setTexture(texP); showPlace(); }).catch(() => showPlace());
+    } else { if (texP) globe.setTexture(texP); showPlace(); }
+  }
+  const shadeSea = (v, u, col) => 0xff74502b; // deep blue when there's no map
+  // height in metres at a spot on the texture, from the world map's terrain
+  let elev = null;
+  function elevAt(v, u) {
+    if (!world) return 0;
+    const d = world.data;
+    if (!elev) {
+      let mx = 0; for (let i = 0; i < d.h.length; i++) if (!d.isOcean[i] && d.h[i] > mx) mx = d.h[i];
+      const span = Math.max(1e-6, mx - d.sea), pk = c.peakM || 6000;
+      elev = new Float32Array(d.h.length); for (let i = 0; i < d.h.length; i++) elev[i] = d.isOcean[i] || d.lake?.[i] ? 0 : Math.max(0, (d.h[i] - d.sea) / span * pk);
+    }
+    const gx = Math.min(d.GW - 1, Math.floor(u / 2048 * d.GW)), gy = Math.min(d.GH - 1, Math.floor(v / 1024 * d.GH));
+    return elev[gy * d.GW + gx];
+  }
+  // temperature on the chosen day by latitude (every 2°), then colder with height
+  let rows = null;
+  function rowTemps() {
+    if (rows) return rows;
+    const k = Math.min(359, Math.floor((globeDay ?? (c.midsummer ?? 0.47)) * 360)), out = new Float32Array(91);
+    for (let i = 0; i <= 90; i++) { const cu = curves(b, -90 + i * 2); out[i] = (cu.hi[k] + cu.lo[k]) / 2; }
+    return (rows = out);
+  }
+  const ramp = T => { const st = [[-40, [70, 90, 200]], [-15, [120, 170, 240]], [0, [235, 245, 255]], [12, [120, 200, 120]], [24, [240, 200, 80]], [36, [230, 110, 50]], [50, [170, 30, 40]]];
+    if (T <= st[0][0]) return st[0][1]; for (let i = 1; i < st.length; i++) if (T <= st[i][0]) { const f = (T - st[i - 1][0]) / (st[i][0] - st[i - 1][0]), a = st[i - 1][1], z = st[i][1]; return a.map((x, j) => x + (z[j] - x) * f); } return st[st.length - 1][1]; };
+  function shadeTemp(v, u, col) {
+    const R = rowTemps(), lat = 90 - (v + 0.5) / 1024 * 180, f = (lat + 90) / 2, i = Math.min(89, Math.floor(f));
+    const T = R[i] + (R[i + 1] - R[i]) * (f - i) - 6.5 * elevAt(v, u) / 1000;
+    const [r, g, bb] = ramp(T), base = world || texP ? 0.28 : 0;
+    const cr = col & 255, cg = (col >> 8) & 255, cb = (col >> 16) & 255;
+    return (255 << 24) | ((cb * base + bb * (1 - base)) << 16) | ((cg * base + g * (1 - base)) << 8) | (cr * base + r * (1 - base));
+  }
+  function showPlace() {
+    const box = main.querySelector('#cl-place'); if (!box) return;
+    const mp = worldMapOf(b);
+    if (!picked) {
+      box.innerHTML = `<p><b>Click anywhere on the globe</b> to see that place’s year: its height, temperatures and weather. The dotted line is the latitude the chart above is showing.</p>
+        ${mp ? `<p class="muted small">Wrapped from <a href="#/map/${mp.id}">${esc(mp.name)}</a>${world ? '' : ' (a picture, so heights aren’t known)'}. <button class="small" id="cl-bigglobe">🌐 Full-size globe</button></p>` : `<p class="muted small">${esc(b.name)} has no whole-world map yet, so the globe is plain ocean. Make one in the <a href="#/generate">Map generator</a> (Map size: Whole world) and link it to ${esc(b.name)}, and its land, mountains and heights appear here.</p>`}`;
+      box.querySelector('#cl-bigglobe')?.addEventListener('click', () => openMapGlobe(mp));
+      return;
+    }
+    const { lat, lon } = picked, v = Math.min(1023, Math.floor((90 - lat) / 180 * 1024)), u = Math.min(2047, Math.floor((lon + 180) / 360 * 2048));
+    const h = elevAt(v, u), dT = 6.5 * h / 1000;
+    let what = '';
+    if (world) { const d = world.data, gi = Math.min(d.GH - 1, Math.floor(v / 1024 * d.GH)) * d.GW + Math.min(d.GW - 1, Math.floor(u / 2048 * d.GW)); what = d.isOcean[gi] ? 'Open sea' : d.lake?.[gi] ? 'Lake' : (BIOME_LABELS.find(([k]) => k === d.biome[gi])?.[1] || 'Land'); }
+    const cu = curves(b, lat), hi = Math.max(...cu.hi) - dT, lo = Math.min(...cu.lo) - dT;
+    const yr = weatherYear(b, wxYear, { lat, dT }), seasons = seasonsOf(b);
+    const per = seasons.map(s => { const ds = yr.filter(d => d.season?.name === s.name); if (!ds.length) return ''; const wet = ds.filter(d => d.wet).length, snow = ds.filter(d => d.type === 'snow' || d.type === 'sleet').length;
+      return `<li style="--tc:${esc(s.color)}"><b>${esc(s.name)}</b>: ${Math.round(ds.reduce((a, d) => a + d.lo, 0) / ds.length)}° to ${Math.round(ds.reduce((a, d) => a + d.hi, 0) / ds.length)}°, ${wet} wet day${wet === 1 ? '' : 's'}${snow ? ` (${snow} of snow or sleet)` : ''}</li>`; }).join('');
+    box.innerHTML = `<h4 style="margin:0 0 4px">${Math.abs(lat).toFixed(1)}° ${lat >= 0 ? 'N' : 'S'}, ${Math.abs(lon).toFixed(1)}° ${lon >= 0 ? 'E' : 'W'}</h4>
+      <p style="margin:0 0 6px">${what ? `<b>${esc(what)}</b> · ` : ''}${world ? `${Math.round(h).toLocaleString()} m up${h > 50 ? ` (${dT.toFixed(1)} °C colder than sea level)` : ''}` : 'height unknown'}</p>
+      <p style="margin:0 0 6px">Through the year: <b>${lo.toFixed(0)} °C</b> on the coldest nights to <b>${hi.toFixed(0)} °C</b> on the hottest days.</p>
+      <ul class="cl-place-seasons">${per}</ul>
+      <p class="muted small" style="margin:6px 0 0">The chart above now shows this latitude. Heights come from the world map, scaled so its highest peak is ${(c.peakM || 6000).toLocaleString()} m.</p>
+      <button class="small" id="cl-unpick">Clear</button>`;
+    box.querySelector('#cl-unpick').onclick = () => { picked = null; globe?.redraw(); showPlace(); };
   }
 
   draw();

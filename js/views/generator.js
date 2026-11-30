@@ -3,7 +3,7 @@ import { ensureGovernment } from '../realms.js';
 import { isCelestial, ensureCosmosRoots, linkBodyMaps, kindOf as placeKind } from '../places.js';
 import { parentOf } from '../hierarchy.js';
 import { esc, query, go, toast, openModal, closeModal, promptDialog, pickFile, contextMenu, closeContextMenu, cascadeMenu, sliderHTML, pct } from '../util.js';
-import { openGlobe } from './globe.js';
+import { openGlobe, worldTexture } from './globe.js';
 import { randomSeed, ensureFonts, drawFrame, drawCompass, drawScaleBar, drawCartouche, chaikin } from '../gen/core.js';
 import { generateWorld, renderWorld, WORLD_DEFAULTS, WORLD_SIZES, worldUnits, worldFrameStyle, makeEditState, completeEdit, SHAPES, shapePreview, heightsFromImage, LAYERS, cloneEdit, applyBrush, drawEditPreview,
   editToBlob, editFromBlob, BIOME_LABELS, REALM_COLORS, gridFor } from '../gen/world.js';
@@ -1462,7 +1462,7 @@ export function render(main) {
     else if (b.dataset.style) { o.style = b.dataset.style; if (ced && memo.mode === 'city') ced.o = { ...ced.o, style: o.style }; drawControls(); regen(); }
     else if (b.id === 'startedit') startEditing();
     else if (b.id === 'tpl') templateDialog();
-    else if (b.id === 'globe') { if (data?.mode === 'world') openGlobe(canvas, memo.world.name || 'World'); }
+    else if (b.id === 'globe') { if (data?.mode === 'world') openGlobe(worldTexture(data.gen, memo.world.style, memo.world.layers), memo.world.name || 'World'); }
     else if (b.id === 'rg-names') {
       pushUndo();
       const r = rng(Math.random().toString(36)), used = new Set();

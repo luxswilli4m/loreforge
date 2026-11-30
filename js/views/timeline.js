@@ -2,7 +2,7 @@ import { isCelestial, kindOf as kindOfPlace } from '../places.js';
 import { W, uid, save, formatDate, dateKey, eraFor, dayIndex, fromDayIndex, monthDays, isLeapYear, daysBeforeYear, yearDays, relabelDates, calendarShapeChanged, yearLength, getEntry, mentionsIn, allCalendars, calOf, convertDate, epochFor, TYPES } from '../store.js';
 import { VERSIONS, versionOf, orbitFor, outOfDate } from '../science/calendars.js';
 import { versionDialog } from '../science/versionDialog.js';
-import { weatherOn, bodyForCalendar } from '../science/climateData.js';
+import { weatherOn, bodyForCalendar, seasonAtT } from '../science/climateData.js';
 import { seasonAt } from '../science/climate.js';
 import { esc, md, openModal, closeModal, confirmDialog, editorHTML, attachEditor, typeColor, toast } from '../util.js';
 
@@ -416,7 +416,7 @@ export function seasonOf(d, cal) {
   cal = calOf(cal);
   // a planet with climate seasons uses their real start days
   const b = d && bodyForCalendar(cal), cs = b?.sci?.climate?.seasons;
-  if (cs?.length) return seasonAt(cs, (dayIndex(d, cal) - daysBeforeYear(cal, +d.year)) / yearDays(cal, +d.year))?.name || '';
+  if (cs?.length) return seasonAtT(b, (dayIndex(d, cal) - daysBeforeYear(cal, +d.year)) / yearDays(cal, +d.year))?.name || '';
   const ss = (cal.seasons || []).filter(Boolean); if (!d || !ss.length) return '';
   const m = cal.months.length || 1; return ss[Math.min(ss.length - 1, Math.floor(+d.month / m * ss.length))] || '';
 }

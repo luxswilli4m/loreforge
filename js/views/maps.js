@@ -2,6 +2,7 @@ import { createArtTool, artSVG, STAMP_DEFS } from './mapart.js';
 import { W, getMap, getEntry, uid, save, TYPES } from '../store.js';
 import { esc, openModal, closeModal, confirmDialog, pickFile, imageToDataURL, toast, go, query, typeColor, promptDialog, contextMenu, closeContextMenu, cascadeMenu, sliderHTML, bindSlider, pct } from '../util.js';
 import { newEntryDialog } from './entries.js';
+import { openMapGlobe, globeable } from './globe.js';
 import * as A from '../assets.js';
 import { placeOfMap, ancestorsOf } from '../hierarchy.js';
 import { kindOf, kindIcon, isCelestial } from '../places.js';
@@ -466,6 +467,7 @@ export function renderMap(main, id) {
       <div class="card side-box">
         <h4>Map</h4>
         <label>Name</label><input id="m-name" value="${esc(m.name)}">
+        ${globeable(m) ? `<button id="m-globe" style="margin-top:8px;width:100%" title="Wrap this map round a spinning globe">🌐 Globe view</button>` : ''}
         <label>Scale</label>
         <p class="small muted" style="margin:0">${m.scale.pxPerUnit ? `${esc(m.scale.unit)}: ${m.scale.pxPerUnit.toFixed(2)} px each. ` : 'Not set. '}Use 📐 Set scale to calibrate.</p>
         <label>Parent map</label>
@@ -505,6 +507,7 @@ export function renderMap(main, id) {
       $s('#m-parent').onchange = e => { m.parentId = e.target.value; save(); };
       $s('#m-place').onchange = e => { m.placeId = e.target.value; save(); drawSide(); };
       if ($s('#m-edit')) $s('#m-edit').onclick = () => go(`#/generate?edit=${m.id}`);
+      $s('#m-globe')?.addEventListener('click', () => openMapGlobe(m));
       $s('#m-replace').onclick = async () => {
         const f = await pickFile('image/*'); if (!f) return;
         const img = await A.storeImage(f, { maxDim: 4096, quality: 0.88 });

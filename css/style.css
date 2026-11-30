@@ -1520,3 +1520,15 @@ body.nav-collapsed .offline-ind { justify-content: center; padding: 4px 0; }
 .gm-wx .wx-today { display: flex; gap: 10px; align-items: center; }
 .gm-wx .wx-today b { font-size: 2em; }
 @media (max-width: 900px) { .cl-top { grid-template-columns: 1fr; } .cl-season { grid-template-columns: 34px 1fr 28px; } .cl-season label { grid-column: 2; } }
+.cl-globe-card { margin-bottom: 14px; }
+.cl-globe { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 18px; align-items: start; margin-top: 10px; }
+.cl-globe-wrap { display: flex; justify-content: center; }
+.cl-globe-wrap canvas { cursor: grab; touch-action: none; border-radius: 50%; }
+.cl-place { font-size: .92em; }
+.cl-place-seasons { margin: 4px 0 0; padding: 0; list-style: none; display: grid; gap: 3px; }
+.cl-place-seasons li { border-left: 3px solid var(--tc); padding-left: 8px; }
+.cl-frozen { margin: -4px 0 12px; }
+@media (max-width: 900px) { .cl-globe { grid-template-columns: 1fr; } }
+.cl-legend { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: .78em; margin-top: 6px; }
+.cl-legend span { display: inline-flex; gap: 4px; align-items: center; }
+.cl-legend i { width: 14px; height: 10px; border-radius: 2px; display: inline-block; }

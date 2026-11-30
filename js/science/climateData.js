@@ -57,7 +57,22 @@ export function seasonsOf(b) {
   const names = defaultNames(calendarFor(b)), cur = curves(b, 45);
   return C.suggestSeasons(cur.mean, names).map((s, i) => ({ id: 's' + i, ...s, color: SEASON_COLOURS[i % SEASON_COLOURS.length], notes: '', rain: 35, spell: 2, vary: 3 }));
 }
-export const seasonAtT = (b, t) => C.seasonAt(seasonsOf(b), t);
+// Seasons are set for the northern hemisphere. South of the equator they arrive later in the year (half a year,
+// for tilt seasons): the shift is how much later the coldest day comes there than at the same latitude in the north.
+const shiftCache = new Map();
+export function seasonShift(b, lat) {
+  if (!(lat < -1)) return 0;
+  const key = JSON.stringify([b.id, Math.round(lat), paramsFor(b), climateOf(b).handles, climateOf(b).freeBase, modeFor(b)]);
+  if (!shiftCache.has(key)) {
+    if (shiftCache.size > 60) shiftCache.clear();
+    const n = curves(b, -lat).mean, so = curves(b, lat).mean;
+    const cn = n.indexOf(Math.min(...n)), cs = so.indexOf(Math.min(...so));
+    shiftCache.set(key, (((cs - cn) / 360) % 1 + 1) % 1);
+  }
+  return shiftCache.get(key);
+}
+// the season at a point in the year (0–1), for a latitude
+export const seasonAtT = (b, t, lat = climateOf(b).lat ?? 45) => C.seasonAt(seasonsOf(b), ((t - seasonShift(b, lat)) % 1 + 1) % 1);
 
 // the planet's year in its own calendar (or its orbit, if it has no calendar)
 export function yearInfo(b) {
@@ -67,19 +82,21 @@ export function yearInfo(b) {
 
 // a whole year's weather: the same every time you look, unless rerolled; locked days always stay as they were
 const wxCache = new Map();
-export function weatherYear(b, year) {
-  const c = climateOf(b), yi = yearInfo(b), N = yi.len(year), lat = c.lat ?? 45;
-  const key = JSON.stringify([b.id, year, N, c.weather.seed, paramsFor(b), c.handles, c.seasons, lat, c.freeBase, c.freeSwing, modeFor(b)]);
+// opt: { lat, dT } — a particular place: its latitude, and how much colder its height makes it (°C)
+export function weatherYear(b, year, opt = {}) {
+  const c = climateOf(b), yi = yearInfo(b), N = yi.len(year), lat = opt.lat ?? c.lat ?? 45, dT = opt.dT || 0;
+  const key = JSON.stringify([b.id, year, N, c.weather.seed, paramsFor(b), c.handles, c.seasons, lat, dT, c.freeBase, c.freeSwing, modeFor(b)]);
   if (!wxCache.has(key)) {
     if (wxCache.size > 40) wxCache.clear();
-    const cur = curves(b, lat), seasons = seasonsOf(b), foggy = (c.ocean ?? 0.7) > 0.45;
+    const cur = curves(b, lat), seasons = seasonsOf(b), foggy = (c.ocean ?? 0.7) > 0.45, sh = seasonShift(b, lat);
     const days = Array.from({ length: N }, (_, i) => {
-      const t = (i + 0.5) / N, k = Math.min(359, Math.floor(t * 360)), s = C.seasonAt(seasons, t);
-      return { hi: cur.hi[k], lo: cur.lo[k], season: s, foggy: foggy && /spring|autumn|fall|mist|thaw/i.test(s?.name || '') };
+      const t = (i + 0.5) / N, k = Math.min(359, Math.floor(t * 360)), s = C.seasonAt(seasons, ((t - sh) % 1 + 1) % 1);
+      return { hi: cur.hi[k] - dT, lo: cur.lo[k] - dT, season: s, foggy: foggy && /spring|autumn|fall|mist|thaw/i.test(s?.name || '') };
     });
     wxCache.set(key, C.forecast(days, C.hashSeed(`${b.id}:${year}:${c.weather.seed}`)).map((d, i) => ({ ...d, season: days[i].season })));
   }
   const out = wxCache.get(key);
+  if (opt.lat != null) return out; // a particular place: locked days belong to the main forecast
   return out.map((d, i) => { const L = c.weather.locked[`${year}:${i}`]; return L ? { ...d, ...L, locked: true } : d; });
 }
 
@@ -98,4 +115,10 @@ export function lockDay(b, year, i, value) {
   if (value === null) delete c.weather.locked[`${year}:${i}`];
   else c.weather.locked[`${year}:${i}`] = { type: value.type, hi: value.hi, lo: value.lo };
   save();
+}
+
+// the planet's whole-world map, if it has one (for the globe)
+export function worldMapOf(b) {
+  const maps = (b.mapIds || []).map(id => (W().maps || []).find(m => m.id === id)).filter(m => m && !m.layerOf);
+  return maps.find(m => m.gen?.kind === 'world') || maps.find(m => m.w && m.h && m.w / m.h > 1.7 && m.w / m.h < 2.3) || null;
 }
