@@ -200,7 +200,7 @@ export function render(main) {
   const ctx = cv.getContext('2d');
   const view = { x: 0, y: 0, k: 1, inited: false };
   let W_ = 0, H_ = 0, alpha = 1, hover = null, hoverLink = null, raf, selected = focusQ && getEntry(focusQ) ? focusQ : null;
-  let nodes = [], links = [], tree = [], byId = {}, kidsOf = {}, wpanelReady = false, fresh = new Set(), follow = null, drawStamp = 0, lastKey = '';
+  let nodes = [], links = [], tree = [], byId = {}, kidsOf = {}, wpanelReady = false, tops2 = () => nodes.filter(n => n.top === n), fresh = new Set(), follow = null, drawStamp = 0, lastKey = '';
   let fam = null; // family-tree layout
   let linkMode = null; // { from: node, x, y }
   const pinned = pinnedStore();
@@ -223,18 +223,28 @@ export function render(main) {
         <select id="djump" title="Jump straight to a level" style="margin-top:6px"></select>`)
       + sec('layout', 'Layout', `<label style="margin-top:0">Spread <span class="val" id="wsp-v">${Math.round((opt.spread || 1) * 100)}%</span></label>
         <input type="range" id="wsp" min="0.4" max="2.5" step="0.05" value="${opt.spread || 1}" title="How far apart everything spreads">
+        ${tog('slices', opt.slices !== false, '◔ Keep branches in slices', 'Each master node and everything under it keeps to its own slice of the web, like a pie chart')}
+        <label>Name size <span class="val" id="wns-v">${Math.round((opt.nameSize || 1) * 100)}%</span></label>
+        <input type="range" id="wns" min="0.7" max="1.8" step="0.05" value="${opt.nameSize || 1}" title="How big names are at every level">
+        <label>Step between levels <span class="val" id="wnt-v">${Math.round((opt.nameStep ?? 1) * 100)}%</span></label>
+        <input type="range" id="wnt" min="0" max="2" step="0.1" value="${opt.nameStep ?? 1}" title="How much smaller each level's names are than the level above (0% = all the same)">
+        <label>Names appear <span class="val" id="wna-v">${(opt.nameShow || 1) >= 1.5 ? 'early' : (opt.nameShow || 1) <= 0.7 ? 'late' : 'normal'}</span></label>
+        <input type="range" id="wna" min="0.5" max="2.5" step="0.1" value="${opt.nameShow || 1}" title="How soon names show as you zoom in — further right shows them while zoomed further out">
         <div class="row" style="gap:6px;margin-top:6px"><button class="small" id="wsp-centre" title="Centre the web on the world">⌖ Centre</button><button class="small" id="wsp-fit">⤢ Fit</button></div>
         <p class="muted small" style="margin:6px 0 0">Right-click any node with sub-nodes → <b>Spread of its sub-nodes…</b> to spread just that branch.${Object.keys(opt.nodeSpread || {}).length ? ` <a href="#" id="wsp-reset">Reset ${Object.keys(opt.nodeSpread).length} branch spread${Object.keys(opt.nodeSpread).length > 1 ? 's' : ''}</a>` : ''}</p>`)
       + sec('rels', 'Relationships', `<button class="icon small wp-expand wp-mini-only" title="Relationships — open the filters to choose">🔗</button><select id="relf">${relOpts.map(([k, l]) => `<option value="${k}" ${opt.rel === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`);
     wopts.querySelectorAll('[data-o]').forEach(b => b.onclick = () => {
       const k = b.dataset.o;
-      if (k === 'mentions') showMentions = !showMentions; else opt[k] = !opt[k];
+      if (k === 'mentions') showMentions = !showMentions; else if (k === 'slices') opt.slices = opt.slices === false; else opt[k] = !opt[k];
       drawOpts(); rebuild(); alpha = 1;
     });
     wopts.querySelector('#relf').onchange = e => { opt.rel = e.target.value; rebuild(); alpha = 1; };
     const wsp = wopts.querySelector('#wsp');
     wsp.oninput = () => { if (opt.frozen) main.querySelector('#freeze')?.click(); opt.spread = +wsp.value; wopts.querySelector('#wsp-v').textContent = Math.round(wsp.value * 100) + '%'; alpha = Math.max(alpha, 0.7); };
     wsp.onchange = () => savePrefs();
+    const nameSl = (id, key, fmt) => { const el = wopts.querySelector('#' + id); el.oninput = () => { opt[key] = +el.value; wopts.querySelector('#' + id + '-v').textContent = fmt(+el.value); drawStamp++; }; el.onchange = () => savePrefs(); };
+    nameSl('wns', 'nameSize', v => Math.round(v * 100) + '%'); nameSl('wnt', 'nameStep', v => Math.round(v * 100) + '%');
+    nameSl('wna', 'nameShow', v => v >= 1.5 ? 'early' : v <= 0.7 ? 'late' : 'normal');
     wopts.querySelector('#wsp-centre').onclick = () => { const rt = byId[ROOT]; if (rt) { rt.x = 0; rt.y = 0; } view.x = W_ / 2; view.y = H_ / 2; alpha = Math.max(alpha, 0.4); };
     wopts.querySelector('#wsp-fit').onclick = () => fit();
     const rs = wopts.querySelector('#wsp-reset'); if (rs) rs.onclick = e => { e.preventDefault(); opt.nodeSpread = {}; savePrefs(); alpha = 1; drawOpts(); };
@@ -436,6 +446,16 @@ export function render(main) {
     // visible descendants: a family's whole size, so deep trees (continents → realms → towns) get room too
     for (const n of nodes) { let p = n.par; for (let i = 0; p && i < 40; i++, p = p.par) p.vd++; }
     for (const n of nodes) { n.ancs = new Set(); let p = n.par; for (let i = 0; p && i < 40; i++, p = p.par) n.ancs.add(p.id); n.depth = n.ancs.size; }
+    // pie slices: each top-level branch (a master node and everything under it) gets its own wedge around the centre,
+    // sized by how much is in it, so a branch's nodes stay on its side of the web
+    for (const n of nodes) { let t = n; while (t.par && t.par.virt !== 'root') t = t.par; n.top = t.virt === 'root' ? null : t; }
+    const tops = nodes.filter(n => n.top === n);
+    const wt = t => Math.pow(1 + (t.vd || 0), 0.75);
+    const total = tops.reduce((a, t) => a + wt(t), 0) || 1;
+    // keep the slices in the order the branches already sit, so turning this on doesn't spin everything around
+    tops.sort((a, b) => Math.atan2(a.y, a.x) - Math.atan2(b.y, b.x));
+    let a0 = tops.length ? Math.atan2(tops[0].y, tops[0].x) - Math.PI * wt(tops[0]) / total : 0;
+    for (const t of tops) { const w = 2 * Math.PI * wt(t) / total; t.wc = a0 + w / 2; t.wh = w / 2; a0 += w; }
     alpha = Math.max(alpha, 0.5);
     drawLegend(); drawCard();
   }
@@ -502,6 +522,19 @@ export function render(main) {
         const dx = l.t.x - l.s.x, dy = l.t.y - l.s.y, d = Math.hypot(dx, dy) || 1;
         const f = (d - rest) / d * 0.06 * alpha;
         l.s.vx += dx * f; l.s.vy += dy * f; l.t.vx -= dx * f * 0.4; l.t.vy -= dy * f * 0.4;
+      }
+      // keep every node inside its branch's slice (tops nudge toward the middle of theirs)
+      if (opt.slices !== false && tops2().length > 1) {
+        for (const n of nodes) {
+          const t = n.top; if (!t || n.fixed || n === dragNode || t.wh == null) continue;
+          const r = Math.hypot(n.x, n.y); if (r < 30) continue;
+          let d = Math.atan2(n.y, n.x) - t.wc; d = Math.atan2(Math.sin(d), Math.cos(d));
+          const lim = n === t ? 0 : t.wh * 0.88;
+          const over = Math.abs(d) - lim; if (over <= 0) continue;
+          const f = over * r * (n === t ? 0.02 : 0.06) * alpha * Math.sign(d);
+          // push sideways (around the centre) back toward the slice
+          n.vx += Math.sin(Math.atan2(n.y, n.x)) * f; n.vy -= Math.cos(Math.atan2(n.y, n.x)) * f;
+        }
       }
       for (const h of nodes) {
         if ((h.vd || 0) < 6 || h.virt === 'root') continue;
@@ -639,11 +672,13 @@ export function render(main) {
       // names are sized by level alone, so every node at the same level looks the same:
       // the world, then the categories, then level 1 entries, level 2 and so on, each a step smaller
       const lvl = Math.max(0, (n.depth || 0) - (opt.masters ? 2 : 0));
-      const big = n.virt === 'root' ? 16 : n.virt === 'type' ? 14 : Math.max(9, 13 - lvl * 1.2);
+      const NS = opt.nameSize || 1, STEP = 1.2 * (opt.nameStep ?? 1);
+      const big = (n.virt === 'root' ? 16 : n.virt === 'type' ? 14 : Math.max(8, 13 - lvl * STEP)) * NS;
       const focusN = n === hover || n.id === selected;
-      // zoomed out, deeper names fade and then wait until you zoom in; higher ones stay readable longer
+      // zoomed out, deeper names fade and then wait until you zoom in; "Names appear" sets how soon they come back
       let fade = 1;
-      if (!focusN && !n.virt) { const onScreen = big * sk; if (onScreen < 5.5) continue; fade = Math.min(1, (onScreen - 5.5) / 2.5); }
+      const cut = 5.5 / (opt.nameShow || 1);
+      if (!focusN && !n.virt) { const onScreen = big * sk; if (onScreen < cut) continue; fade = Math.min(1, (onScreen - cut) / 2.5); }
       labels.push({ n, big, focusN, col, r, fade, a: ctx.globalAlpha, pri: n.virt === 'root' ? 99 : n.virt === 'type' ? 90 : 50 - lvl * 5 + (focusN ? 200 : 0), lvl });
     }
     // draw the names last, the most important on top, so a parent's name is never hidden under its children
