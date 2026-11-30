@@ -290,3 +290,6 @@ body.nav-collapsed .sync-ind { font-size: 0; } body.nav-collapsed .sync-ind span
 ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted) 45%, transparent); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
 ::-webkit-scrollbar-thumb:hover { background-color: var(--accent); }
 ::-webkit-scrollbar-corner { background: transparent; }
+#main.filled { padding-bottom: 14px !important; }
+#dice-fab { cursor: grab; touch-action: none; }
+#dice-fab.dragging { cursor: grabbing; transform: scale(1.12); transition: none; box-shadow: 0 14px 30px rgba(0,0,0,.55); }

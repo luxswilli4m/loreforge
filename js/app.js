@@ -28,7 +28,7 @@ import * as battle from './views/battle.js';
 import * as encounter from './views/encounter.js';
 import * as artcards from './views/artcards.js';
 import { initCloud, onConflict, connected as cloudConnected, status as syncStatus } from './cloud.js';
-import { initTray } from './tools/tray.js';
+import { initTray, fabUndoStep } from './tools/tray.js';
 import { initAssets, migrateWorld } from './assets.js';
 import { initUndo, undoStep, redoStep, canUndo, canRedo, track as trackUndo, resetHistory } from './undo.js';
 import { newEntryDialog } from './views/entries.js';
@@ -316,6 +316,7 @@ const drawUndo = () => { $('#u-undo').disabled = !canUndo(); $('#u-redo').disabl
 window.addEventListener('lf-undo', drawUndo);
 drawUndo();
 function doUndo(redo = false) {
+  if (fabUndoStep(redo)) { toast(redo ? 'Dice button moved back' : 'Dice button put back'); return; }
   const ok = redo ? redoStep() : undoStep();
   if (!ok) { toast(redo ? 'Nothing to redo' : 'Nothing to undo this session'); return; }
   toast(redo ? 'Redone' : 'Undone');
@@ -334,3 +335,25 @@ document.addEventListener('keydown', e => {
   doUndo(k === 'y' || (k === 'z' && e.shiftKey));
 });
 $('#u-ms').onclick = () => settings.milestoneDialog();
+
+// ---------- full-height tools fill the window ----------
+// Big workspaces (maps, the web, the generator, the cosmos…) stretch down to just above the bottom edge,
+// whatever sits above them on the page, instead of guessing with fixed heights.
+const FILL = '.map-shell, .web-body, .codex, .gen-shell, .gallery-shell, .cosmos-shell, .af-shell, .dice-page, .bm, .enc, .ptree-stage';
+let fillRaf = 0;
+function fitFill() {
+  cancelAnimationFrame(fillRaf);
+  fillRaf = requestAnimationFrame(() => {
+    const main = $('#main'); if (!main) return;
+    const els = [...main.querySelectorAll(FILL)].filter(el => !el.parentElement.closest(FILL));
+    main.classList.toggle('filled', els.length > 0);
+    for (const el of els) {
+      const top = el.getBoundingClientRect().top + main.scrollTop - main.getBoundingClientRect().top;
+      const min = parseFloat(getComputedStyle(el).minHeight) || 380;
+      const h = Math.max(min, Math.floor(main.clientHeight - top - 16));
+      if (el.style.height !== h + 'px') el.style.height = h + 'px';
+    }
+  });
+}
+new MutationObserver(fitFill).observe($('#main'), { childList: true, subtree: true });
+window.addEventListener('resize', fitFill);
