@@ -159,6 +159,10 @@ export function render(main) {
         <div><label>Realms</label><input type="number" data-k="realms" data-num min="1" max="12" value="${o.realms}"></div>
         <div><label>Towns</label><input type="number" data-k="towns" data-num min="0" max="40" value="${o.towns}"></div>
       </div>
+      ${o.shape === 'multi' ? `<label>Continent shapes</label>
+      <div class="row" style="gap:6px;align-items:stretch"><div class="seg small" style="flex:1">${[['classic', '⚪ Rounded', 'Simple round landmasses of similar size'], ['varied', '🗺️ Varied', 'Mixed sizes, stretched shapes, peninsulas and bays'], ['wild', '🌋 Wild', 'Ragged coasts, long arms, very different sizes']].map(([v, l, tip]) =>
+        `<button data-cstyle="${v}" class="${(o.contStyle || 'varied') === v ? 'on' : ''}" title="${tip}">${l}</button>`).join('')}</div>
+        <button class="shrink" id="c-layout" title="Shuffle where the continents sit and how they're shaped — the seed, names and other settings stay">🎲 Shuffle</button></div>` : ''}
       <label>Climate</label><select data-k="climate">${['cold', 'temperate', 'warm'].map(c => `<option ${o.climate === c ? 'selected' : ''}>${c}</option>`).join('')}</select>
       ${o.size === 'world' ? `<button class="edit-btn" id="globe">🌐 Globe view <span class="muted small">— spin your whole world</span></button>` : ''}`;
     const city = `
@@ -1384,6 +1388,12 @@ export function render(main) {
       if (ced && !confirm('This starts a fresh map and throws away your hand edits. Continue?')) return;
       if (ced) discardEdits();
       o.size = b.dataset.size; if (o.size === 'village') { o.walls = false; o.castle = false; } drawControls(); regen();
+    }
+    else if (b.dataset.cstyle || b.id === 'c-layout') {
+      if (ed && !confirm('This reshapes the continents and throws away your hand edits. Continue?')) return;
+      if (ed) discardEdits();
+      if (b.dataset.cstyle) o.contStyle = b.dataset.cstyle; else o.contSeed = Math.random().toString(36).slice(2, 8);
+      drawControls(); regen();
     }
     else if (b.id === 'reroll' || b.id === 'newmap') {
       const hasEdits = memo.mode === 'world' ? ed : ced;

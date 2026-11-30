@@ -58,29 +58,59 @@ export function baseHeight(o, GW, GH, r0, n1, n2, n3) {
   if (shape === 'twin') centers.push([r0.range(0.27, 0.35), r0.range(0.4, 0.6), 0.42], [r0.range(0.65, 0.73), r0.range(0.4, 0.6), 0.42]);
   else if (shape === 'isthmus') centers.push([r0.range(0.22, 0.3), r0.range(0.28, 0.4), 0.3], [r0.range(0.7, 0.78), r0.range(0.6, 0.72), 0.3]);
   else if (shape === 'multi') {
-    // n landmasses spread across the map, kept apart so each one is its own continent
+    // n landmasses spread across the map, kept apart so each one is its own continent.
+    // Shape style: 'classic' round blobs, 'varied' (default) mixed sizes, stretched and lobed, 'wild' ragged with long arms.
     const n = Math.max(1, Math.min(8, +o.continents || 3)), rad = Math.min(0.42, 0.62 / Math.sqrt(n));
+    const cs = o.contStyle || 'varied', rp = o.contSeed ? rng(o.seed + ':layout:' + o.contSeed) : r0;
+    const sizeR = cs === 'classic' ? [0.8, 1.1] : cs === 'wild' ? [0.55, 1.35] : [0.65, 1.25];
     for (let i = 0, tries = 0; i < n && tries < 4000; tries++) {
-      const c = [r0.range(0.12, 0.88), r0.range(0.18, 0.82), rad * r0.range(0.8, 1.1)];
-      const minD = rad * (tries < 3000 ? 1.25 : 0.8);
+      const c = [rp.range(0.12, 0.88), rp.range(0.18, 0.82), rad * rp.range(...sizeR)];
+      const minD = (cs === 'classic' ? rad : (c[2] + rad) / 2) * (tries < 3000 ? 1.25 : 0.8);
       if (centers.every(d => Math.hypot((d[0] - c[0]) * aspect * 0.7, d[1] - c[1]) > minD)) { centers.push(c); i++; }
+    }
+    // each continent is a few overlapping stretched blobs: a core plus lobes that make peninsulas and bays
+    if (cs !== 'classic') {
+      const rs = rng(o.seed + ':shape:' + (o.contSeed || ''));
+      for (const c of centers) {
+        const core = { dx: 0, dy: 0, r: 1, e: rs.range(1, cs === 'wild' ? 2.1 : 1.7), a: rs.range(0, Math.PI) };
+        const blobs = [core], nl = cs === 'wild' ? rs.int(2, 4) : rs.int(1, 3);
+        for (let k = 0; k < nl; k++) {
+          const a = rs.range(0, Math.PI * 2), d = rs.range(0.45, cs === 'wild' ? 0.95 : 0.75);
+          blobs.push({ dx: Math.cos(a) * d * c[2], dy: Math.sin(a) * d * c[2], r: rs.range(0.3, cs === 'wild' ? 0.6 : 0.55), e: rs.range(1.2, cs === 'wild' ? 3 : 2.2), a: a + rs.range(-0.5, 0.5) });
+        }
+        c[3] = blobs;
+      }
     }
   }
   else for (let i = 0; i < nC; i++) centers.push([r0.range(0.15, 0.85), r0.range(0.22, 0.78), r0.range(0.2, 0.32)]);
   const coastAngle = r0.range(0, Math.PI * 2);
-  const freq = { archipelago: 5.5, shattered: 7, fractious: 6.5, large: 2.2, pangea: 2, lowisland: 2.2, twin: 3, oldworld: 3 }[shape] || 2.6;
-  const warpAmt = { fractious: 0.24, shattered: 0.18 }[shape] || 0.13;
+  const cStyle = shape === 'multi' ? (o.contStyle || 'varied') : '';
+  const freq = cStyle === 'wild' ? 3.4 : cStyle === 'varied' ? 2.9 : { archipelago: 5.5, shattered: 7, fractious: 6.5, large: 2.2, pangea: 2, lowisland: 2.2, twin: 3, oldworld: 3 }[shape] || 2.6;
+  const warpAmt = cStyle === 'wild' ? 0.21 : cStyle === 'varied' ? 0.16 : { fractious: 0.24, shattered: 0.18 }[shape] || 0.13;
   const ridgeW = { highisland: 0.3, volcano: 0.1, lowisland: 0.04, pangea: 0.16 }[shape] ?? 0.12;
   const h = new Float32Array(N), ridgeF = new Float32Array(N);
   for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
     const nx = x / GW, ny = y / GH;
     const wx = nx + warpAmt * W2((a, b) => n2.fbm(a * 3 + 11, b * 3, 3), nx, ny), wy = ny + warpAmt * W2((a, b) => n2.fbm(a * 3, b * 3 + 7, 3), nx, ny);
     const dist = (cx, cy) => { let dx = Math.abs(wx - cx); if (wrap) dx = Math.min(dx, 1 - dx); return Math.hypot(dx * aspect * 0.8, wy - cy); };
+    // distance to a continent in units of its size (1 = its edge), the nearest of its blobs
+    const contD = c => {
+      if (!c[3]) return dist(c[0], c[1]) / c[2];
+      let best = Infinity;
+      for (const b of c[3]) {
+        let dx = wx - (c[0] + b.dx / (aspect * 0.8)); if (wrap) { dx = Math.abs(dx); dx = Math.min(dx, 1 - dx); }
+        const X = dx * aspect * 0.8, Y = wy - (c[1] + b.dy), ca = Math.cos(b.a), sa = Math.sin(b.a);
+        const u = (X * ca + Y * sa) / Math.sqrt(b.e), v = (-X * sa + Y * ca) * Math.sqrt(b.e);
+        const d = Math.hypot(u, v) / (c[2] * b.r); if (d < best) best = d;
+      }
+      return best;
+    };
     const seg = (ax, ay, bx, by) => { const vx = bx - ax, vy = by - ay, L = vx * vx + vy * vy; const t = Math.max(0, Math.min(1, ((wx - ax) * vx + (wy - ay) * vy) / L)); return Math.hypot((wx - ax - vx * t) * aspect * 0.8, wy - ay - vy * t); };
     const proj = (wx - 0.5) * Math.cos(coastAngle) + (wy - 0.5) * Math.sin(coastAngle);
     let mask;
     switch (shape) {
-      case 'twin': case 'oldworld': case 'multi': mask = Math.max(...centers.map(c => 1 - smooth(c[2] * 0.3, c[2], dist(c[0], c[1])))); break;
+      case 'twin': case 'oldworld': mask = Math.max(...centers.map(c => 1 - smooth(c[2] * 0.3, c[2], dist(c[0], c[1])))); break;
+      case 'multi': mask = Math.max(...centers.map(c => 1 - smooth(0.3, 1, contD(c)))); break;
       case 'isthmus': mask = Math.max(...centers.map(c => 1 - smooth(0.08, c[2], dist(c[0], c[1]))), 1 - smooth(0.02, 0.075, seg(centers[0][0], centers[0][1], centers[1][0], centers[1][1]))); break;
       case 'archipelago': mask = 0.62 - 0.45 * smooth(0.25, 0.55, dist(0.5, 0.5)); break;
       case 'shattered': mask = 0.72 - 0.35 * smooth(0.3, 0.6, dist(0.5, 0.5)) - 0.5 * Math.pow(W2((a, b) => n3.ridged(a * 6 * aspect * 0.6 + 3, b * 6, 3), nx, ny), 4); break;
@@ -106,7 +136,7 @@ export function baseHeight(o, GW, GH, r0, n1, n2, n3) {
     // so noise can't bridge two of them into one and you get the number you asked for
     if (shape === 'multi' && centers.length > 1) {
       let d1 = Infinity, d2 = Infinity;
-      for (const c of centers) { const d = dist(c[0], c[1]) / c[2]; if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d; }
+      for (const c of centers) { const d = contD(c); if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d; }
       const gap = 1 - smooth(0, 0.22, d2 - d1);
       if (gap > 0) h[y * GW + x] -= gap * 0.9;
     }
