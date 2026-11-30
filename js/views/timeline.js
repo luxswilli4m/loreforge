@@ -5,6 +5,7 @@ import { versionDialog } from '../science/versionDialog.js';
 import { weatherOn, bodyForCalendar, seasonAtT } from '../science/climateData.js';
 import { seasonAt } from '../science/climate.js';
 import { skyOn, monthMarks, isMoonFestivalDay, moonsOfCalendar } from '../science/tides.js';
+import { isSkyFestivalDay, SKY_RULES, zodiac } from '../science/sky.js';
 import { seasonsOf } from '../science/climateData.js';
 import { esc, md, openModal, closeModal, confirmDialog, editorHTML, attachEditor, typeColor, toast } from '../util.js';
 
@@ -507,7 +508,7 @@ function drawCosmosChart(main, list) {
 const keyOf = d => String(dayIndex(convertDate(d, vcal(), 'main'), 'main'));
 // days marked "every year" belong to the calendar they were marked in
 // fixed days match by month and day; festivals that move with the moon are worked out for each year
-const yearlyFor = d => (W().yearly || []).filter(y => (y.cal || 'main') === vcal().id && (y.rule ? isMoonFestivalDay(vcal(), d, y.rule) : +y.month === +d.month && +y.day === +d.day));
+const yearlyFor = d => (W().yearly || []).filter(y => (y.cal || 'main') === vcal().id && (y.rule ? (y.rule.sky ? isSkyFestivalDay(vcal(), d, y.rule) : isMoonFestivalDay(vcal(), d, y.rule)) : +y.month === +d.month && +y.day === +d.day));
 let dayPop = null, dayPopFor = null;
 function closeDay() { dayPop?.remove(); dayPop = null; if (dayPopFor) { dayPopFor = null; document.querySelectorAll('.cal-day.picked').forEach(c => c.classList.remove('picked')); } }
 document.addEventListener('pointerdown', e => { if (dayPop && !dayPop.contains(e.target) && !e.target.closest('.cal-day, .modal-back, .modal, #modal-root, .ctx-menu, .mention-pop, #toast')) closeDay(); });
@@ -597,9 +598,14 @@ function yearlyDialog(y, d, done) {
     <p class="muted small" style="margin-top:0">${esc(draft.day)} ${esc(cal.months[draft.month]?.name || '')}, every year, in the ${esc(calLabel(cal))}. Holidays, festivals, the first frost, a king's birthday…</p>
     <label>Name</label><input id="yt" value="${esc(draft.title)}" placeholder="e.g. Festival of Lanterns" autofocus>
     <div class="row" style="gap:8px;align-items:end"><div style="flex:1"><label>Colour</label><input type="color" id="yc" value="${esc(draft.color)}"></div></div>
-    ${(() => { const moons = moonsOfCalendar(cal); if (!moons.length) return ''; const r = draft.rule || {}; const seas = (() => { const b = W().cosmos?.bodies?.find(x => x.entryId === cal.planetId); return b?.sci?.climate ? seasonsOf(b).map(q => q.name) : []; })();
-      return `<label class="row" style="gap:6px;margin-top:10px;font-weight:400"><input type="checkbox" id="yrule" ${draft.rule ? 'checked' : ''} style="width:auto"> Moves with the moon each year</label>
-      <div class="y-rule ${draft.rule ? '' : 'hidden'}">The <select id="yn">${[1, 2, 3].map(n => `<option value="${n}" ${+r.n === n ? 'selected' : ''}>${['first', 'second', 'third'][n - 1]}</option>`).join('')}</select>
+    ${(() => { const pb = bodyForCalendar(cal); if (!pb?.sci?.v) return ''; const r = draft.rule?.sky ? draft.rule : {}; const z = (() => { try { return zodiac(pb, 1); } catch { return []; } })();
+      return `<label class="row" style="gap:6px;margin-top:10px;font-weight:400"><input type="checkbox" id="ysky" ${r.sky ? 'checked' : ''} style="width:auto"> Set by the sky each year</label>
+      <div class="y-sky ${r.sky ? '' : 'hidden'}">On <select id="yskyr">${Object.entries(SKY_RULES).map(([k, [l]]) => `<option value="${k}" ${r.sky === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}
+        ${z.map(x => `<option value="enter:${x.con.id}" ${r.sky === 'enter' && r.conId === x.con.id ? 'selected' : ''}>the day the sun enters ${esc(x.con.name)}</option>`).join('')}</select>
+        <p class="muted small" style="margin:4px 0 0">Worked out from ${esc(pb.name)}’s tilt and orbit${z.length ? ' and its zodiac' : ''} — see ✨ <a href="#/sky/${pb.id}">the night sky</a>.</p></div>`; })()}
+    ${(() => { const moons = moonsOfCalendar(cal); if (!moons.length) return ''; const r = draft.rule && !draft.rule.sky ? draft.rule : {}; const seas = (() => { const b = W().cosmos?.bodies?.find(x => x.entryId === cal.planetId); return b?.sci?.climate ? seasonsOf(b).map(q => q.name) : []; })();
+      return `<label class="row" style="gap:6px;margin-top:10px;font-weight:400"><input type="checkbox" id="yrule" ${draft.rule && !draft.rule.sky ? 'checked' : ''} style="width:auto"> Moves with the moon each year</label>
+      <div class="y-rule ${draft.rule && !draft.rule.sky ? '' : 'hidden'}">The <select id="yn">${[1, 2, 3].map(n => `<option value="${n}" ${+r.n === n ? 'selected' : ''}>${['first', 'second', 'third'][n - 1]}</option>`).join('')}</select>
         <select id="yph"><option value="full" ${r.phase !== 'new' ? 'selected' : ''}>full</option><option value="new" ${r.phase === 'new' ? 'selected' : ''}>new</option></select> moon of
         <select id="ymoon">${moons.map(mn => `<option value="${mn.id}" ${r.moonId === mn.id ? 'selected' : ''}>${esc(mn.name)}</option>`).join('')}</select> after
         <select id="yafter">${seas.map(q => `<option value="s:${esc(q)}" ${r.after?.season === q ? 'selected' : ''}>the start of ${esc(q)}</option>`).join('')}<option value="d" ${!r.after?.season ? 'selected' : ''}>${esc(cal.months[draft.month]?.name || '')} ${draft.day} (this day)</option></select>
@@ -607,12 +613,14 @@ function yearlyDialog(y, d, done) {
     <label>About it</label>${editorHTML('ytext', draft.text, 5, 'What happens, who celebrates it… type @ to link an entry.')}
     <div class="modal-actions">${isNew ? '' : '<button data-a="del" class="danger" style="margin-right:auto">Remove</button>'}<button data-a="no">Cancel</button><button class="primary" data-a="yes">Save</button></div>`, m => {
     attachEditor(m.querySelector('#ytext'), v => draft.text = v);
-    m.querySelector('#yrule')?.addEventListener('change', e => m.querySelector('.y-rule').classList.toggle('hidden', !e.target.checked));
+    const exclusive = (me, other, box, obox) => m.querySelector(me)?.addEventListener('change', e => { m.querySelector(box).classList.toggle('hidden', !e.target.checked); const o = m.querySelector(other); if (e.target.checked && o) { o.checked = false; m.querySelector(obox)?.classList.add('hidden'); } });
+    exclusive('#yrule', '#ysky', '.y-rule', '.y-sky'); exclusive('#ysky', '#yrule', '.y-sky', '.y-rule');
     m.addEventListener('click', e => {
       const a = e.target.dataset.a; if (!a) return;
       if (a === 'yes') {
         draft.title = m.querySelector('#yt').value.trim() || 'Yearly day'; draft.color = m.querySelector('#yc').value;
-        if (m.querySelector('#yrule')?.checked) {
+        if (m.querySelector('#ysky')?.checked) { const v = m.querySelector('#yskyr').value; draft.rule = v.startsWith('enter:') ? { sky: 'enter', conId: v.slice(6) } : { sky: v }; }
+        else if (m.querySelector('#yrule')?.checked) {
           const af = m.querySelector('#yafter').value;
           draft.rule = { moonId: m.querySelector('#ymoon').value, phase: m.querySelector('#yph').value, n: +m.querySelector('#yn').value, after: af.startsWith('s:') ? { season: af.slice(2) } : { month: draft.month, day: draft.day } };
         } else delete draft.rule;

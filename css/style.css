@@ -1604,3 +1604,18 @@ body.nav-collapsed .offline-ind { justify-content: center; padding: 4px 0; }
 .cz-drow select { flex: 1; }
 .cz-seen li { flex-wrap: wrap; }
 #cz-measure.on { outline: 2px solid #ffd27a; }
+/* the night sky */
+.sk-wrap { display: grid; grid-template-columns: 1fr 260px; gap: 12px; margin-top: 10px; }
+.sk-stage { position: relative; min-width: 0; border-radius: 10px; overflow: hidden; background: #0a0c14; }
+.sk-stage canvas { display: block; touch-action: none; }
+.sk-side { font-size: .95em; min-width: 0; }
+.sk-side h4 { margin: 0 0 4px; }
+.sk-time { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+.sk-sl { flex: 1 1 200px; min-width: 180px; }
+.sk-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; margin-top: 14px; }
+.sk-cons { list-style: none; padding: 0; margin: 0 0 8px; }
+.sk-cons li { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line, rgba(255,255,255,.08)); }
+.sk-col { width: 26px; height: 26px; border-radius: 50%; padding: 0; border: 2px solid transparent; flex: 0 0 auto; }
+.sk-col.on { border-color: var(--accent, #d4a24c); }
+.cult-sky { margin: 10px 0; }
+@media (max-width: 860px) { .sk-wrap { grid-template-columns: 1fr; } }

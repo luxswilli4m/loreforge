@@ -23,6 +23,7 @@ import * as gallery from './views/gallery.js';
 import * as cosmos from './views/cosmos.js';
 import * as climateView from './views/climate.js';
 import * as tidesView from './views/tides.js';
+import * as skyView from './views/sky.js';
 import { wireCultures } from './views/cultures.js';
 import * as assetForge from './views/assets.js';
 import * as diceView from './views/dice.js';
@@ -42,7 +43,7 @@ const NAV = [
   { href: '#/', icon: '🏠', label: 'Overview', match: /^$/ },
   { href: '#/entries', icon: '📚', label: 'Cosmos Encyclopaedia', match: /^(entries|entry|codex)/ },
   { href: '#/graph', icon: '🕸️', label: 'Cosmos Web', match: /^graph/ },
-  { href: '#/cosmos', icon: '🌌', label: 'Cosmos', match: /^(cosmos|climate|tides)/ },
+  { href: '#/cosmos', icon: '🌌', label: 'Cosmos', match: /^(cosmos|climate|tides|sky)/ },
   { href: '#/maps', icon: '🗺️', label: 'Maps', match: /^(maps|map)(\/|$)/ },
   { href: '#/generate', icon: '✨', label: 'Map generator', match: /^generate/ },
   { href: '#/art', icon: '🖼️', label: 'Scene art', match: /^art(\?|$)/ },
@@ -176,6 +177,7 @@ export function route() {
     cosmos: () => cosmos.render(main),
     climate: () => climateView.render(main, a),
     tides: () => tidesView.render(main, a),
+    sky: () => skyView.render(main, a, b),
     assets: () => assetForge.render(main),
     dice: () => diceView.render(main),
     combat: () => combat.render(main),
