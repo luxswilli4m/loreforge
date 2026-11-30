@@ -147,7 +147,8 @@ export function addNoteDialog(ent, onDone) {
 // ---------- the web ----------
 const ROOT = '__root', TN = t => '__t:' + t;
 const iconImgs = new Map();
-const iconImg = src => { if (!iconImgs.has(src)) { const im = new Image(); im.src = src; iconImgs.set(src, im); } return iconImgs.get(src); };
+let iconLoaded = 0;
+const iconImg = src => { if (!iconImgs.has(src)) { const im = new Image(); im.onload = () => { iconLoaded++; }; im.src = src; iconImgs.set(src, im); } return iconImgs.get(src); };
 
 export function render(main) {
   const w = W();
@@ -199,7 +200,7 @@ export function render(main) {
   const ctx = cv.getContext('2d');
   const view = { x: 0, y: 0, k: 1, inited: false };
   let W_ = 0, H_ = 0, alpha = 1, hover = null, hoverLink = null, raf, selected = focusQ && getEntry(focusQ) ? focusQ : null;
-  let nodes = [], links = [], tree = [], byId = {}, kidsOf = {}, wpanelReady = false, fresh = new Set(), follow = null;
+  let nodes = [], links = [], tree = [], byId = {}, kidsOf = {}, wpanelReady = false, fresh = new Set(), follow = null, drawStamp = 0, lastKey = '';
   let fam = null; // family-tree layout
   let linkMode = null; // { from: node, x, y }
   const pinned = pinnedStore();
@@ -426,6 +427,7 @@ export function render(main) {
         if (id !== e.id && byId[id] && !seen.has(e.id + id)) { links.push({ s: byId[e.id], t: byId[id], rel: null }); seen.add(e.id + id); seen.add(id + e.id); }
       }
     }
+    drawStamp++;
     for (const l of [...links, ...tree]) { l.s.deg++; l.t.deg++; }
     // how many sub-nodes each node is showing: big families get a wider ring, and sit further from their own parent
     for (const n of nodes) { n.vk = 0; n.par = null; n.vd = 0; }
@@ -467,19 +469,30 @@ export function render(main) {
   function tick() {
     if (opt.frozen && alpha < 0.03 && fresh.size) fresh.clear();
     if (opt.mode === 'web' && alpha > 0.005 && !(opt.frozen && !fresh.size)) {
-      for (let i = 0; i < nodes.length; i++) {
-        const a = nodes[i];
-        for (let j = i + 1; j < nodes.length; j++) {
-          const b = nodes[j];
-          let dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy || 1;
-          if (d2 > 640000) continue;
-          if (d2 < 1) { dx = Math.random() - 0.5; dy = Math.random() - 0.5; }
-          d2 = Math.max(d2, 400);
-          const big = (a.virt ? 3 : 1 + Math.min(2, (a.vk || 0) / 12)) * (b.virt ? 3 : 1 + Math.min(2, (b.vk || 0) / 12));
-          const sp = opt.spread || 1;
-          const f = 5200 * sp * sp * Math.min(big, 4) / d2 * alpha, d = Math.sqrt(d2);
-          dx /= d; dy /= d;
-          a.vx -= dx * f; a.vy -= dy * f; b.vx += dx * f; b.vy += dy * f;
+      // repulsion only between nodes near each other: bucket them into a grid the size of the cut-off
+      const sp = opt.spread || 1, CUT = 800 * Math.max(1, sp), CUT2 = CUT * CUT, KF = 5200 * sp * sp * alpha;
+      const grid = new Map();
+      for (const n of nodes) { n.w = n.virt ? 3 : 1 + Math.min(2, (n.vk || 0) / 12); const key = Math.floor(n.x / CUT) + ',' + Math.floor(n.y / CUT); let c = grid.get(key); if (!c) grid.set(key, c = []); c.push(n); }
+      for (const [key, cell] of grid) {
+        const [cx, cy] = key.split(',').map(Number);
+        for (let gx = cx; gx <= cx + 1; gx++) for (let gy = cy - 1; gy <= cy + 1; gy++) {
+          if (gx === cx && gy < cy) continue; // each pair of cells once
+          if (gx === cx && gy === cy - 1) continue;
+          const other = gx === cx && gy === cy ? cell : grid.get(gx + ',' + gy); if (!other) continue;
+          const same = other === cell;
+          for (let i = 0; i < cell.length; i++) {
+            const a = cell[i];
+            for (let j = same ? i + 1 : 0; j < other.length; j++) {
+              const b = other[j];
+              let dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy;
+              if (d2 > CUT2) continue;
+              if (d2 < 1) { dx = Math.random() - 0.5; dy = Math.random() - 0.5; d2 = 1; }
+              d2 = Math.max(d2, 400);
+              const d = Math.sqrt(d2), f = KF * Math.min(a.w * b.w, 4) / d2;
+              dx /= d; dy /= d;
+              a.vx -= dx * f; a.vy -= dy * f; b.vx += dx * f; b.vy += dy * f;
+            }
+          }
         }
       }
       for (const l of tree) {
@@ -514,12 +527,19 @@ export function render(main) {
         const sp = Math.hypot(n.vx, n.vy); if (sp > 30) { n.vx *= 30 / sp; n.vy *= 30 / sp; }
         n.x += n.vx; n.y += n.vy;
       }
-      alpha *= 0.994;
+      let moved = 0; for (const n of nodes) { const v = Math.abs(n.vx) + Math.abs(n.vy); if (v > moved) moved = v; }
+      alpha *= 0.99;
+      if (moved < 0.03 && !dragNode) alpha = Math.min(alpha, 0.004); // nothing is really moving: stop working
+      drawStamp++;
       if (dragNode) alpha = Math.max(alpha, 0.35);
     }
     // just back from an entry: keep that node centred while the web settles, until you move the view yourself
     if (follow) { if (Date.now() > follow.until || pan || dragNode || !byId[follow.id]) follow = null; else center(byId[follow.id]); }
-    if (opt.mode === 'family') drawFamily(); else draw();
+    if (opt.mode === 'family') drawFamily();
+    else {
+      const key = `${view.x}|${view.y}|${view.k}|${hover?.id}|${selected}|${links.indexOf(hoverLink)}|${linkMode ? linkMode.x + ',' + linkMode.y : ''}|${W_}|${H_}|${drawStamp}|${nodes.length}|${iconLoaded}|${opt.mode}`;
+      if (key !== lastKey) { lastKey = key; draw(); }
+    }
     raf = requestAnimationFrame(tick);
   }
 
@@ -535,17 +555,25 @@ export function render(main) {
     const focus = selected || (hover && hover.id);
     const near = focus ? neighbours(focus) : null;
     const sk = Math.sqrt(view.k);
+    // colours looked up once per frame, not once per line or name
+    const HALO = halo(), TEXT = textCol(), ACC = accent();
+    // only draw what's on screen (plus a margin for names that hang over the edge)
+    const m = 160 / view.k, vx0 = -view.x / view.k - m, vy0 = -view.y / view.k - m, vx1 = (W_ - view.x) / view.k + m, vy1 = (H_ - view.y) / view.k + m;
+    const inView = n => n.x >= vx0 && n.x <= vx1 && n.y >= vy0 && n.y <= vy1;
+    const lineOut = (a, b) => (a.x < vx0 && b.x < vx0) || (a.x > vx1 && b.x > vx1) || (a.y < vy0 && b.y < vy0) || (a.y > vy1 && b.y > vy1);
     // tree lines
     ctx.lineCap = 'round';
     for (const l of tree) {
+      if (lineOut(l.s, l.t)) continue;
       const active = focus && (l.s.id === focus || l.t.id === focus);
       ctx.globalAlpha = focus && !active ? 0.08 : l.master ? 0.32 : 0.55;
-      ctx.strokeStyle = l.master ? (l.t.virt === 'root' ? accent() : TYPES[l.s.type]?.hex || '#8a90a8') : TYPES[l.s.type]?.hex || '#8a90a8';
+      ctx.strokeStyle = l.master ? (l.t.virt === 'root' ? ACC : TYPES[l.s.type]?.hex || '#8a90a8') : TYPES[l.s.type]?.hex || '#8a90a8';
       ctx.lineWidth = (l.t.virt === 'root' ? 4 : l.master ? 1.4 : 2.4) / sk;
       ctx.setLineDash([]);
       ctx.beginPath(); ctx.moveTo(l.s.x, l.s.y); ctx.lineTo(l.t.x, l.t.y); ctx.stroke();
     }
     for (const l of links) {
+      if (lineOut(l.s, l.t)) continue;
       const active = focus && (l.s.id === focus || l.t.id === focus);
       const isHover = l === hoverLink;
       ctx.globalAlpha = focus && !active && !isHover ? 0.08 : (l.rel ? 0.9 : 0.45);
@@ -568,29 +596,30 @@ export function render(main) {
           ctx.font = `600 ${11 / sk}px Inter, sans-serif`;
           ctx.textAlign = 'center';
           const lx = (l.s.x + 2 * mx + l.t.x) / 4, ly = (l.s.y + 2 * my + l.t.y) / 4;
-          ctx.lineWidth = 3 / sk; ctx.strokeStyle = halo(); ctx.strokeText(l.label, lx, ly - 5 / sk);
+          ctx.lineWidth = 3 / sk; ctx.strokeStyle = HALO; ctx.strokeText(l.label, lx, ly - 5 / sk);
           ctx.fillStyle = l.color; ctx.fillText(l.label, lx, ly - 5 / sk);
         }
       }
     }
     ctx.setLineDash([]);
     if (linkMode) {
-      ctx.globalAlpha = 1; ctx.strokeStyle = accent(); ctx.lineWidth = 2.5 / sk; ctx.setLineDash([6 / sk, 4 / sk]);
+      ctx.globalAlpha = 1; ctx.strokeStyle = ACC; ctx.lineWidth = 2.5 / sk; ctx.setLineDash([6 / sk, 4 / sk]);
       ctx.beginPath(); ctx.moveTo(linkMode.from.x, linkMode.from.y); ctx.lineTo(linkMode.x, linkMode.y); ctx.stroke(); ctx.setLineDash([]);
     }
     const labels = [];
     for (const n of nodes) {
+      if (!inView(n)) continue;
       ctx.globalAlpha = near && !near.has(n.id) ? 0.18 : 1;
       const r = R(n), col = nodeColor(n);
       if (n.virt) {
         // master nodes: a ringed disc with the type's icon
         ctx.beginPath(); ctx.arc(n.x, n.y, r + 5, 0, Math.PI * 2); ctx.fillStyle = col; ctx.globalAlpha *= 0.25; ctx.fill(); ctx.globalAlpha = near && !near.has(n.id) ? 0.18 : 1;
-        ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, Math.PI * 2); ctx.fillStyle = halo(); ctx.fill();
+        ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, Math.PI * 2); ctx.fillStyle = HALO; ctx.fill();
         ctx.lineWidth = 3; ctx.strokeStyle = col; ctx.stroke();
         ctx.font = `${n.virt === 'root' ? 28 : 20}px "Segoe UI Emoji","Apple Color Emoji",sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         const pic = n.virt === 'type' && TYPES[n.type]?.img ? iconImg(TYPES[n.type].img) : null;
         if (pic?.complete && pic.naturalWidth) { const s2 = r * 1.25; ctx.save(); ctx.beginPath(); ctx.arc(n.x, n.y, r - 2, 0, Math.PI * 2); ctx.clip(); ctx.drawImage(pic, n.x - s2 / 2, n.y - s2 / 2, s2, s2); ctx.restore(); }
-        else { ctx.fillStyle = textCol(); ctx.fillText(n.virt === 'root' ? '🌍' : TYPES[n.type].icon, n.x, n.y + 1); }
+        else { ctx.fillStyle = TEXT; ctx.fillText(n.virt === 'root' ? '🌍' : TYPES[n.type].icon, n.x, n.y + 1); }
         ctx.textBaseline = 'alphabetic';
       } else {
         ctx.fillStyle = col;
@@ -604,31 +633,30 @@ export function render(main) {
       if (n.hiddenKids) {
         const bx = n.x + r * 0.8, by = n.y - r * 0.8, txt = '+' + n.hiddenKids;
         ctx.font = `700 ${11 / sk}px Inter, sans-serif`; const tw = ctx.measureText(txt).width + 10 / sk;
-        ctx.fillStyle = accent(); ctx.beginPath(); ctx.roundRect(bx - tw / 2, by - 9 / sk, tw, 18 / sk, 9 / sk); ctx.fill();
+        ctx.fillStyle = ACC; ctx.beginPath(); ctx.roundRect(bx - tw / 2, by - 9 / sk, tw, 18 / sk, 9 / sk); ctx.fill();
         ctx.fillStyle = '#1b1408'; ctx.textAlign = 'center'; ctx.fillText(txt, bx, by + 4 / sk);
       }
-      // names: bigger the higher up the tree a node is (and the more it holds), smaller further down
+      // names are sized by level alone, so every node at the same level looks the same:
+      // the world, then the categories, then level 1 entries, level 2 and so on, each a step smaller
       const lvl = Math.max(0, (n.depth || 0) - (opt.masters ? 2 : 0));
-      let big = n.virt === 'root' ? 16 : n.virt === 'type' ? 14 : Math.max(9.5, 13.5 - lvl * 1.1) + Math.min(2.5, Math.log2(1 + (n.vd || 0)) * 0.55);
+      const big = n.virt === 'root' ? 16 : n.virt === 'type' ? 14 : Math.max(9, 13 - lvl * 1.2);
       const focusN = n === hover || n.id === selected;
-      // a name in a crowded ring starts smaller and grows back to full size as you zoom in
-      if (!n.virt && !focusN && (n.sib || 0) > 10) big *= Math.min(1, Math.max(0.55, 10 / n.sib * 1.6) * Math.max(1, view.k));
-      // zoomed out, small names fade and then wait until you zoom in; the big ones stay readable
+      // zoomed out, deeper names fade and then wait until you zoom in; higher ones stay readable longer
       let fade = 1;
       if (!focusN && !n.virt) { const onScreen = big * sk; if (onScreen < 5.5) continue; fade = Math.min(1, (onScreen - 5.5) / 2.5); }
-      labels.push({ n, big, focusN, col, r, fade, a: ctx.globalAlpha, pri: n.virt === 'root' ? 99 : n.virt === 'type' ? 90 : 50 - lvl * 5 + Math.min(20, n.vd || 0) + (focusN ? 200 : 0) });
+      labels.push({ n, big, focusN, col, r, fade, a: ctx.globalAlpha, pri: n.virt === 'root' ? 99 : n.virt === 'type' ? 90 : 50 - lvl * 5 + (focusN ? 200 : 0), lvl });
     }
     // draw the names last, the most important on top, so a parent's name is never hidden under its children
     labels.sort((a, b) => a.pri - b.pri);
     for (const L of labels) {
       const { n, big, focusN, col, r } = L;
       ctx.globalAlpha = L.a * L.fade;
-      ctx.font = `${n.virt || focusN || (n.vd || 0) > 3 ? 700 : 500} ${big / sk}px Inter, sans-serif`;
+      ctx.font = `${n.virt || focusN || L.lvl === 0 ? 700 : L.lvl === 1 ? 600 : 500} ${big / sk}px Inter, sans-serif`;
       ctx.textAlign = 'center';
       const ty = n.y + r + (n.virt ? 20 : 14) / sk;
       const label = n.virt === 'type' ? `${n.name} · ${n.total}` : n.name;
-      ctx.lineWidth = 3.5 / sk; ctx.strokeStyle = halo(); ctx.strokeText(label, n.x, ty);
-      ctx.fillStyle = n.virt === 'type' ? col : textCol(); ctx.fillText(label, n.x, ty);
+      ctx.lineWidth = 3.5 / sk; ctx.strokeStyle = HALO; ctx.strokeText(label, n.x, ty);
+      ctx.fillStyle = n.virt === 'type' ? col : TEXT; ctx.fillText(label, n.x, ty);
     }
     ctx.restore();
   }
@@ -983,7 +1011,7 @@ export function render(main) {
         const walk = id => { for (const c of kidsOf[id] || []) { if (seen.has(c)) continue; seen.add(c); const k = byId[c]; if (k && !k.fixed) { k.x += dx; k.y += dy; } walk(c); } };
         if (!dragNode.virt || dragNode.virt === 'type') walk(dragNode.id);
       }
-      dragNode.x = p.x; dragNode.y = p.y; if (!opt.frozen) alpha = Math.max(alpha, 0.2);
+      dragNode.x = p.x; dragNode.y = p.y; drawStamp++; if (!opt.frozen) alpha = Math.max(alpha, 0.2);
     }
     else if (pan) { if (Math.abs(ev.clientX - pan.sx) + Math.abs(ev.clientY - pan.sy) > 3) moved = true; view.x = pan.vx + ev.clientX - pan.sx; view.y = pan.vy + ev.clientY - pan.sy; }
     else if (opt.mode === 'family') { const id = famHit(p); hover = id ? { id } : null; cv.style.cursor = id ? 'pointer' : 'grab'; }
