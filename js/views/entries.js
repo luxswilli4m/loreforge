@@ -3,18 +3,24 @@ import { suggestName } from '../tools/generators.js';
 import * as A from '../assets.js';
 import { parentOf, childrenOf, ancestorsOf, isDescendant, mapsFor, placeOfMap, relColor, relKindPicker, wireRelKindPicker } from '../hierarchy.js';
 import { mountSheet } from './sheet.js';
+import { render as codexRender, bibleView as codexBibleView, viewSeg as codexViewSeg, bindViewSeg } from './codex.js';
 import { PLACE_KINDS, kindOf as placeKind, kindIcon } from '../places.js';
 import { esc, md, typeBadge, typeColor, mentionLink, openModal, closeModal, confirmDialog, editorHTML, attachEditor, pickFile, imageToDataURL, toast, go, rerender } from '../util.js';
 
 let listFilter = { q: '', tag: '', tagsOpen: false, tagQ: '', kind: '' };
 
 export function renderList(main, type) {
+  if (codexBibleView() === 'list') return codexRender(main, type || '');
+  return renderCards(main, type);
+}
+export function renderCards(main, type) {
   const w = W();
   if (type && !TYPES[type]) type = '';
   const tagCount = {}; for (const e of w.entries) for (const t of e.tags) tagCount[t] = (tagCount[t] || 0) + 1;
   const allTags = Object.keys(tagCount).sort();
   main.innerHTML = `
     <div class="page-head"><h1>World Bible</h1>
+      ${codexViewSeg('cards')}
       <input id="q" placeholder="Filter…" value="${esc(listFilter.q)}" style="max-width:220px">
       <button class="primary" id="new">＋ New entry</button></div>
     <div class="filters">
@@ -53,6 +59,7 @@ export function renderList(main, type) {
   main.querySelector('#tags')?.addEventListener('click', e => { const b = e.target.closest('[data-tag]'); if (!b) return; listFilter.tag = listFilter.tag === b.dataset.tag ? '' : b.dataset.tag; renderList(main, type); });
   main.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => { listFilter.kind = b.dataset.kind; renderList(main, type); });
   main.querySelector('#new').onclick = () => newEntryDialog(type);
+  bindViewSeg(main, type);
   main.querySelector('#cats').onclick = () => categoriesDialog(() => renderList(main, type));
 }
 

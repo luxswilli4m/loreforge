@@ -1342,3 +1342,6 @@ body.player-view #main-wrap { grid-column: 1 / -1; }
 .ic-img { width: 1.15em; height: 1.15em; object-fit: cover; border-radius: 4px; vertical-align: -0.2em; display: inline-block; }
 .big .ic-img { width: 1em; height: 1em; }
 .cat-note { margin: 10px 0 0; line-height: 1.5; }
+.chip-sep { width: 1px; align-self: stretch; background: var(--line); margin: 2px 4px; }
+.bible-kinds { margin-bottom: 10px; }
+.page-head .seg button { white-space: nowrap; flex-direction: row; gap: 5px; }

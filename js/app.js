@@ -1,5 +1,5 @@
 import { state, loadWorlds, openWorld, saveNow, save, W, TYPES, applyCategories, getEntry, getSession, getJournal, getMap, getQuest, getDoc } from './store.js';
-import { $, esc, openModal, closeModal, typeColor, plain, toast } from './util.js';
+import { $, esc, query, openModal, closeModal, typeColor, plain, toast } from './util.js';
 import * as home from './views/home.js';
 import * as entries from './views/entries.js';
 import * as maps from './views/maps.js';
@@ -35,8 +35,7 @@ import { newEntryDialog } from './views/entries.js';
 
 const NAV = [
   { href: '#/', icon: '🏠', label: 'Overview', match: /^$/ },
-  { href: '#/entries', icon: '📚', label: 'World Bible', match: /^(entries|entry)/ },
-  { href: '#/codex', icon: '📜', label: 'Encyclopedia', match: /^codex/ },
+  { href: '#/entries', icon: '📚', label: 'World Bible', match: /^(entries|entry|codex)/ },
   { href: '#/maps', icon: '🗺️', label: 'Maps', match: /^(maps|map)(\/|$)/ },
   { href: '#/generate', icon: '✨', label: 'Map generator', match: /^generate/ },
   { href: '#/art', icon: '🖼️', label: 'Scene art', match: /^art(\?|$)/ },
@@ -137,7 +136,7 @@ export function route() {
     journal: () => b === 'edit' ? journals.renderEdit(main, a) : journals.renderView(main, a),
     settings: () => settings.render(main),
     generate: () => generator.render(main),
-    codex: () => codex.render(main),
+    codex: () => { const it = query().item; history.replaceState(history.state, '', '#/entries' + (it ? '?item=' + encodeURIComponent(it) : '')); return codex.render(main, ''); },
     appearance: () => appearance.render(main),
     gm: () => gm.render(main),
     quests: () => quests.renderList(main),

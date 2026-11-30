@@ -8,9 +8,16 @@ import * as maps from './maps.js';
 import * as quests from './quests.js';
 import * as library from './library.js';
 
-const state = { mode: 'az', q: '', off: new Set(), collapsed: new Set() };
+const state = { mode: 'az', q: '', kind: '', collapsed: new Set() };
 
-const KINDS = [
+// the World Bible's two views: a reading list (this) or cards; the list is the default
+const VIEW_KEY = 'loreforge:bible-view';
+export const bibleView = () => { try { return localStorage.getItem(VIEW_KEY) || 'list'; } catch { return 'list'; } };
+export const setBibleView = v => { try { localStorage.setItem(VIEW_KEY, v); } catch { /* storage unavailable */ } };
+export const viewSeg = v => `<div class="seg shrink bible-view" style="width:auto" title="How to show the World Bible"><button data-view="list" class="${v === 'list' ? 'on' : ''}" title="A–Z index with a reading pane">☰ List</button><button data-view="cards" class="${v === 'cards' ? 'on' : ''}" title="Cards with summaries">▦ Cards</button></div>`;
+
+let KINDS = [], kindInfo = {};
+const kindsNow = () => { KINDS = [
   ...Object.entries(TYPES).map(([k, t]) => ({ k, label: t.plural, icon: t.ih, color: t.color })),
   { k: 'journal', label: 'Journals', icon: '✒️', color: 'var(--muted)' },
   { k: 'quest', label: 'Quests', icon: '🧭', color: 'var(--accent)' },
@@ -18,8 +25,7 @@ const KINDS = [
   { k: 'map', label: 'Maps', icon: '🗺️', color: 'var(--muted)' },
   { k: 'event', label: 'Timeline events', icon: '⏳', color: 'var(--muted)' },
   { k: 'doc', label: 'Library', icon: '🏛️', color: 'var(--muted)' },
-];
-const kindInfo = Object.fromEntries(KINDS.map(k => [k.k, k]));
+]; kindInfo = Object.fromEntries(KINDS.map(k => [k.k, k])); };
 
 function allItems() {
   const w = W();
@@ -44,29 +50,45 @@ function eventHTML(ev) {
 
 const sortKey = it => (it.sortName || it.name).replace(/^(the|a|an)\s+/i, '').toLowerCase();
 
-export function render(main) {
+export function render(main, type = '') {
+  kindsNow();
   let selected = query().item || '';
+  // the category in the address (#/entries/faction) picks the filter, like the cards view
+  if (type !== undefined) state.kind = kindInfo[type] ? type : '';
+  const w = W(), items0 = allItems(), cnt = k => items0.filter(it => it.kind === k).length;
+  const entryKinds = Object.keys(TYPES), extra = KINDS.filter(k => !TYPES[k.k] && cnt(k.k));
+  const chip = (k, label, icon, color, n) => `<a class="chip ${state.kind === k ? 'on' : ''}" ${color ? `style="--tc:${color};text-decoration:none"` : 'style="text-decoration:none"'} href="#/entries${k ? '/' + k : ''}" data-kind="${k}">${icon ? icon + ' ' : ''}${esc(label)} (${n})</a>`;
   main.innerHTML = `
-    <div class="page-head"><h1>Encyclopedia</h1>
+    <div class="page-head"><h1>World Bible</h1>
+      ${viewSeg('list')}
       <div class="seg shrink" id="mode" style="width:auto">
         <button data-m="az">A–Z</button><button data-m="category">By category</button><button data-m="tag">By tag</button>
       </div>
+      <button class="primary" id="new">＋ New entry</button>
+    </div>
+    <div class="filters bible-kinds">
+      ${chip('', 'All', '', '', items0.length)}
+      ${entryKinds.map(k => chip(k, TYPES[k].plural, TYPES[k].ih, TYPES[k].color, cnt(k))).join('')}
+      ${extra.length ? '<span class="chip-sep"></span>' + extra.map(k => chip(k.k, k.label, k.icon, k.color, cnt(k.k))).join('') : ''}
+      <button class="chip ghost" id="cats" title="Add, remove, rename or restyle the categories (the World Web's master nodes)">✎ Categories</button>
     </div>
     <div class="codex">
       <div class="codex-index card">
-        <input id="cq" placeholder="Search the encyclopedia…" value="${esc(state.q)}">
-        <div class="filters codex-kinds">${KINDS.map(k => `<button class="chip ${state.off.has(k.k) ? '' : 'on'}" style="--tc:${k.color}" data-k="${k.k}" title="${k.label}">${k.icon}</button>`).join('')}</div>
+        <input id="cq" placeholder="Search${state.kind ? ' ' + esc(kindInfo[state.kind].label.toLowerCase()) : ' everything'}…" value="${esc(state.q)}">
         <div class="letterbar" id="letters"></div>
         <div class="codex-list" id="list"></div>
       </div>
       <article class="codex-article card" id="art"></article>
     </div>`;
+  main.querySelector('#new').onclick = () => entries.newEntryDialog(TYPES[state.kind] ? state.kind : 'character');
+  main.querySelector('#cats').onclick = () => entries.categoriesDialog(() => render(main, state.kind));
+  bindViewSeg(main, state.kind);
   const list = main.querySelector('#list'), art = main.querySelector('#art'), letters = main.querySelector('#letters');
 
   function drawList() {
     main.querySelectorAll('#mode [data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === state.mode));
     const q = state.q.toLowerCase();
-    const items = allItems().filter(it => !state.off.has(it.kind))
+    const items = allItems().filter(it => !state.kind || it.kind === state.kind)
       .filter(it => !q || it.name.toLowerCase().includes(q) || (it.sub || '').toLowerCase().includes(q) || it.text.toLowerCase().includes(q) || it.tags.some(t => t.toLowerCase().includes(q)));
     const row = it => `<a class="codex-row ${it.key === selected ? 'sel' : ''}" data-key="${it.key}" href="${it.href}">
         <span class="type-dot" style="--tc:${kindInfo[it.kind]?.color}"></span>
@@ -106,7 +128,7 @@ export function render(main) {
       const w = W();
       const counts = KINDS.map(k => ({ k, n: allItems().filter(x => x.kind === k.k).length })).filter(c => c.n);
       art.innerHTML = `<div class="codex-welcome">
-        <div class="big">📜</div><h1>The ${esc(w.name)} Encyclopedia</h1>
+        <div class="big">📜</div><h1>The ${esc(w.name)} World Bible</h1>
         <p class="muted">Everything in your world in one place. Pick an article on the left, search, or browse by category.</p>
         <div class="stats">${counts.map(c => `<button class="card stat" data-cat="${c.k.k}"><b style="color:${c.k.color}">${c.n}</b>${c.k.icon} ${c.k.label}</button>`).join('')}</div>
       </div>`;
@@ -124,18 +146,13 @@ export function render(main) {
 
   function select(key) {
     selected = key;
-    history.replaceState(null, '', `#/codex?item=${encodeURIComponent(key)}`);
+    history.replaceState(history.state, '', `#/entries${state.kind ? '/' + state.kind : ''}?item=${encodeURIComponent(key)}`);
     list.querySelectorAll('.codex-row').forEach(r => r.classList.toggle('sel', r.dataset.key === key));
     drawArticle();
   }
 
   main.querySelector('#mode').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b) { state.mode = b.dataset.m; drawList(); } });
   main.querySelector('#cq').addEventListener('input', e => { state.q = e.target.value; drawList(); });
-  main.querySelector('.codex-kinds').addEventListener('click', e => {
-    const b = e.target.closest('[data-k]'); if (!b) return;
-    state.off.has(b.dataset.k) ? state.off.delete(b.dataset.k) : state.off.add(b.dataset.k);
-    b.classList.toggle('on'); drawList();
-  });
   letters.addEventListener('click', e => {
     const b = e.target.closest('[data-l]'); if (!b) return;
     list.querySelector('#L-' + (b.dataset.l === '#' ? 'num' : b.dataset.l))?.scrollIntoView({ block: 'start', behavior: 'smooth' });
@@ -149,7 +166,7 @@ export function render(main) {
   // follow links inside the article without leaving the encyclopedia
   art.addEventListener('click', e => {
     const cat = e.target.closest('[data-cat]');
-    if (cat) { state.mode = 'category'; state.off = new Set(KINDS.map(k => k.k).filter(k => k !== cat.dataset.cat)); render(main); return; }
+    if (cat) { location.hash = `#/entries/${cat.dataset.cat}`; return; }
     const a = e.target.closest('a[href^="#/"]');
     if (!a || e.ctrlKey || e.metaKey || a.classList.contains('btn')) return;
     const m = a.getAttribute('href').match(/^#\/(entry|journal|session|map|quest|doc)\/([a-z0-9]+)$/);
@@ -159,4 +176,12 @@ export function render(main) {
   drawList();
   drawArticle();
   if (selected) setTimeout(() => list.querySelector('.codex-row.sel')?.scrollIntoView({ block: 'center' }), 30);
+}
+
+export function bindViewSeg(main, type) {
+  main.querySelector('.bible-view')?.addEventListener('click', e => {
+    const b = e.target.closest('[data-view]'); if (!b || b.classList.contains('on')) return;
+    setBibleView(b.dataset.view);
+    if (b.dataset.view === 'list') render(main, type || ''); else entries.renderCards(main, type || '');
+  });
 }
