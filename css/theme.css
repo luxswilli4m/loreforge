@@ -18,7 +18,7 @@ body { background: var(--bg); }
 .bd-vignette { background: radial-gradient(ellipse at center, transparent 45%, rgba(0,0,0,.6) 100%); pointer-events: none; }
 
 /* ---------- Paper panels ---------- */
-#app { position: relative; z-index: 1; padding: 22px; gap: 22px; grid-template-columns: 236px minmax(0, 1fr) auto; }
+#app { position: relative; z-index: 1; padding: 22px; gap: 22px; grid-template-columns: var(--sbw, 236px) minmax(0, 1fr) auto; }
 .paper-wrap { filter: drop-shadow(0 10px 20px rgba(0,0,0,.55)) drop-shadow(0 1px 1px rgba(0,0,0,.4)); min-width: 0; min-height: 0; height: calc(100vh - 44px); }
 .paper {
   height: 100%;

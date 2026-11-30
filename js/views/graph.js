@@ -334,12 +334,13 @@ export function render(main) {
   // in the icon strip, anything without its own job (a section heading, the level list) opens the full panel
   wpanel.addEventListener('click', e => { if (opt.panel === 'mini' && e.target.closest('.wp-sec > summary, .wp-expand')) { e.preventDefault(); setPanel('full'); } });
   main.querySelector('#wp-resize').addEventListener('pointerdown', e => {
-    e.preventDefault(); const h = e.currentTarget; h.setPointerCapture(e.pointerId); const x0 = e.clientX, w0 = opt.panelW;
-    // dragging the edge of the icon strip pulls it back out to the full panel
-    const startMini = opt.panel === 'mini', base = startMini ? 58 : w0;
+    e.preventDefault(); const h = e.currentTarget; h.setPointerCapture(e.pointerId);
+    // measured from the panel's left edge: drag it narrow and it folds to the icon strip; drag the strip out and it opens again
+    const left = wpanel.getBoundingClientRect().left;
     const mv = ev => {
-      const want = base + ev.clientX - x0;
-      if (opt.panel === 'mini') { if (want < 120) return; setPanel('full'); }
+      const want = ev.clientX - left;
+      if (opt.panel === 'mini') { if (want < 140) return; setPanel('full'); }
+      else if (want < 110) { setPanel('mini'); return; }
       opt.panelW = Math.max(170, Math.min(Math.min(440, stage.clientWidth - 120), want)); wpanel.style.setProperty('--wpw', opt.panelW + 'px'); placeCard();
     };
     const up = () => { h.removeEventListener('pointermove', mv); h.removeEventListener('pointerup', up); savePrefs(); };

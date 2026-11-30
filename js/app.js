@@ -299,6 +299,30 @@ const NAVK = 'loreforge:navCollapsed';
 function setCollapsed(on) { document.body.classList.toggle('nav-collapsed', on); $('#nav-toggle').textContent = on ? '⇥' : '⇤'; $('#nav-toggle').title = on ? 'Expand the sidebar' : 'Collapse the sidebar to icons'; try { localStorage.setItem(NAVK, on ? '1' : ''); } catch { /* private mode */ } window.dispatchEvent(new Event('resize')); }
 $('#nav-toggle').onclick = () => setCollapsed(!document.body.classList.contains('nav-collapsed'));
 setCollapsed(!!localStorage.getItem(NAVK));
+// drag the sidebar's edge: wider or narrower, folding to icons when it gets narrow and opening again when dragged out
+const NAVW = 'loreforge:navW';
+const setNavW = w => document.documentElement.style.setProperty('--sbw', w + 'px');
+{ const w = +localStorage.getItem(NAVW); if (w) setNavW(w); }
+(() => {
+  const g = $('#sb-grip'); if (!g) return;
+  g.addEventListener('dblclick', () => setCollapsed(!document.body.classList.contains('nav-collapsed')));
+  g.addEventListener('pointerdown', e => {
+    e.preventDefault(); g.setPointerCapture(e.pointerId); document.body.classList.add('sb-resizing');
+    const left = $('#sidebar-wrap').getBoundingClientRect().left;
+    const mv = ev => {
+      const want = ev.clientX - left, folded = document.body.classList.contains('nav-collapsed');
+      if (folded) { if (want > 150) { setCollapsed(false); setNavW(Math.max(190, Math.min(420, want))); } return; }
+      if (want < 130) { setCollapsed(true); return; }
+      setNavW(Math.max(190, Math.min(420, want)));
+    };
+    const up = () => {
+      g.removeEventListener('pointermove', mv); g.removeEventListener('pointerup', up); document.body.classList.remove('sb-resizing');
+      const v = getComputedStyle(document.documentElement).getPropertyValue('--sbw'); if (v) try { localStorage.setItem(NAVW, parseInt(v)); } catch { /* storage unavailable */ }
+      window.dispatchEvent(new Event('resize'));
+    };
+    g.addEventListener('pointermove', mv); g.addEventListener('pointerup', up);
+  });
+})();
 
 window.addEventListener('hashchange', () => { trackTrail(); route(); });
 window.addEventListener('beforeunload', () => { saveNow(); });
