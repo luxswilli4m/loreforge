@@ -6,7 +6,8 @@ import { esc, query, go, toast, openModal, closeModal, promptDialog, pickFile, c
 import { openGlobe } from './globe.js';
 import { randomSeed, ensureFonts, drawFrame, drawCompass, drawScaleBar, drawCartouche, chaikin } from '../gen/core.js';
 import { generateWorld, renderWorld, WORLD_DEFAULTS, WORLD_SIZES, worldUnits, worldFrameStyle, makeEditState, completeEdit, SHAPES, shapePreview, heightsFromImage, LAYERS, cloneEdit, applyBrush, drawEditPreview,
-  editToBlob, editFromBlob, BIOME_LABELS, REALM_COLORS } from '../gen/world.js';
+  editToBlob, editFromBlob, BIOME_LABELS, REALM_COLORS, gridFor } from '../gen/world.js';
+import { traceFromBlob, traceToTerrain, drawTrace } from '../tools/trace.js';
 import { generateCity, renderCity, CITY_DEFAULTS, CITY_EXTENTS, cityFrameStyle, citySubtitle, ROOF_SWATCHES, ROAD_SWATCHES, cloneCity, cityBrush, addCityWall, nearestWall, removeCityWall, snapToRoad, addCityRiver, addCityPond, nearestWater, removeCityWater, streetAngle, reshapeCityLine, addCityRoad, nearestRoad, removeCityRoad, cityToBlob, cityFromBlob } from '../gen/city.js';
 import { ICONS, iconGroups, iconThumb, drawIcon, registerCustomIcons } from '../gen/icons.js';
 import { BUILDINGS, SETS, PIECE, layoutOf, transformer, placePiece, groupAt, pickUpPiece } from '../gen/cityPresets.js';
@@ -100,6 +101,7 @@ export function render(main) {
   if (!memo.city.name) memo.city.name = placeName(rng(memo.city.seed));
   let link = q.parent ? { parent: q.parent, pin: q.pin || '' } : null;
   if (!q.continent) { delete memo.contName; delete memo.knownRealms; delete memo.contPin; }
+  if (!q.trace && !q.edit) delete memo.traceFrom;
   if (!q.planet && !q.continent) delete memo.planet;
 
   let data = null, lastKey = '', timer = null, busy = false, pending = false;
@@ -119,7 +121,10 @@ export function render(main) {
   const mark = document.createElement('div'); mark.className = 'town-mark';
   const zw = document.createElement('div'); zw.className = 'gen-zoom';
   const det = document.createElement('canvas'); det.className = 'gen-detail';
-  zw.append(canvas, det, ov, cov, mark);
+  // reference layers when the map is being made from a traced picture: the original and its trace, faded over the map
+  const refImg = document.createElement('img'); refImg.className = 'gen-ref'; refImg.alt = '';
+  const refTrace = document.createElement('canvas'); refTrace.className = 'gen-ref';
+  zw.append(canvas, det, refImg, refTrace, ov, cov, mark);
 
   function styleButtons(o) {
     return MODE_STYLES[memo.mode].map(s => `<button class="swatch ${o.style === s ? 'on' : ''}" data-style="${s}" title="${esc(STYLE_HINT[s] || STYLE_LABEL[s])}"><span style="background:${STYLE_SWATCH[s]}"></span>${STYLE_LABEL[s]}</button>`).join('');
@@ -178,6 +183,7 @@ export function render(main) {
       ${editMapId ? '' : `<div class="seg" id="mode"><button data-mode="world" class="${mode === 'world' ? 'on' : ''}">🌍 World</button><button data-mode="city" class="${mode === 'city' ? 'on' : ''}">🏰 City</button></div>`}
       ${tabsHTML()}
       ${atlasHTML()}
+      ${refHTML()}
       ${hasEdits ? `<p class="small edit-note">✏️ This map has hand edits. Changing an option below regenerates it and replaces them — you’ll be asked first, and the map title is always safe to change.</p>` : ''}
       ${common}
       ${mode === 'world' ? world : city}
@@ -198,7 +204,7 @@ export function render(main) {
   const kindField = e => (e.fields.find(f => /^kind$/i.test(f.k)) || {}).v || '';
   const continentsOf = wm => W().entries.filter(e => e.type === 'location' && e.mapId === wm.id && /continent|island/i.test(kindField(e)));
   function atlasHTML() {
-    if (memo.mode !== 'world') return '';
+    if (memo.mode !== 'world' || memo.traceFrom) return '';
     const cur = editMapId && getMap(editMapId);
     let wm = null, hereEnt = '';
     if (cur && cur.parentId && getMap(cur.parentId)?.gen?.kind === 'world') wm = getMap(cur.parentId);
@@ -263,6 +269,7 @@ export function render(main) {
     return `
       ${tabsHTML()}
       ${atlasHTML()}
+      ${refHTML()}
       ${viewHTML()}
       <div class="edit-head"><b>✏️ Editing ${esc(o.name || 'map')}</b></div>
       ${tools}
@@ -579,6 +586,38 @@ export function render(main) {
     }
   }
   // A continent's own, closer map: its land is cut from the world map (so the coastline matches) and grown again in more detail
+  // a map filled in from a traced picture: heights and biomes come from the trace's areas
+  async function prepTrace(mapId, as) {
+    const m = getMap(mapId), ref = m?.layers?.trace?.ref;
+    if (!ref) { toast('That map has no trace yet'); return; }
+    const tr = await traceFromBlob(await A.getBlob(ref));
+    const unitKm = { miles: 1.609, km: 1, kilometres: 1, leagues: 4.83, feet: 0.0003048, metres: 0.001 }[m.scale?.unit] || 0;
+    const wKm = m.scale?.pxPerUnit && unitKm ? Math.round(m.w / m.scale.pxPerUnit * unitKm) : 1600;
+    const hidden = { realms: false, borders: false, roads: false, towns: false, townLabels: false, realmLabels: false };
+    memo.mode = 'world';
+    memo.world = { ...WORLD_DEFAULTS, seed: randomSeed(), name: m.name, shape: 'import', size: 'custom', mapW: Math.max(50, wKm), mapH: Math.max(30, Math.round(wKm * m.h / m.w)),
+      realms: 1, towns: 0, climate: memo.world.climate || 'temperate', style: memo.world.style || 'parchment', rivers: 0.35, layers: { ...(memo.world.layers || {}), ...hidden } };
+    const { GW, GH } = gridFor(memo.world);
+    const t = traceToTerrain(tr, GW, GH);
+    memo.world.land = Math.max(0.05, Math.min(0.95, t.land));
+    ed = heightsFromImage(t.heights, memo.world); ed.biome = t.biome;
+    // heights mean the same everywhere (not ranked), so only the traced mountains become mountains
+    ed.sea = 0.5; ed.hmax = 1; ed.eCurve = Array.from({ length: 257 }, (_, j) => 0.45 * j / 256 + j * 1e-7);
+    edVersion++; lastKey = '';
+    memo.traceFrom = { mapId, as };
+  }
+  async function setupRefs() {
+    const orig = memo.traceFrom && getMap(memo.traceFrom.mapId);
+    if (!orig) { refImg.style.display = refTrace.style.display = 'none'; return; }
+    memo.refOp = memo.refOp || { orig: 0, trace: 0 };
+    refImg.src = await A.url(orig.image);
+    if (orig.layers?.trace?.ref) { try { drawTrace(await traceFromBlob(await A.getBlob(orig.layers.trace.ref)), refTrace); } catch (e) { console.error(e); } }
+    applyRefs();
+  }
+  const applyRefs = () => { const r = memo.refOp || { orig: 0, trace: 0 }; refImg.style.display = refTrace.style.display = memo.traceFrom ? '' : 'none'; refImg.style.opacity = r.orig; refTrace.style.opacity = r.trace; };
+  const refHTML = () => memo.mode !== 'world' || !memo.traceFrom ? '' : `<div class="ref-box"><div class="tg-label">Reference — fade in to compare</div>
+      ${[['orig', '🖼️ Original'], ['trace', '🧭 Trace']].map(([k, l]) => `<div class="ly-row"><span class="ly-name">${l}</span><input type="range" data-ref="${k}" min="0" max="1" step="0.05" value="${(memo.refOp || {})[k] || 0}"><span class="ly-v">${Math.round(((memo.refOp || {})[k] || 0) * 100)}%</span></div>`).join('')}</div>`;
+
   async function prepContinent(entId, fromId) {
     const ent = getEntry(entId), m = getMap(fromId);
     if (!ent || !m?.gen?.edit) { toast('That continent’s world map can’t be opened'); return; }
@@ -1332,6 +1371,7 @@ export function render(main) {
   let nameUndoArmed = true;
   let sizeUndoArmed = true;
   ctl.addEventListener('input', e => {
+    if (e.target.dataset.ref) { memo.refOp = memo.refOp || { orig: 0, trace: 0 }; memo.refOp[e.target.dataset.ref] = +e.target.value; e.target.nextElementSibling.textContent = Math.round(e.target.value * 100) + '%'; applyRefs(); return; }
     const t = e.target;
     if (t.dataset.layer) return;
     if (t.dataset.bw && bendSel) { const v = +t.value, val = t.previousElementSibling?.querySelector('.val'); if (val) val.textContent = v.toFixed(+t.step < 1 ? 1 : 0) + (t.dataset.bw === 'k' ? '×' : ''); setWidth(t.dataset.bw, v); return; }
@@ -1567,8 +1607,9 @@ export function render(main) {
     openModal(`<h2>Save map</h2>
       ${existing ? `<div class="seg" id="smode" style="margin-bottom:8px"><button data-sm="update" class="on">Update “${esc(existing.name)}”</button><button data-sm="new">Save as a new map</button></div>` : ''}
       <label>Map name</label><input id="sn" value="${esc(existing?.name || o.name || (isWorld ? 'World map' : 'City map'))}">
-      <label class="check"><input type="checkbox" id="spins" checked> Add pins for ${isWorld ? 'every town and capital' : 'landmarks and districts'}</label>
-      <label class="check"><input type="checkbox" id="sent" ${isWorld ? 'checked' : ''}> Create World Bible entries ${isWorld ? '(realms and towns as Locations, towns inside their realm)' : '(landmarks & districts as Locations)'}</label>
+      ${memo.traceFrom && isWorld ? `<p class="small muted" style="margin:6px 0">Saved as the map layer of <b>${esc(getMap(memo.traceFrom.mapId)?.name || 'your picture')}</b>, lined up with its pins.</p>` : ''}
+      <label class="check"><input type="checkbox" id="spins" ${memo.traceFrom ? '' : 'checked'}> Add pins for ${isWorld ? 'every town and capital' : 'landmarks and districts'}</label>
+      <label class="check"><input type="checkbox" id="sent" ${isWorld && !memo.traceFrom ? 'checked' : ''}> Create World Bible entries ${isWorld ? '(realms and towns as Locations, towns inside their realm)' : '(landmarks & districts as Locations)'}</label>
       ${isWorld ? `<label>This map is of</label>
       <select id="splace"><option value="">— not set —</option><option value="__new">＋ A new planet entry (named after the map)</option>${[['Planets, moons & planes', x => isCelestial(x)], ['Other places', x => !isCelestial(x)]].map(([lab, test]) => {
         const list = W().entries.filter(x => x.type === 'location' && test(x)).sort((a, b) => a.name.localeCompare(b.name));
@@ -1604,7 +1645,7 @@ export function render(main) {
         };
         closeModal();
         toast('Saving map…');
-        commit(opts).then(map => { toast('Map saved'); go(`#/map/${map.id}`); }).catch(e => { console.error(e); toast('Couldn’t save the map — ' + e.message); });
+        commit(opts).then(map => { toast(map.layerOf ? 'Map layer saved' : 'Map saved'); go(`#/map/${map.layerOf || map.id}`); }).catch(e => { console.error(e); toast('Couldn’t save the map — ' + e.message); });
       });
     });
   }
@@ -1614,7 +1655,7 @@ export function render(main) {
     const isWorld = data.mode === 'world';
     if (isWorld && opts.place && opts.place !== '__new' && !memo.contName) { memo.planet = opts.place; applyKnownNames(data.gen); }
     const full = document.createElement('canvas');
-    const res = isWorld ? renderWorld(data.gen, full, memo.world.style, { layers: memo.world.layers }) : renderCity(data.gen, full, memo.city.style);
+    const res = isWorld ? renderWorld(data.gen, full, memo.world.style, { layers: memo.world.layers, furniture: !memo.traceFrom }) : renderCity(data.gen, full, memo.city.style);
     const pic = await A.storeImage(full, { quality: 0.88 });
     const shots = pendingShots; pendingShots = [];
     dirty = false;
@@ -1749,6 +1790,18 @@ export function render(main) {
       }
     }
     w.maps.push(map);
+    // a map filled in from a trace becomes a layer of the original picture, not a map of its own
+    if (memo.traceFrom && memo.traceFrom.as !== 'edit') {
+      const orig = getMap(memo.traceFrom.mapId);
+      if (orig) {
+        map.layerOf = orig.id; map.pins = [];
+        const old = getMap(orig.layers?.fill?.mapId); if (old && old !== map) w.maps = w.maps.filter(x => x !== old);
+        orig.layers = orig.layers || { orig: 1 };
+        orig.layers.fill = { mapId: map.id, opacity: 1 };
+        if (memo.traceFrom.as === 'replace' && orig.layers.trace) orig.layers.trace.merged = true;
+        memo.traceFrom = { mapId: orig.id, as: 'edit' };
+      }
+    }
     linkBodyMaps(w);
     save();
     return map;
@@ -1756,6 +1809,7 @@ export function render(main) {
 
   async function boot() {
     if (q.continent && q.from) await prepContinent(q.continent, q.from);
+    if (q.trace) await prepTrace(q.trace, q.as === 'replace' ? 'replace' : 'layer');
     if (editMapId) {
       const m = getMap(editMapId);
       try {
@@ -1774,6 +1828,7 @@ export function render(main) {
           memo.world = { ...WORLD_DEFAULTS, ...st.o, name: st.o.name || m.name };
           if (!st.o.mapW) { delete memo.world.mapW; delete memo.world.mapH; memo.world.size = 'legacy'; }
           ed = st.edit; wEdit = true; edVersion++;
+          if (m.layerOf && getMap(m.layerOf)) memo.traceFrom = { mapId: m.layerOf, as: 'edit' }; else delete memo.traceFrom;
         }
       } catch (e) {
         console.error(e);
@@ -1783,6 +1838,7 @@ export function render(main) {
     }
     drawControls();
     regen();
+    setupRefs();
   }
   boot();
   return () => { closeViewMenu(); clearTimeout(timer); window.removeEventListener('keydown', onKey, true); window.removeEventListener('keyup', onKeyUp, true); window.removeEventListener('resize', onResize); };

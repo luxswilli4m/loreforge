@@ -1249,3 +1249,32 @@ body.player-view #main-wrap { grid-column: 1 / -1; }
 .map-view-pick { max-width: 260px; gap: 8px; }
 .map-pulse { fill: none; stroke: #e0533c; animation: mapPulse 1.2s ease-out 2; transform-box: fill-box; transform-origin: center; pointer-events: none; }
 @keyframes mapPulse { 0% { transform: scale(.4); opacity: 1; } 100% { transform: scale(1.8); opacity: 0; } }
+/* trace / layers */
+.modal.modal-wide { width: min(1100px, 96vw); max-width: none; }
+.trace-dlg { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+.trace-prev { position: relative; border-radius: 8px; overflow: hidden; background: #0003; }
+.trace-prev img, .trace-prev canvas { display: block; width: 100%; height: auto; }
+.trace-prev canvas { position: absolute; inset: 0; height: 100%; }
+.trace-busy { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: #0006; color: #fff; font-weight: 600; }
+.trace-opts .slider-row { grid-template-columns: 90px 1fr 54px; gap: 8px; }
+.trace-swatches { display: grid; gap: 6px; max-height: 320px; overflow-y: auto; }
+.trace-sw { display: flex; align-items: center; gap: 6px; }
+.trace-sw select { flex: 1; min-width: 0; padding: 4px 6px; }
+.sw { display: inline-block; width: 22px; height: 22px; border-radius: 6px; border: 1px solid #0006; flex: none; }
+.sw-arrow { color: var(--muted); }
+.ly-row { display: grid; grid-template-columns: 90px 1fr 42px; gap: 8px; align-items: center; margin: 6px 0; }
+.ly-name { font-size: .9em; }
+.ly-v { font-size: .8em; color: var(--accent-2); text-align: right; }
+.ly-checks { display: flex; gap: 14px; margin: -2px 0 6px 98px; font-size: .85em; }
+.ly-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.ly-actions button { flex: 1 1 45%; }
+.fill-choice { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0; }
+.fill-choice .card { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left; padding: 14px; cursor: pointer; }
+.fill-choice .card:hover { border-color: var(--accent); }
+.trace-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.trace-kinds button { justify-content: flex-start; gap: 6px; padding: 5px 7px; font-size: .85em; }
+.trace-kinds button.on { border-color: var(--accent); color: var(--accent-2); }
+.trace-kinds .sw { width: 16px; height: 16px; }
+@media (max-width: 900px) { .trace-dlg { grid-template-columns: 1fr; } }
+.gen-ref { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; display: none; }
+.ref-box { margin: 4px 0 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }

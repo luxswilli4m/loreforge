@@ -111,6 +111,7 @@ export function worldAssetIds(w) {
   for (const m of w.maps || []) {
     if (isAsset(m.image)) ids.add(idOf(m.image));
     if (isAsset(m.gen?.edit)) ids.add(idOf(m.gen.edit));
+    if (isAsset(m.layers?.trace?.ref)) ids.add(idOf(m.layers.trace.ref));
     for (const sh of m.shots || []) if (isAsset(sh.image)) ids.add(idOf(sh.image));
   }
   for (const a of w.assets || []) if (isAsset(a.trace)) ids.add(idOf(a.trace));

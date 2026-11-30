@@ -5,6 +5,7 @@ import { newEntryDialog } from './entries.js';
 import * as A from '../assets.js';
 import { placeOfMap, ancestorsOf } from '../hierarchy.js';
 import { kindOf, kindIcon, isCelestial } from '../places.js';
+import { AREA_KINDS, kindColor, sampleImage, traceImage, drawTrace, stroke as traceStroke, bucket as traceBucket, classFor, traceToBlob, traceFromBlob } from '../tools/trace.js';
 
 const SVGNS = 'http://www.w3.org/2000/svg';
 const PIN_COLORS = ['#d4a24c', '#e07a5f', '#5fa8d3', '#c77dff', '#81b29a', '#e9c46a', '#ffffff'];
@@ -32,7 +33,7 @@ async function newMapDialog(parentId = '', pin = null) {
 }
 
 export function renderList(main) {
-  const maps = W().maps;
+  const maps = W().maps.filter(x => !x.layerOf);
   main.innerHTML = `
     <div class="page-head"><h1>Maps</h1><a class="btn" href="#/generate">✨ Generate a map</a><button class="primary" id="new">⬆ Upload a map</button></div>
     ${maps.length ? `<div class="grid">${maps.map(m => {
@@ -87,7 +88,7 @@ export function renderMap(main, id) {
           <button id="fit" title="Fit map to view">⤢</button>
           <button id="mv-open" class="view-pick map-view-pick" title="Jump to a continent, realm, town or any pinned place — hover a name with ▸ for what's inside it"><span>🌍 Whole map</span><span class="muted">▾</span></button>
         </div>
-        <svg id="svg">${STAMP_DEFS}<g id="vp"><image ${A.href(m.image)} width="${m.w}" height="${m.h}"/><g id="art">${artSVG(m)}</g><g id="overlay"></g><g id="pins"></g></g></svg>
+        <svg id="svg">${STAMP_DEFS}<g id="vp"><image id="ly-orig" ${A.href(m.image)} width="${m.w}" height="${m.h}"/><foreignObject id="ly-trace" width="${m.w}" height="${m.h}" style="display:none;pointer-events:none"><canvas id="trc" xmlns="http://www.w3.org/1999/xhtml" style="width:100%;height:100%;display:block;image-rendering:pixelated"></canvas></foreignObject><image id="ly-fill" width="${m.w}" height="${m.h}" preserveAspectRatio="none" style="display:none"/><g id="art">${artSVG(m)}</g><g id="overlay"></g><g id="pins"></g></g></svg>
         <div class="map-info hidden" id="info"></div>
       </div>
       <div class="map-side" id="side"></div>
@@ -103,6 +104,158 @@ export function renderMap(main, id) {
   const artG = main.querySelector('#art');
   let artTool = null;
   const getArt = () => artTool || (artTool = createArtTool({ m, artG, overlay, getK: () => view.k, toMap }));
+
+  // ---------- layers: the original picture, its trace, and a filled-in map made from it ----------
+  let trace = null, traceUndo = [], traceRedo = [], traceTool = { tool: 'ink', size: 3, kind: 'land' }, traceSaveT = 0, traceStrokeAt = null;
+  const L = () => m.layers;
+  const fillMap = () => getMap(L()?.fill?.mapId);
+  async function loadTrace() {
+    if (!L()?.trace?.ref) { trace = null; return; }
+    try { trace = await traceFromBlob(await A.getBlob(L().trace.ref)); } catch (e) { console.error(e); trace = null; }
+  }
+  function applyLayers() {
+    const ly = L(), orig = main.querySelector('#ly-orig'), fi = main.querySelector('#ly-fill'), fo = main.querySelector('#ly-trace');
+    orig.setAttribute('opacity', ly ? ly.orig ?? 1 : 1);
+    const fm = fillMap();
+    if (fm && mode !== 'trace') { if (fi.dataset.src !== fm.image) { fi.dataset.src = fm.image; A.url(fm.image).then(u => fi.setAttribute('href', u)); } fi.style.display = ''; fi.setAttribute('opacity', ly.fill.opacity ?? 1); } else fi.style.display = 'none';
+    const showTrace = trace && ly?.trace && !ly.trace.merged && (ly.trace.opacity ?? 1) > 0;
+    fo.style.display = showTrace || mode === 'trace' ? '' : 'none';
+    if (trace) { drawTrace(trace, main.querySelector('#trc'), { fills: ly.trace.fills !== false, lines: ly.trace.lines !== false }); fo.style.opacity = mode === 'trace' ? Math.max(0.6, ly.trace.opacity ?? 1) : ly.trace.opacity ?? 1; }
+  }
+  const saveTraceSoon = () => { clearTimeout(traceSaveT); traceSaveT = setTimeout(async () => { if (!trace) return; L().trace.ref = await A.storeBlob(traceToBlob(trace)); save(); }, 600); };
+  const snapTrace = () => { traceUndo.push({ fill: trace.fill.slice(), ink: trace.ink.slice(), classes: JSON.parse(JSON.stringify(trace.classes)) }); if (traceUndo.length > 20) traceUndo.shift(); traceRedo = []; };
+  const restoreTrace = st => { trace.fill = st.fill; trace.ink = st.ink; trace.classes = st.classes; applyLayers(); saveTraceSoon(); };
+  const toTrace = pt => ({ x: pt.x / m.w * trace.W - 0.5, y: pt.y / m.h * trace.H - 0.5 });
+  function traceWhat() { const t = traceTool; return t.tool === 'ink' ? 'ink' : t.tool === 'erase' ? 'erase' : classFor(trace, t.kind); }
+
+  // the trace dialog: live preview while you tune it, then name what each colour is
+  async function traceDialog() {
+    const src = await A.url(m.image);
+    const img = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = src; });
+    const sample = sampleImage(img, 1600);
+    const cfg = { ...(L()?.trace?.cfg || { colours: 7, lines: 0.5, cleanup: 0.5 }) };
+    let tr = null, timer = 0, compare = 0.35;
+    const kindOpts = sel => AREA_KINDS.map(([k, l]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${l}</option>`).join('');
+    openModal(`<h2>🧭 Trace this map</h2>
+      <p class="muted small" style="margin-top:-4px">Loreforge picks out the main colours and the dark lines. Name what each colour is, tune the sliders until the outlines look right, then save. You can tidy anything left over by hand afterwards.</p>
+      <div class="trace-dlg"><div class="trace-prev"><img src="${src}" alt=""><canvas id="tp"></canvas><div class="trace-busy" id="tbusy">Tracing…</div></div>
+      <div class="trace-opts">
+        <div class="slider-row"><span>Colours</span><input type="range" id="t-col" min="3" max="12" step="1" value="${cfg.colours}"><span id="t-colv">${cfg.colours}</span></div>
+        <div class="slider-row"><span>Line pickup</span><input type="range" id="t-lin" min="0" max="1" step="0.05" value="${cfg.lines}"><span id="t-linv">${Math.round(cfg.lines * 100)}%</span></div>
+        <div class="slider-row"><span>Clean-up</span><input type="range" id="t-cln" min="0" max="1" step="0.05" value="${cfg.cleanup}"><span id="t-clnv">${Math.round(cfg.cleanup * 100)}%</span></div>
+        <div class="slider-row"><span>Compare</span><input type="range" id="t-cmp" min="0" max="1" step="0.05" value="${compare}"><span class="muted small">original ↔ trace</span></div>
+        <h4 style="margin:10px 0 4px">What each colour is</h4><div id="t-sw" class="trace-swatches"></div>
+      </div></div>
+      <div class="modal-actions"><button data-a="no">Cancel</button><button class="primary" data-a="yes" disabled>💾 Save trace</button></div>`, md => {
+      md.classList.add('modal-wide');
+      const tp = md.querySelector('#tp'), busyEl = md.querySelector('#tbusy'), yes = md.querySelector('[data-a=yes]');
+      const draw = () => { if (!tr) return; drawTrace(tr, tp); tp.style.opacity = 1 - compare; };
+      const swatches = () => {
+        md.querySelector('#t-sw').innerHTML = tr.classes.map((c, i) => `<div class="trace-sw"><span class="sw" style="background:rgb(${c.rgb.join(',')})"></span><span class="sw-arrow">→</span><span class="sw" style="background:${kindColor(c.kind) || 'repeating-linear-gradient(45deg,#0000 0 4px,#8886 4px 8px)'}"></span><select data-ci="${i}">${kindOpts(c.kind)}</select></div>`).join('');
+      };
+      const run = (keepKinds = true) => {
+        busyEl.style.display = 'flex'; clearTimeout(timer);
+        timer = setTimeout(() => {
+          tr = traceImage(sample, { ...cfg, classes: keepKinds && tr ? tr.classes : L()?.trace?.cfg?.classes });
+          busyEl.style.display = 'none'; yes.disabled = false; swatches(); draw();
+        }, 60);
+      };
+      const bindSlider = (id, key, fmt) => md.querySelector(id).oninput = e => { cfg[key] = +e.target.value; md.querySelector(id + 'v').textContent = fmt(+e.target.value); clearTimeout(timer); timer = setTimeout(() => run(), 350); };
+      bindSlider('#t-col', 'colours', v => v); bindSlider('#t-lin', 'lines', v => Math.round(v * 100) + '%'); bindSlider('#t-cln', 'cleanup', v => Math.round(v * 100) + '%');
+      md.querySelector('#t-cmp').oninput = e => { compare = +e.target.value; draw(); };
+      // changing what a colour is re-runs the trace, because ignored colours are filled in from their neighbours
+      md.querySelector('#t-sw').addEventListener('change', e => { const i = +e.target.dataset.ci; if (Number.isNaN(i)) return; tr.classes[i].kind = e.target.value; run(true); });
+      md.addEventListener('click', async e => {
+        const a = e.target.dataset.a; if (!a) return;
+        if (a === 'no') return closeModal();
+        if (a === 'yes' && tr) {
+          yes.disabled = true; yes.textContent = 'Saving…';
+          const ref = await A.storeBlob(traceToBlob(tr));
+          m.layers = m.layers || { orig: 1 };
+          m.layers.trace = { ref, opacity: m.layers.trace?.opacity ?? 0.85, lines: true, fills: true, cfg: { ...cfg, classes: tr.classes } };
+          if (m.layers.orig == null || m.layers.orig === 1) m.layers.orig = 0.6;
+          trace = tr; traceUndo = []; traceRedo = []; save(); closeModal(); applyLayers(); drawSide(); toast('Trace saved — tidy it up with ✏️ Tidy trace, then fill it in');
+        }
+      });
+      run(false);
+    });
+  }
+  // filling in: straight over the trace, or as a separate layer above it
+  function fillDialog() {
+    const has = fillMap();
+    openModal(`<h2>🗺️ Fill in a map</h2>
+      <p class="muted small" style="margin-top:-4px">Turns the trace into a real Loreforge map — land, sea, forests, snow and mountains with heights you can reshape — opened in the map generator so you can edit it with the brushes. It lines up exactly with this picture and its pins.</p>
+      ${has ? '<p class="small edit-note">This replaces the map layer you already made from this trace.</p>' : ''}
+      <div class="fill-choice">
+        <button class="card" data-as="replace"><b>🧩 Fill in the trace</b><span class="small muted">The trace becomes the map. One layer less to manage — best when the trace is already tidy.</span></button>
+        <button class="card" data-as="layer"><b>🗂️ Add it as a new layer</b><span class="small muted">Keep the trace as its own layer and put the map above it, each with its own opacity.</span></button>
+      </div>
+      <div class="modal-actions"><button data-a="no">Cancel</button></div>`, md => {
+      md.addEventListener('click', e => {
+        if (e.target.dataset.a === 'no') return closeModal();
+        const b = e.target.closest('[data-as]'); if (!b) return;
+        closeModal(); go(`#/generate?trace=${m.id}&as=${b.dataset.as}`);
+      });
+    });
+  }
+  function layersHTML() {
+    const ly = L();
+    if (m.gen && !ly) return '';
+    if (!ly?.trace && !ly?.fill) return `<div class="card side-box"><h4>🧭 Make it editable</h4>
+      <p class="small muted" style="margin:0 0 8px">Trace this picture into clean outlines and areas you can tidy up, then fill it in as a real map you can edit — and keep the original underneath.</p>
+      <button class="primary" id="ly-trace-go" style="width:100%">🧭 Trace this map</button></div>`;
+    const sl = (id, label, v, extra = '') => `<div class="ly-row"><span class="ly-name">${label}</span><input type="range" id="${id}" min="0" max="1" step="0.05" value="${v}"><span class="ly-v" id="${id}v">${Math.round(v * 100)}%</span>${extra}</div>`;
+    const fm = fillMap();
+    return `<div class="card side-box"><h4>🗂️ Layers</h4>
+      ${fm ? sl('ly-f', '🗺️ Map', ly.fill.opacity ?? 1) : ''}
+      ${ly.trace && !ly.trace.merged ? sl('ly-t', '🧭 Trace', ly.trace.opacity ?? 0.85) + `<div class="ly-checks"><label class="check"><input type="checkbox" id="ly-tl" ${ly.trace.lines !== false ? 'checked' : ''}> Lines</label><label class="check"><input type="checkbox" id="ly-tf" ${ly.trace.fills !== false ? 'checked' : ''}> Areas</label></div>` : ''}
+      ${sl('ly-o', '🖼️ Original', ly.orig ?? 1)}
+      <div class="ly-actions">
+        ${ly.trace && !ly.trace.merged ? `<button id="ly-tidy">✏️ Tidy trace</button><button id="ly-retrace">🧭 Re-trace…</button>` : ''}
+        ${ly.trace ? `<button class="primary" id="ly-fillin">🗺️ ${fm ? 'Fill in again…' : 'Fill in map…'}</button>` : ''}
+        ${fm ? `<button id="ly-editmap">✏️ Edit map layer</button>` : ''}
+        ${ly.trace?.merged ? '<button id="ly-unmerge" title="Show the trace as its own layer again">🧭 Bring back the trace</button>' : ''}
+        <button class="danger small" id="ly-clear">Remove layers</button>
+      </div></div>`;
+  }
+  function bindLayers($s) {
+    const ly = L();
+    if ($s('#ly-trace-go')) $s('#ly-trace-go').onclick = traceDialog;
+    if (!ly) return;
+    const live = (id, set) => { const el = $s('#' + id); if (!el) return; el.oninput = e => { set(+e.target.value); $s('#' + id + 'v').textContent = Math.round(e.target.value * 100) + '%'; applyLayers(); }; el.onchange = () => save(); };
+    live('ly-o', v => ly.orig = v); live('ly-t', v => ly.trace.opacity = v); live('ly-f', v => ly.fill.opacity = v);
+    if ($s('#ly-tl')) $s('#ly-tl').onchange = e => { ly.trace.lines = e.target.checked; save(); applyLayers(); };
+    if ($s('#ly-tf')) $s('#ly-tf').onchange = e => { ly.trace.fills = e.target.checked; save(); applyLayers(); };
+    if ($s('#ly-tidy')) $s('#ly-tidy').onclick = () => setMode('trace');
+    if ($s('#ly-retrace')) $s('#ly-retrace').onclick = async () => { if (!traceUndo.length || await confirmDialog('Re-tracing replaces the trace, including any tidying you did. Continue?')) traceDialog(); };
+    if ($s('#ly-fillin')) $s('#ly-fillin').onclick = fillDialog;
+    if ($s('#ly-editmap')) $s('#ly-editmap').onclick = () => go(`#/generate?edit=${ly.fill.mapId}`);
+    if ($s('#ly-unmerge')) $s('#ly-unmerge').onclick = () => { ly.trace.merged = false; save(); applyLayers(); drawSide(); };
+    $s('#ly-clear').onclick = async () => {
+      if (!(await confirmDialog('Remove the trace and the filled-in map layer? The original picture and your pins stay.'))) return;
+      const fm = fillMap(); if (fm) W().maps = W().maps.filter(x => x !== fm);
+      delete m.layers; trace = null; save(); applyLayers(); drawSide();
+    };
+  }
+  function traceSideHTML() {
+    const t = traceTool, kinds = AREA_KINDS.filter(([k]) => k !== 'ignore');
+    const tools = [['ink', '✏️', 'Draw line'], ['erase', '🧽', 'Erase line'], ['paint', '🖌️', 'Paint area'], ['bucket', '🪣', 'Fill area']];
+    return `<div class="card side-box"><h4>✏️ Tidy the trace</h4>
+      <p class="small muted" style="margin:0 0 8px">Rub out bits of lettering and texture, join broken coastlines, and repaint areas the trace got wrong. Hold Space or the middle mouse button to move around.</p>
+      <div class="tools">${tools.map(([k, i, l]) => `<button class="tool ${t.tool === k ? 'on' : ''}" data-ttool="${k}"><span>${i}</span>${l}</button>`).join('')}</div>
+      ${t.tool === 'paint' || t.tool === 'bucket' ? `<label>Area</label><div class="trace-kinds">${kinds.map(([k, l, c]) => `<button class="${t.kind === k ? 'on' : ''}" data-tkind="${k}" title="${l}"><span class="sw" style="background:${c}"></span>${l}</button>`).join('')}</div>` : ''}
+      ${t.tool !== 'bucket' ? `<label>Brush size <span class="val" id="tsz-v">${t.size}</span></label><input type="range" id="tsz" min="1" max="40" step="1" value="${t.size}">` : '<p class="small muted" style="margin:8px 0 0">Click inside an area: everything joined to it, up to the lines, becomes the chosen area.</p>'}
+      <div class="row" style="margin-top:12px"><button id="t-undo" ${traceUndo.length ? '' : 'disabled'}>↶ Undo</button><button id="t-redo" ${traceRedo.length ? '' : 'disabled'}>↷ Redo</button></div>
+      <div class="row" style="margin-top:8px"><button class="primary" id="t-done">✓ Done tidying</button></div></div>`;
+  }
+  function bindTraceSide($s) {
+    side.querySelectorAll('[data-ttool]').forEach(b => b.onclick = () => { traceTool.tool = b.dataset.ttool; drawSide(); });
+    side.querySelectorAll('[data-tkind]').forEach(b => b.onclick = () => { traceTool.kind = b.dataset.tkind; drawSide(); });
+    if ($s('#tsz')) $s('#tsz').oninput = e => { traceTool.size = +e.target.value; $s('#tsz-v').textContent = e.target.value; };
+    $s('#t-undo').onclick = () => { if (!traceUndo.length) return; traceRedo.push({ fill: trace.fill.slice(), ink: trace.ink.slice(), classes: JSON.parse(JSON.stringify(trace.classes)) }); restoreTrace(traceUndo.pop()); drawSide(); };
+    $s('#t-redo').onclick = () => { if (!traceRedo.length) return; traceUndo.push({ fill: trace.fill.slice(), ink: trace.ink.slice(), classes: JSON.parse(JSON.stringify(trace.classes)) }); restoreTrace(traceRedo.pop()); drawSide(); };
+    $s('#t-done').onclick = () => setMode('pan');
+  }
 
   const apply = () => { vp.setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.k})`); drawPins(); drawOverlay(); };
   const fit = () => {
@@ -263,14 +416,16 @@ export function renderMap(main, id) {
     mode = md; measure = []; calib = [];
     if (md === 'draw') { selected = null; drawPins(); getArt().redraw(); }
     if (was === 'draw' && md !== 'draw') { artTool?.cancel(); overlay.innerHTML = ''; }
-    stage.classList.toggle('drawing', md === 'draw');
-    if (was === 'draw' || md === 'draw') drawSide();
+    stage.classList.toggle('drawing', md === 'draw' || md === 'trace');
+    if (md === 'trace' && !trace) { mode = 'pan'; md = 'pan'; }
+    if (was === 'draw' || md === 'draw' || was === 'trace' || md === 'trace') { if (md === 'trace') selected = null; drawSide(); applyLayers(); }
     main.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('active', b.dataset.mode === md));
     stage.classList.toggle('placing', md !== 'pan');
     drawOverlay(); updateInfo();
   }
 
   function drawSide() {
+    if (mode === 'trace') { side.innerHTML = traceSideHTML(); bindTraceSide(s2 => side.querySelector(s2)); return; }
     if (mode === 'draw') {
       const t = getArt();
       const paint = () => { side.innerHTML = t.panelHTML(); t.bindPanel(side.firstElementChild, paint); };
@@ -279,7 +434,7 @@ export function renderMap(main, id) {
     }
     const p = m.pins.find(x => x.id === selected);
     const entries = [...W().entries].sort((a, b) => a.name.localeCompare(b.name));
-    const others = W().maps.filter(x => x.id !== m.id);
+    const others = W().maps.filter(x => x.id !== m.id && !x.layerOf);
     const sub = p && getMap(p.submapId);
     side.innerHTML = p ? `
       <div class="card side-box city-card">
@@ -308,6 +463,7 @@ export function renderMap(main, id) {
           <button class="danger" id="p-del">Delete pin</button>
         </div>
       </div>` : `
+      ${layersHTML()}
       <div class="card side-box">
         <h4>Map</h4>
         <label>Name</label><input id="m-name" value="${esc(m.name)}">
@@ -345,6 +501,7 @@ export function renderMap(main, id) {
       side.querySelectorAll('[data-col]').forEach(b => b.onclick = () => { p.color = b.dataset.col; save(); drawPins(); drawSide(); });
       $s('#p-del').onclick = () => { m.pins = m.pins.filter(x => x !== p); selected = null; save(); drawPins(); drawSide(); };
     } else {
+      bindLayers($s);
       $s('#m-name').oninput = e => { m.name = e.target.value || 'Untitled map'; save(); };
       $s('#m-parent').onchange = e => { m.parentId = e.target.value; save(); };
       $s('#m-place').onchange = e => { m.placeId = e.target.value; save(); drawSide(); };
@@ -373,6 +530,16 @@ export function renderMap(main, id) {
   // ----- interaction -----
   let drag = null, drawing = false, spaceDown = false;
   svg.addEventListener('pointerdown', ev => {
+    if (mode === 'trace' && ev.button === 0 && !spaceDown && trace) {
+      svg.setPointerCapture(ev.pointerId); snapTrace();
+      const pt = toTrace(toMap(ev));
+      if (traceTool.tool === 'bucket') { traceBucket(trace, pt.x, pt.y, classFor(trace, traceTool.kind)); applyLayers(); saveTraceSoon(); drawSide(); return; }
+      traceStrokeAt = pt; traceStroke(trace, pt, pt, traceTool.size / 2, traceWhat()); applyLayers(); return;
+    }
+    if (mode === 'trace' && (ev.button === 1 || spaceDown)) {
+      ev.preventDefault(); svg.setPointerCapture(ev.pointerId);
+      drag = { sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y, moved: false, panOnly: true }; return;
+    }
     if (mode === 'draw' && ev.button === 0 && !spaceDown) {
       svg.setPointerCapture(ev.pointerId); drawing = true; getArt().down(ev); return;
     }
@@ -386,6 +553,7 @@ export function renderMap(main, id) {
     drag = { pinId: pinEl?.dataset.pin, sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y, moved: false, pin: mode === 'pan' && pinEl ? m.pins.find(p => p.id === pinEl.dataset.pin) : null };
   });
   svg.addEventListener('pointermove', ev => {
+    if (traceStrokeAt) { const pt = toTrace(toMap(ev)); traceStroke(trace, traceStrokeAt, pt, traceTool.size / 2, traceWhat()); traceStrokeAt = pt; applyLayers(); return; }
     if (drawing) { getArt().move(ev); return; }
     if (!drag) return;
     const dx = ev.clientX - drag.sx, dy = ev.clientY - drag.sy;
@@ -395,6 +563,7 @@ export function renderMap(main, id) {
     else { stage.classList.add('dragging'); view.x = drag.vx + dx; view.y = drag.vy + dy; apply(); if (viewLabel !== '🔍 Custom view') setLabel('🔍 Custom view'); }
   });
   svg.addEventListener('pointerup', ev => {
+    if (traceStrokeAt) { traceStrokeAt = null; saveTraceSoon(); drawSide(); return; }
     if (drawing) { drawing = false; getArt().up(ev); return; }
     if (!drag) return;
     const d = drag; drag = null;
@@ -503,6 +672,8 @@ export function renderMap(main, id) {
   const typing = () => /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
   const onKeyUp = e => { if (e.code === 'Space') { spaceDown = false; stage.classList.remove('space-pan'); } };
   const onKey = e => {
+    if (mode === 'trace' && e.code === 'Space' && !typing()) { e.preventDefault(); spaceDown = true; stage.classList.add('space-pan'); return; }
+    if (mode === 'trace' && (e.ctrlKey || e.metaKey) && /^[zy]$/i.test(e.key) && !typing()) { e.preventDefault(); side.querySelector(e.key.toLowerCase() === 'z' && !e.shiftKey ? '#t-undo' : '#t-redo')?.click(); return; }
     if (mode === 'draw' && e.code === 'Space' && !typing()) { e.preventDefault(); spaceDown = true; stage.classList.add('space-pan'); return; }
     if (mode === 'draw' && (e.key === 'Delete' || e.key === 'Backspace') && !typing()) { if (artTool?.deleteSelected()) drawSide(); return; }
     if (e.key === 'Escape' && !document.querySelector('.modal')) setMode('pan');
@@ -515,6 +686,7 @@ export function renderMap(main, id) {
   const ro = new ResizeObserver(() => { if (!view.inited) { view.inited = true; fit(); const p = m.pins.find(x => x.id === selected); if (p) centerOn(p.x, p.y); } });
   ro.observe(stage);
 
+  applyLayers(); loadTrace().then(() => { applyLayers(); if (mode !== 'draw' && mode !== 'trace') drawSide(); });
   setMode(keepDraw && keepDraw.id === id && Date.now() - keepDraw.t < 1500 ? 'draw' : 'pan');
   keepDraw = null;
   if (mode !== 'draw') drawSide();
