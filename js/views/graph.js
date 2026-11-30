@@ -154,6 +154,9 @@ export function render(main) {
   if (opt.mode === 'tree') return renderTree(main, { modeBar, onMode: (m, focus) => { opt.mode = m; savePrefs(); go(focus ? `#/graph?focus=${focus}` : '#/graph'); } });
   // the filter panel is made of folding sections; which ones are open is remembered
   opt.secs = opt.secs || { types: true, show: true, levels: true, rels: true, key: false };
+  // the filter panel floats over the web: full, shrunk to icons, or hidden behind a button; its width is yours to drag
+  if (!['full', 'mini', 'closed'].includes(opt.panel)) opt.panel = opt.panelPinned === false ? 'closed' : 'full';
+  opt.panelW = Math.max(170, Math.min(440, opt.panelW || 212));
   const sec = (key, title, body) => `<details class="wp-sec" data-sec="${key}" ${opt.secs[key] !== false ? 'open' : ''}><summary>${title}</summary><div class="wp-body">${body}</div></details>`;
   const relOpts = [['all', 'All relationships'], ['none', 'None (just the tree)'], ...Object.entries(REL_KINDS).map(([k, v]) => [k, v.label])];
   main.innerHTML = `
@@ -163,18 +166,19 @@ export function render(main) {
       <button id="relayout" title="Unpin everything and re-arrange">↺ Re-layout</button>
       <button class="primary" id="newnode">＋ New entry</button>
     </div>
-    <div class="web-body ${opt.panelPinned ? 'pinned' : ''}" id="wbody">
-      <aside class="web-panel" id="wpanel">
-        <div class="wp-head"><b>⚙️ Filters</b><span style="flex:1"></span>
-          <button class="icon small" id="wp-pin" title="${opt.panelPinned ? 'Fold the filters away (more room for the web)' : 'Keep the filters open beside the web'}">${opt.panelPinned ? '⇤' : '📌'}</button>
-          <button class="icon small" id="wp-close" title="Close">✕</button></div>
-        <div class="wp-scroll">
-          ${sec('types', 'Entry types', `<div class="wp-list">${Object.entries(TYPES).map(([k, t]) => `<button class="chip ${hidden.has(k) ? '' : 'on'}" style="--tc:${t.color}" data-type="${k}">${t.icon} ${t.plural}</button>`).join('')}</div>`)}
-          <div id="wopts"></div>
-          ${sec('key', 'Key & tips', '<div id="legend" class="wp-legend"></div>')}
-        </div>
-      </aside>
+    <div class="web-body" id="wbody">
       <div class="graph-stage" id="stage"><canvas id="cv"></canvas>
+        <aside class="web-panel ${opt.panel}" id="wpanel" style="--wpw:${opt.panelW}px">
+          <div class="wp-head"><b class="wp-lab">⚙️ Filters</b><span class="wp-lab" style="flex:1"></span>
+            <button class="icon small" id="wp-mini" title="${opt.panel === 'mini' ? 'Expand the filters' : 'Shrink to icons'}">${opt.panel === 'mini' ? '⇥' : '⇤'}</button>
+            <button class="icon small wp-lab" id="wp-close" title="Hide the filters">✕</button></div>
+          <div class="wp-scroll">
+            ${sec('types', 'Entry types', `<div class="wp-list">${Object.entries(TYPES).map(([k, t]) => `<button class="chip ${hidden.has(k) ? '' : 'on'}" style="--tc:${t.color}" data-type="${k}" title="${t.plural}"><span class="wp-ic">${t.icon}</span><span class="wp-lab">${t.plural}</span></button>`).join('')}</div>`)}
+            <div id="wopts"></div>
+            ${sec('key', 'Key & tips', '<div id="legend" class="wp-legend"></div>')}
+          </div>
+          <div class="wp-resize" id="wp-resize" title="Drag to make the filters wider or narrower"></div>
+        </aside>
         <button class="wp-open" id="wp-open" title="Filters: entry types, master nodes, levels, relationships">⚙️ Filters</button>
         <div class="graph-card hidden" id="card"></div>
         <div class="graph-hint hidden" id="hint"></div>
@@ -186,7 +190,7 @@ export function render(main) {
   const ctx = cv.getContext('2d');
   const view = { x: 0, y: 0, k: 1, inited: false };
   let W_ = 0, H_ = 0, alpha = 1, hover = null, hoverLink = null, raf, selected = focusQ && getEntry(focusQ) ? focusQ : null;
-  let nodes = [], links = [], tree = [], byId = {}, kidsOf = {};
+  let nodes = [], links = [], tree = [], byId = {}, kidsOf = {}, wpanelReady = false;
   let fam = null; // family-tree layout
   let linkMode = null; // { from: node, x, y }
   const pinned = pinnedStore();
@@ -200,14 +204,14 @@ export function render(main) {
       wopts.querySelector('#ffocus').onchange = e => { opt.famFocus = e.target.value; rebuild(); fitFamily(); };
       return;
     }
-    const tog = (k, on, label, tip) => `<button class="wp-toggle ${on ? 'on' : ''}" data-o="${k}" title="${tip}"><span class="wp-sw"></span>${label}</button>`;
+    const tog = (k, on, label, tip) => `<button class="wp-toggle ${on ? 'on' : ''}" data-o="${k}" title="${label.replace(/^\S+ /, '')}: ${tip}"><span class="wp-sw"></span><span class="wp-lab">${label}</span></button>`;
     wopts.innerHTML = sec('show', 'Show', `${tog('masters', opt.masters, '◎ Master nodes', 'A centre node for the world, a node for each entry type, and every entry hanging off its type')}
         ${tog('nest', opt.nest, '⤷ Places inside places', 'Towns inside realms, realms inside planets… as sub-nodes')}
         ${tog('mentions', showMentions, '@ Mentions', 'Dashed lines wherever one entry mentions another')}`)
       + sec('levels', 'Levels', `<div class="depth-ctl" title="How many levels of sub-nodes to show (towns inside realms inside planets…)">
         <button class="icon small" id="dminus" title="Show one level less">−</button><b id="depthv"></b><button class="icon small" id="dplus" title="Show one level more">+</button></div>
         <select id="djump" title="Jump straight to a level" style="margin-top:6px"></select>`)
-      + sec('rels', 'Relationships', `<select id="relf">${relOpts.map(([k, l]) => `<option value="${k}" ${opt.rel === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`);
+      + sec('rels', 'Relationships', `<button class="icon small wp-expand wp-mini-only" title="Relationships — open the filters to choose">🔗</button><select id="relf">${relOpts.map(([k, l]) => `<option value="${k}" ${opt.rel === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`);
     wopts.querySelectorAll('[data-o]').forEach(b => b.onclick = () => {
       const k = b.dataset.o;
       if (k === 'mentions') showMentions = !showMentions; else opt[k] = !opt[k];
@@ -219,6 +223,7 @@ export function render(main) {
     wopts.querySelector('#dplus').onclick = () => setDepth(Math.min(opt.depth, maxLvl) + 1);
     wopts.querySelector('#djump').onchange = e => setDepth(+e.target.value);
     depthUI();
+    if (wpanelReady) syncSecs();
   }
   // the level controls: − and + step one level at a time, the list jumps straight to any level
   function depthUI() {
@@ -244,15 +249,33 @@ export function render(main) {
       <div class="muted legend-help"><b>Right-click</b> anything for options<br><b>Shift + drag</b> node → node to connect<br>Double-click a place to open its map<br>Double-click a master node to fold it</div>`;
   }
 
-  // the panel: pinned beside the web, or folded away behind the ⚙️ Filters button and opened over the web
-  const wbody = main.querySelector('#wbody'), wpanel = main.querySelector('#wpanel');
-  const setPanel = open => { wbody.classList.toggle('open', open); };
-  main.querySelector('#wp-open').onclick = () => setPanel(!wbody.classList.contains('open'));
-  main.querySelector('#wp-close').onclick = () => { if (opt.panelPinned) { opt.panelPinned = false; wbody.classList.remove('pinned'); savePrefs(); pinBtn(); } setPanel(false); };
-  const pinBtn = () => { const b = main.querySelector('#wp-pin'); b.textContent = opt.panelPinned ? '⇤' : '📌'; b.title = opt.panelPinned ? 'Fold the filters away (more room for the web)' : 'Keep the filters open beside the web'; };
-  main.querySelector('#wp-pin').onclick = () => { opt.panelPinned = !opt.panelPinned; wbody.classList.toggle('pinned', opt.panelPinned); setPanel(false); savePrefs(); pinBtn(); };
-  stage.addEventListener('pointerdown', () => { if (!opt.panelPinned) setPanel(false); });
-  wpanel.addEventListener('toggle', e => { const d = e.target.closest?.('.wp-sec'); if (d) { opt.secs[d.dataset.sec] = d.open; savePrefs(); } }, true);
+  // the panel: full, shrunk to icons (like the sidebar), or hidden behind ⚙️ Filters
+  const wpanel = main.querySelector('#wpanel');
+  const setPanel = st => {
+    opt.panel = st; savePrefs();
+    wpanel.classList.remove('full', 'mini', 'closed'); wpanel.classList.add(st);
+    const mb = main.querySelector('#wp-mini'); mb.textContent = st === 'mini' ? '⇥' : '⇤'; mb.title = st === 'mini' ? 'Expand the filters' : 'Shrink to icons';
+    syncSecs(); placeCard();
+  };
+  // shrunk to icons, every section shows; full, each keeps the open/closed state you gave it
+  let syncing = false;
+  const syncSecs = () => { syncing = true; wpanel.querySelectorAll('.wp-sec').forEach(d => { d.open = opt.panel === 'mini' ? true : opt.secs[d.dataset.sec] !== false; }); setTimeout(() => { syncing = false; }); };
+  // the details card sits just right of the panel so they never overlap
+  const placeCard = () => { const w = opt.panel === 'full' ? opt.panelW : opt.panel === 'mini' ? 58 : 0; stage.style.setProperty('--wp-off', (w ? w + 20 : 12) + 'px'); };
+  main.querySelector('#wp-open').onclick = () => setPanel('full');
+  main.querySelector('#wp-close').onclick = () => setPanel('closed');
+  main.querySelector('#wp-mini').onclick = () => setPanel(opt.panel === 'mini' ? 'full' : 'mini');
+  // in the icon strip, anything without its own job (a section heading, the level list) opens the full panel
+  wpanel.addEventListener('click', e => { if (opt.panel === 'mini' && e.target.closest('.wp-sec > summary, .wp-expand')) { e.preventDefault(); setPanel('full'); } });
+  main.querySelector('#wp-resize').addEventListener('pointerdown', e => {
+    e.preventDefault(); const h = e.currentTarget; h.setPointerCapture(e.pointerId); const x0 = e.clientX, w0 = opt.panelW;
+    const mv = ev => { opt.panelW = Math.max(170, Math.min(Math.min(440, stage.clientWidth - 120), w0 + ev.clientX - x0)); wpanel.style.setProperty('--wpw', opt.panelW + 'px'); placeCard(); };
+    const up = () => { h.removeEventListener('pointermove', mv); h.removeEventListener('pointerup', up); savePrefs(); };
+    h.addEventListener('pointermove', mv); h.addEventListener('pointerup', up);
+  });
+  placeCard();
+  wpanel.addEventListener('toggle', e => { const d = e.target.closest?.('.wp-sec'); if (d && !syncing && opt.panel !== 'mini') { opt.secs[d.dataset.sec] = d.open; savePrefs(); } }, true);
+  syncSecs(); wpanelReady = true;
   main.querySelectorAll('[data-type]').forEach(b => b.onclick = () => { hidden.has(b.dataset.type) ? hidden.delete(b.dataset.type) : hidden.add(b.dataset.type); b.classList.toggle('on'); rebuild(); alpha = Math.max(alpha, 0.6); });
   main.querySelectorAll('[data-wm]').forEach(b => b.onclick = () => {
     if (b.dataset.wm === 'tree') { opt.mode = 'tree'; savePrefs(); rerender(); return; }
