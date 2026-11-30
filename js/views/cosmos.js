@@ -486,7 +486,7 @@ export function render(main) {
       const drawEntry = () => {
         const ent = getEntry(d.entryId);
         if (ent) {
-          $('#echip').innerHTML = `<span class="chip big"><span class="type-dot" style="--tc:${typeColor(ent.type)}"></span>${TYPES[ent.type]?.icon || ''} ${esc(ent.name)}<button type="button" data-unent title="Unlink">✕</button></span>`;
+          $('#echip').innerHTML = `<span class="chip big"><span class="type-dot" style="--tc:${typeColor(ent.type)}"></span>${TYPES[ent.type]?.ih || ''} ${esc(ent.name)}<button type="button" data-unent title="Unlink">✕</button></span>`;
           $('#esearch').classList.add('hidden'); return;
         }
         $('#esearch').classList.remove('hidden');
@@ -498,7 +498,7 @@ export function render(main) {
       const searchEntries = () => {
         const q = $('#esearch').value.trim().toLowerCase(), nm = $('#bn').value.trim();
         const hits = w.entries.filter(e => !q || e.name.toLowerCase().includes(q)).sort((a, b) => a.name.localeCompare(b.name)).slice(0, 8);
-        $('#eres').innerHTML = hits.map(e => `<button type="button" class="pick-row" data-linkent="${e.id}"><span class="type-dot" style="--tc:${typeColor(e.type)}"></span><span>${TYPES[e.type]?.icon || ''} ${esc(e.name)}<small>${esc(TYPES[e.type]?.label || '')}</small></span></button>`).join('')
+        $('#eres').innerHTML = hits.map(e => `<button type="button" class="pick-row" data-linkent="${e.id}"><span class="type-dot" style="--tc:${typeColor(e.type)}"></span><span>${TYPES[e.type]?.ih || ''} ${esc(e.name)}<small>${esc(TYPES[e.type]?.label || '')}</small></span></button>`).join('')
           + `<button type="button" class="pick-row new" data-newent>＋ Create a new entry${(q || nm) ? ` “${esc($('#esearch').value.trim() || nm)}”` : ''}</button>`;
         $('#eres').classList.remove('hidden');
       };

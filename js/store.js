@@ -32,7 +32,10 @@ export function applyCategories(w = state.world) {
   for (const k of Object.keys(_types)) delete _types[k];
   for (const c of (w && Array.isArray(w.categories) && w.categories.length ? w.categories : defaultCategories()).filter(c => !RETIRED.includes(c.key))) {
     const d = DEFAULT_TYPES[c.key];
-    _types[c.key] = { label: c.label || d?.label || c.key, plural: c.plural || c.label || d?.plural || c.key, icon: c.icon || d?.icon || '🏷️',
+    const icon = c.icon || d?.icon || '🏷️';
+    // ih: the icon as HTML — your own picture if you gave the category one, otherwise its emoji (icon stays the emoji, for plain text)
+    _types[c.key] = { label: c.label || d?.label || c.key, plural: c.plural || c.label || d?.plural || c.key, icon, img: c.img || '',
+      ih: c.img ? `<img class="ic-img" src="${c.img}" alt="">` : icon,
       color: d && (!c.hex || c.hex === d.hex) ? d.color : (c.hex || '#9aa0b4'), hex: c.hex || d?.hex || '#9aa0b4', fields: Array.isArray(c.fields) ? c.fields : (d?.fields || []), custom: !d };
   }
 }

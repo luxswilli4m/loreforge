@@ -1314,7 +1314,7 @@ body.player-view #main-wrap { grid-column: 1 / -1; }
 .wp-resize:hover, .wp-resize:active { background: var(--accent); opacity: .5; }
 .wp-mini-only { display: none; }
 /* shrunk to icons: no headings, no labels — hover anything for its name */
-.web-panel.mini .wp-lab, .web-panel.mini [data-sec="key"], .web-panel.mini #djump, .web-panel.mini #relf { display: none; }
+.web-panel.mini .wp-lab, .web-panel.mini [data-sec="key"], .web-panel.mini #djump, .web-panel.mini #relf, .web-panel.mini [data-sec="layout"] { display: none; }
 .web-panel.mini .wp-head { justify-content: center; padding: 8px 0 4px; }
 .web-panel.mini .wp-sec > summary { display: none; }
 .web-panel.mini .wp-sec { border-top: 1px solid rgb(255 255 255 / .06); }
@@ -1339,3 +1339,6 @@ body.player-view #main-wrap { grid-column: 1 / -1; }
 .icon-pop-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; max-height: 240px; overflow-y: auto; }
 .icon-pop-grid button { padding: 4px 0; font-size: 1.25em; justify-content: center; border: 0; background: transparent; border-radius: 6px; }
 .icon-pop-grid button:hover { background: var(--bg-3); }
+.ic-img { width: 1.15em; height: 1.15em; object-fit: cover; border-radius: 4px; vertical-align: -0.2em; display: inline-block; }
+.big .ic-img { width: 1em; height: 1em; }
+.cat-note { margin: 10px 0 0; line-height: 1.5; }

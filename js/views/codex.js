@@ -11,7 +11,7 @@ import * as library from './library.js';
 const state = { mode: 'az', q: '', off: new Set(), collapsed: new Set() };
 
 const KINDS = [
-  ...Object.entries(TYPES).map(([k, t]) => ({ k, label: t.plural, icon: t.icon, color: t.color })),
+  ...Object.entries(TYPES).map(([k, t]) => ({ k, label: t.plural, icon: t.ih, color: t.color })),
   { k: 'journal', label: 'Journals', icon: '✒️', color: 'var(--muted)' },
   { k: 'quest', label: 'Quests', icon: '🧭', color: 'var(--accent)' },
   { k: 'session', label: 'Sessions', icon: '🎲', color: 'var(--accent)' },

@@ -100,7 +100,7 @@ export function newConnectedDialog(src, onDone) {
   openModal(`<h2>New entry connected to ${esc(src.name)}</h2>
     <label>Name</label><input id="nn" autofocus placeholder="e.g. The Gull’s Lament">
     <label>Type</label>
-    <div class="filters" id="nt">${Object.entries(TYPES).map(([k, t]) => `<button class="chip ${k === type ? 'on' : ''}" style="--tc:${t.color}" data-t="${k}">${t.icon} ${t.label}</button>`).join('')}</div>
+    <div class="filters" id="nt">${Object.entries(TYPES).map(([k, t]) => `<button class="chip ${k === type ? 'on' : ''}" style="--tc:${t.color}" data-t="${k}">${t.ih} ${t.label}</button>`).join('')}</div>
     <label>${esc(src.name)} is…</label>
     <input id="nl" list="nl-s" placeholder="e.g. owns, ally of, lives in"><datalist id="nl-s">${REL_SUGGESTIONS.map(s => `<option value="${s}">`).join('')}</datalist>
     <label>One-line summary (optional)</label><input id="ns">
@@ -146,6 +146,8 @@ export function addNoteDialog(ent, onDone) {
 
 // ---------- the web ----------
 const ROOT = '__root', TN = t => '__t:' + t;
+const iconImgs = new Map();
+const iconImg = src => { if (!iconImgs.has(src)) { const im = new Image(); im.src = src; iconImgs.set(src, im); } return iconImgs.get(src); };
 
 export function render(main) {
   const w = W();
@@ -156,7 +158,8 @@ export function render(main) {
   // the Universe tree is its own page; switching to or from it redraws the whole view
   if (opt.mode === 'tree') return renderTree(main, { modeBar, onMode: (m, focus) => { opt.mode = m; savePrefs(); go(focus ? `#/graph?focus=${focus}` : '#/graph'); } });
   // the filter panel is made of folding sections; which ones are open is remembered
-  opt.secs = opt.secs || { types: true, show: true, levels: true, rels: true, key: false };
+  opt.secs = opt.secs || { types: true, show: true, levels: true, layout: true, rels: true, key: false };
+  if (opt.secs.layout == null) opt.secs.layout = true;
   // the filter panel floats over the web: full, shrunk to icons, or hidden behind a button; its width is yours to drag
   if (!['full', 'mini', 'closed'].includes(opt.panel)) opt.panel = opt.panelPinned === false ? 'closed' : 'full';
   opt.panelW = Math.max(170, Math.min(440, opt.panelW || 212));
@@ -178,7 +181,7 @@ export function render(main) {
             <button class="icon small" id="wp-mini" title="${opt.panel === 'mini' ? 'Expand the filters' : 'Shrink to icons'}">${opt.panel === 'mini' ? '⇥' : '⇤'}</button>
             <button class="icon small wp-lab" id="wp-close" title="Hide the filters">✕</button></div>
           <div class="wp-scroll">
-            ${sec('types', 'Entry types', `<div class="wp-list">${Object.entries(TYPES).map(([k, t]) => `<button class="chip ${hidden.has(k) ? '' : 'on'}" style="--tc:${t.color}" data-type="${k}" title="${t.plural} — click to show or hide, right-click for more"><span class="wp-ic">${t.icon}</span><span class="wp-lab">${t.plural}</span></button>`).join('')}
+            ${sec('types', 'Entry types', `<div class="wp-list">${Object.entries(TYPES).map(([k, t]) => `<button class="chip ${hidden.has(k) ? '' : 'on'}" style="--tc:${t.color}" data-type="${k}" title="${t.plural} — click to show or hide, right-click for more"><span class="wp-ic">${t.ih}</span><span class="wp-lab">${t.plural}</span></button>`).join('')}
               <button class="wp-edit" id="wp-cats" title="Edit the categories: rename, change icons and colours, add or remove types"><span class="wp-ic">✏️</span><span class="wp-lab">Edit categories…</span></button></div>`)}
             <div id="wopts"></div>
             ${sec('key', 'Key & tips', '<div id="legend" class="wp-legend"></div>')}
@@ -217,6 +220,10 @@ export function render(main) {
       + sec('levels', 'Levels', `<div class="depth-ctl" title="How many levels of sub-nodes to show (towns inside realms inside planets…)">
         <button class="icon small" id="dminus" title="Show one level less">−</button><b id="depthv"></b><button class="icon small" id="dplus" title="Show one level more">+</button></div>
         <select id="djump" title="Jump straight to a level" style="margin-top:6px"></select>`)
+      + sec('layout', 'Layout', `<label style="margin-top:0">Spread <span class="val" id="wsp-v">${Math.round((opt.spread || 1) * 100)}%</span></label>
+        <input type="range" id="wsp" min="0.4" max="2.5" step="0.05" value="${opt.spread || 1}" title="How far apart everything spreads">
+        <div class="row" style="gap:6px;margin-top:6px"><button class="small" id="wsp-centre" title="Centre the web on the world">⌖ Centre</button><button class="small" id="wsp-fit">⤢ Fit</button></div>
+        <p class="muted small" style="margin:6px 0 0">Right-click any node with sub-nodes → <b>Spread of its sub-nodes…</b> to spread just that branch.${Object.keys(opt.nodeSpread || {}).length ? ` <a href="#" id="wsp-reset">Reset ${Object.keys(opt.nodeSpread).length} branch spread${Object.keys(opt.nodeSpread).length > 1 ? 's' : ''}</a>` : ''}</p>`)
       + sec('rels', 'Relationships', `<button class="icon small wp-expand wp-mini-only" title="Relationships — open the filters to choose">🔗</button><select id="relf">${relOpts.map(([k, l]) => `<option value="${k}" ${opt.rel === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`);
     wopts.querySelectorAll('[data-o]').forEach(b => b.onclick = () => {
       const k = b.dataset.o;
@@ -224,6 +231,12 @@ export function render(main) {
       drawOpts(); rebuild(); alpha = 1;
     });
     wopts.querySelector('#relf').onchange = e => { opt.rel = e.target.value; rebuild(); alpha = 1; };
+    const wsp = wopts.querySelector('#wsp');
+    wsp.oninput = () => { if (opt.frozen) main.querySelector('#freeze')?.click(); opt.spread = +wsp.value; wopts.querySelector('#wsp-v').textContent = Math.round(wsp.value * 100) + '%'; alpha = Math.max(alpha, 0.7); };
+    wsp.onchange = () => savePrefs();
+    wopts.querySelector('#wsp-centre').onclick = () => { const rt = byId[ROOT]; if (rt) { rt.x = 0; rt.y = 0; } view.x = W_ / 2; view.y = H_ / 2; alpha = Math.max(alpha, 0.4); };
+    wopts.querySelector('#wsp-fit').onclick = () => fit();
+    const rs = wopts.querySelector('#wsp-reset'); if (rs) rs.onclick = e => { e.preventDefault(); opt.nodeSpread = {}; savePrefs(); alpha = 1; drawOpts(); };
     const setDepth = v => { opt.depth = v >= maxLvl ? 99 : Math.max(1, v); rebuild(); alpha = Math.max(alpha, 0.6); };
     wopts.querySelector('#dminus').onclick = () => setDepth(Math.min(opt.depth, maxLvl) - 1);
     wopts.querySelector('#dplus').onclick = () => setDepth(Math.min(opt.depth, maxLvl) + 1);
@@ -420,7 +433,7 @@ export function render(main) {
     for (const l of tree) { l.s.sib = l.t.vk; l.s.par = l.t; }
     // visible descendants: a family's whole size, so deep trees (continents → realms → towns) get room too
     for (const n of nodes) { let p = n.par; for (let i = 0; p && i < 40; i++, p = p.par) p.vd++; }
-    for (const n of nodes) { n.ancs = new Set(); let p = n.par; for (let i = 0; p && i < 40; i++, p = p.par) n.ancs.add(p.id); }
+    for (const n of nodes) { n.ancs = new Set(); let p = n.par; for (let i = 0; p && i < 40; i++, p = p.par) n.ancs.add(p.id); n.depth = n.ancs.size; }
     alpha = Math.max(alpha, 0.5);
     drawLegend(); drawCard();
   }
@@ -565,6 +578,7 @@ export function render(main) {
       ctx.globalAlpha = 1; ctx.strokeStyle = accent(); ctx.lineWidth = 2.5 / sk; ctx.setLineDash([6 / sk, 4 / sk]);
       ctx.beginPath(); ctx.moveTo(linkMode.from.x, linkMode.from.y); ctx.lineTo(linkMode.x, linkMode.y); ctx.stroke(); ctx.setLineDash([]);
     }
+    const labels = [];
     for (const n of nodes) {
       ctx.globalAlpha = near && !near.has(n.id) ? 0.18 : 1;
       const r = R(n), col = nodeColor(n);
@@ -574,7 +588,9 @@ export function render(main) {
         ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, Math.PI * 2); ctx.fillStyle = halo(); ctx.fill();
         ctx.lineWidth = 3; ctx.strokeStyle = col; ctx.stroke();
         ctx.font = `${n.virt === 'root' ? 28 : 20}px "Segoe UI Emoji","Apple Color Emoji",sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillStyle = textCol(); ctx.fillText(n.virt === 'root' ? '🌍' : TYPES[n.type].icon, n.x, n.y + 1);
+        const pic = n.virt === 'type' && TYPES[n.type]?.img ? iconImg(TYPES[n.type].img) : null;
+        if (pic?.complete && pic.naturalWidth) { const s2 = r * 1.25; ctx.save(); ctx.beginPath(); ctx.arc(n.x, n.y, r - 2, 0, Math.PI * 2); ctx.clip(); ctx.drawImage(pic, n.x - s2 / 2, n.y - s2 / 2, s2, s2); ctx.restore(); }
+        else { ctx.fillStyle = textCol(); ctx.fillText(n.virt === 'root' ? '🌍' : TYPES[n.type].icon, n.x, n.y + 1); }
         ctx.textBaseline = 'alphabetic';
       } else {
         ctx.fillStyle = col;
@@ -591,15 +607,23 @@ export function render(main) {
         ctx.fillStyle = accent(); ctx.beginPath(); ctx.roundRect(bx - tw / 2, by - 9 / sk, tw, 18 / sk, 9 / sk); ctx.fill();
         ctx.fillStyle = '#1b1408'; ctx.textAlign = 'center'; ctx.fillText(txt, bx, by + 4 / sk);
       }
-      let big = n.virt === 'root' ? 15 : n.virt === 'type' ? 13.5 : 12.5;
-      // a name in a crowded ring starts smaller and grows back to full size as you zoom in; tiny ones wait until you do
+      // names: bigger the higher up the tree a node is (and the more it holds), smaller further down
+      const lvl = Math.max(0, (n.depth || 0) - (opt.masters ? 2 : 0));
+      let big = n.virt === 'root' ? 16 : n.virt === 'type' ? 14 : Math.max(9.5, 13.5 - lvl * 1.1) + Math.min(2.5, Math.log2(1 + (n.vd || 0)) * 0.55);
       const focusN = n === hover || n.id === selected;
-      if (!n.virt && !focusN && (n.sib || 0) > 10) {
-        const f = Math.min(1, Math.max(0.55, 10 / n.sib * 1.6) * Math.max(1, view.k));
-        big *= f;
-        if (big * Math.min(1, sk) < 4.5) { continue; }
-      }
-      ctx.font = `${n.virt || focusN ? 700 : 500} ${big / sk}px Inter, sans-serif`;
+      // a name in a crowded ring starts smaller and grows back to full size as you zoom in
+      if (!n.virt && !focusN && (n.sib || 0) > 10) big *= Math.min(1, Math.max(0.55, 10 / n.sib * 1.6) * Math.max(1, view.k));
+      // zoomed out, small names fade and then wait until you zoom in; the big ones stay readable
+      let fade = 1;
+      if (!focusN && !n.virt) { const onScreen = big * sk; if (onScreen < 5.5) continue; fade = Math.min(1, (onScreen - 5.5) / 2.5); }
+      labels.push({ n, big, focusN, col, r, fade, a: ctx.globalAlpha, pri: n.virt === 'root' ? 99 : n.virt === 'type' ? 90 : 50 - lvl * 5 + Math.min(20, n.vd || 0) + (focusN ? 200 : 0) });
+    }
+    // draw the names last, the most important on top, so a parent's name is never hidden under its children
+    labels.sort((a, b) => a.pri - b.pri);
+    for (const L of labels) {
+      const { n, big, focusN, col, r } = L;
+      ctx.globalAlpha = L.a * L.fade;
+      ctx.font = `${n.virt || focusN || (n.vd || 0) > 3 ? 700 : 500} ${big / sk}px Inter, sans-serif`;
       ctx.textAlign = 'center';
       const ty = n.y + r + (n.virt ? 20 : 14) / sk;
       const label = n.virt === 'type' ? `${n.name} · ${n.total}` : n.name;
@@ -890,7 +914,7 @@ export function render(main) {
   }
   function newHere(p, type = 'character') {
     openModal(`<h2>New entry</h2><label>Name</label><input id="hn" autofocus>
-      <div class="filters" style="margin-top:10px" id="ht">${Object.entries(TYPES).map(([k, t]) => `<button class="chip ${k === type ? 'on' : ''}" style="--tc:${t.color}" data-t="${k}">${t.icon} ${t.label}</button>`).join('')}</div>
+      <div class="filters" style="margin-top:10px" id="ht">${Object.entries(TYPES).map(([k, t]) => `<button class="chip ${k === type ? 'on' : ''}" style="--tc:${t.color}" data-t="${k}">${t.ih} ${t.label}</button>`).join('')}</div>
       <div class="modal-actions"><button data-a="no">Cancel</button><button class="primary" data-a="yes">Create</button></div>`, m => {
       m.querySelector('#ht').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (b) { type = b.dataset.t; m.querySelectorAll('[data-t]').forEach(x => x.classList.toggle('on', x === b)); } });
       const done = () => {

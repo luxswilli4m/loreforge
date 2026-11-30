@@ -322,7 +322,7 @@ export function renderMap(main, id) {
   }
   function viewItems() {
     const { tops, leaves, box } = regionTree();
-    const pinItem = ({ p, ent, name }) => ({ icon: ent ? (ent.type === 'location' ? kindIcon(ent) : TYPES[ent.type]?.icon || '📍') : '📍', label: name || p.label || ent?.name || 'Pin', note: ent && ent.type === 'location' ? kindOf(ent) : ent ? TYPES[ent.type]?.label : '',
+    const pinItem = ({ p, ent, name }) => ({ icon: ent ? (ent.type === 'location' ? kindIcon(ent) : TYPES[ent.type]?.ih || '📍') : '📍', label: name || p.label || ent?.name || 'Pin', note: ent && ent.type === 'location' ? kindOf(ent) : ent ? TYPES[ent.type]?.label : '',
       act: () => { flyTo(p.x, p.y, p.x, p.y); setLabel(`${kindIcon(ent || {})} ${name || ent?.name || p.label}`); setTimeout(() => pulse(p.x, p.y), 430); } });
     const sortPins = arr => arr.sort((a, b) => (SETTLE.test(kindOf(b.ent)) - SETTLE.test(kindOf(a.ent))) || (/capital/i.test(kindOf(b.ent)) - /capital/i.test(kindOf(a.ent))) || (a.name || a.ent?.name || '').localeCompare(b.name || b.ent?.name || ''));
     const plural = k => !k ? 'Places' : /y$/i.test(k) ? k.slice(0, -1) + 'ies' : /s$/i.test(k) ? k : k + 's';

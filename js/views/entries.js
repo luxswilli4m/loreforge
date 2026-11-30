@@ -19,7 +19,7 @@ export function renderList(main, type) {
       <button class="primary" id="new">＋ New entry</button></div>
     <div class="filters">
       <a class="chip ${!type ? 'on' : ''}" href="#/entries">All (${w.entries.length})</a>
-      ${Object.entries(TYPES).map(([k, t]) => `<a class="chip ${type === k ? 'on' : ''}" style="--tc:${t.color};text-decoration:none" href="#/entries/${k}">${t.icon} ${esc(t.plural)} (${w.entries.filter(e => e.type === k).length})</a>`).join('')}
+      ${Object.entries(TYPES).map(([k, t]) => `<a class="chip ${type === k ? 'on' : ''}" style="--tc:${t.color};text-decoration:none" href="#/entries/${k}">${t.ih} ${esc(t.plural)} (${w.entries.filter(e => e.type === k).length})</a>`).join('')}
       <button class="chip ghost" id="cats" title="Add, remove, rename or restyle the categories (the World Web's master nodes)">✎ Categories</button>
     </div>
     ${type === 'location' ? (() => { const ks = [...new Set(w.entries.filter(e => e.type === 'location').map(e => placeKind(e).trim()).filter(Boolean))]; const rank = k => { const i = PLACE_KINDS.findIndex(([n]) => n.toLowerCase() === k.toLowerCase()); return i < 0 ? 99 : i; }; ks.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)); if (listFilter.kind && !ks.includes(listFilter.kind)) listFilter.kind = '';
@@ -37,7 +37,7 @@ export function renderList(main, type) {
       .filter(e => !q || (e.name + ' ' + e.summary + ' ' + e.tags.join(' ')).toLowerCase().includes(q))
       .sort((a, b) => a.name.localeCompare(b.name));
     main.querySelector('#list').innerHTML = items.length ? `<div class="grid">${items.map(cardHTML).join('')}</div>`
-      : `<div class="empty"><div class="big">${type ? TYPES[type].icon : '📚'}</div>Nothing here yet.</div>`;
+      : `<div class="empty"><div class="big">${type ? TYPES[type].ih : '📚'}</div>Nothing here yet.</div>`;
   };
   const drawTags = () => {
     const el = main.querySelector('#tags'); if (!el) return;
@@ -60,12 +60,13 @@ export function renderList(main, type) {
 // a grid of icons that suit a fantasy world, plus room to paste or type any other emoji
 const CAT_ICONS = ['🧙', '🧝', '🧛', '🧟', '🤴', '👸', '🥷', '🧚', '🏰', '🏯', '🏛️', '⛪', '🏘️', '🏙️', '🗺️', '🌍', '🪐', '🌌', '⭐', '🌙', '⚜️', '🛡️', '⚔️', '🗡️', '🏹', '🪓', '🔱', '👑', '💍', '💎', '📿', '🔮', '🪄', '🧪', '📜', '📖', '📚', '🕯️', '🗝️', '⚱️',
   '🐉', '🐲', '🦄', '🐺', '🦅', '🐍', '🕷️', '🦇', '🐙', '🦂', '🌲', '🌋', '⛰️', '🏔️', '🌊', '🔥', '⚡', '❄️', '☠️', '💀', '👁️', '🎭', '⚖️', '💰', '⚓', '⛵', '🐎', '🍺', '🎲', '🏷️', '🧭', '⏳', '🧩', '🌿', '🍄', '🌹', '🕸️', '🪦', '🗿', '🧿'];
-function iconPicker(anchor, onPick) {
+function iconPicker(anchor, onPick, hasImg = false) {
   document.querySelector('.icon-pop')?.remove();
   const pop = document.createElement('div'); pop.className = 'icon-pop';
   pop.innerHTML = `<div class="icon-pop-grid">${CAT_ICONS.map(ic => `<button type="button" data-ic="${ic}">${ic}</button>`).join('')}</div>
     <div class="row" style="gap:6px;margin-top:8px;align-items:center"><input id="ic-own" maxlength="4" placeholder="Any emoji" style="width:90px;text-align:center"><button type="button" class="small" id="ic-use">Use it</button></div>
-    <p class="muted small" style="margin:6px 0 0">Tip: on Windows press <kbd>Win</kbd> + <kbd>.</kbd> for every emoji.</p>`;
+    <p class="muted small" style="margin:6px 0 0">Tip: on Windows press <kbd>Win</kbd> + <kbd>.</kbd> for every emoji.</p>
+    <div class="row" style="gap:6px;margin-top:8px"><button type="button" class="small" id="ic-upload">🖼️ Use my own picture…</button>${hasImg ? '<button type="button" class="small" id="ic-clear">Back to an emoji</button>' : ''}</div>`;
   document.body.append(pop);
   const r = anchor.getBoundingClientRect();
   Object.assign(pop.style, { left: Math.min(innerWidth - pop.offsetWidth - 10, r.left) + 'px', top: Math.min(innerHeight - pop.offsetHeight - 10, r.bottom + 6) + 'px' });
@@ -74,6 +75,15 @@ function iconPicker(anchor, onPick) {
   setTimeout(() => document.addEventListener('pointerdown', out, true));
   pop.addEventListener('click', e => {
     const b = e.target.closest('[data-ic]'); if (b) { onPick(b.dataset.ic); close(); }
+    if (e.target.id === 'ic-upload') {
+      // shrunk to a small square picture kept with the category, so it shows instantly everywhere
+      pickFile('image/*').then(f => { if (!f) return; const url = URL.createObjectURL(f), im = new Image();
+        im.onload = () => { const c = document.createElement('canvas'); c.width = c.height = 96; const g = c.getContext('2d'), k = Math.max(96 / im.width, 96 / im.height);
+          g.drawImage(im, (96 - im.width * k) / 2, (96 - im.height * k) / 2, im.width * k, im.height * k); URL.revokeObjectURL(url); onPick(null, c.toDataURL('image/png')); close(); };
+        im.onerror = () => toast('Couldn’t read that picture'); im.src = url; });
+      return;
+    }
+    if (e.target.id === 'ic-clear') { onPick(anchor.dataset.emoji || '🏷️', null); close(); return; }
     if (e.target.id === 'ic-use') { const v = pop.querySelector('#ic-own').value.trim(); if (v) { onPick(v); close(); } }
   });
   pop.querySelector('#ic-own').addEventListener('keydown', e => { if (e.key === 'Enter') pop.querySelector('#ic-use').click(); });
@@ -88,7 +98,7 @@ export function categoriesDialog(onDone) {
     const core = CORE_TYPES.includes(c.key), n = count(c.key);
     return `<div class="cat-row" data-i="${i}">
       <div class="cat-move"><button class="icon small" data-a="up" ${i ? '' : 'disabled'} title="Move up">▲</button><button class="icon small" data-a="down" ${i < cats.length - 1 ? '' : 'disabled'} title="Move down">▼</button></div>
-      <button type="button" class="cat-icon" data-a="icon" title="Choose an icon">${esc(c.icon)}</button>
+      <button type="button" class="cat-icon" data-a="icon" data-emoji="${esc(c.icon)}" title="Choose an icon">${c.img ? `<img class="ic-img" src="${c.img}" alt="">` : esc(c.icon)}</button>
       <input data-f="label" value="${esc(c.label)}" placeholder="Name (one)" title="Name for one entry, e.g. Faction">
       <input data-f="plural" value="${esc(c.plural)}" placeholder="Name (many)" title="Name for the group, e.g. Factions">
       <input type="color" data-f="hex" value="${esc(c.hex || '#9aa0b4')}" title="Colour">
@@ -99,8 +109,9 @@ export function categoriesDialog(onDone) {
   };
   openModal(`<h2>Categories</h2>
     <p class="muted small">These are the World Bible's categories and the master nodes of the World Web — a new one shows up as a master node straight away. Click an icon to change it, rename them, recolour or reorder them, or add your own. Renaming never breaks links: entries keep their place in the web.</p>
-    <div class="cat-row cat-head"><span></span><span>Icon</span><span>Name for one</span><span>Name for many</span><span>Colour</span><span>Details each new entry starts with</span><span></span><span></span></div>
+    <div class="cat-row cat-head"><span></span><span>Icon</span><span>Name for one</span><span title="The plural, used for groups: World Bible tabs, filters and master nodes">Name for many (plural)</span><span>Colour</span><span title="See the note below">Starting fields</span><span></span><span></span></div>
     <div id="cat-list" class="cat-list"></div>
+    <p class="muted small cat-note"><b>Name for one / many:</b> “Character” is used for a single entry (“New character”, the type on an entry), “Characters” for groups (World Bible tabs, the Filters panel, master nodes). <b>Starting fields:</b> the details a new entry of this category comes with, ready to fill in — e.g. every new Character starts with Race, Role, Age… You can still add or remove fields on any entry. Mostly they’re for your notes, but a few names are read by the app: a Location’s <i>Kind</i> places it in the Universe tree and on maps (Planet, Continent, Realm, Town…), and the Story Forge fills in <i>Race, Role, Age, Alignment, Status</i>. Changing this list only affects new entries.</p>
     <div class="row" style="gap:8px;margin-top:10px"><button id="cat-add">＋ Add a category</button><button id="cat-reset" class="ghost">↺ Back to the defaults</button></div>
     <div class="modal-actions"><button data-a="no">Cancel</button><button class="primary" data-a="save">Save</button></div>`, m => {
     m.classList.add('modal-wide');
@@ -111,7 +122,7 @@ export function categoriesDialog(onDone) {
     list.addEventListener('click', e => {
       const b = e.target.closest('[data-a]'), r = e.target.closest('.cat-row'); if (!b || !r) return;
       const i = +r.dataset.i, a = b.dataset.a;
-      if (a === 'icon') { iconPicker(b, ic => { cats[i].icon = ic; b.textContent = ic; }); return; }
+      if (a === 'icon') { iconPicker(b, (ic, img) => { if (img) cats[i].img = img; else { cats[i].icon = ic; delete cats[i].img; } b.innerHTML = img ? `<img class="ic-img" src="${img}" alt="">` : esc(ic); }, !!cats[i].img); return; }
       if (a === 'up' || a === 'down') { const j = a === 'up' ? i - 1 : i + 1; [cats[i], cats[j]] = [cats[j], cats[i]]; draw(); }
       if (a === 'del') {
         const c = cats[i], n = count(c.key);
@@ -155,7 +166,7 @@ export function newEntryDialog(type = 'character', after) {
   openModal(`<h2>New entry</h2>
     <label>Name</label><div class="row"><input id="n" autofocus placeholder="e.g. Captain Mira Vex"><button class="shrink" id="sugg" title="Suggest a name">🎲</button></div>
     <label>Type</label>
-    <div class="filters">${Object.entries(TYPES).map(([k, t]) => `<button class="chip ${k === (type || 'character') ? 'on' : ''}" style="--tc:${t.color}" data-t="${k}">${t.icon} ${t.label}</button>`).join('')}</div>
+    <div class="filters">${Object.entries(TYPES).map(([k, t]) => `<button class="chip ${k === (type || 'character') ? 'on' : ''}" style="--tc:${t.color}" data-t="${k}">${t.ih} ${t.label}</button>`).join('')}</div>
     <div class="modal-actions"><button data-a="no">Cancel</button><button class="primary" data-a="yes">Create</button></div>`, m => {
     let t = type || 'character';
     m.addEventListener('click', e => {
@@ -191,7 +202,7 @@ export function readHTML(e, compact = false) {
     <div>
       ${e.image ? `<img class="entry-hero" ${A.src(e.image)} alt="">` : ''}
       ${typeBadge(e.type)}
-      ${ancestorsOf(e).length ? `<div class="place-trail">${ancestorsOf(e).map(a => `<a href="#/entry/${a.id}">${TYPES[a.type]?.icon || ''} ${esc(a.name)}</a>`).join(' <span>›</span> ')} <span>›</span></div>` : ''}
+      ${ancestorsOf(e).length ? `<div class="place-trail">${ancestorsOf(e).map(a => `<a href="#/entry/${a.id}">${TYPES[a.type]?.ih || ''} ${esc(a.name)}</a>`).join(' <span>›</span> ')} <span>›</span></div>` : ''}
       <h1 style="margin-top:4px">${esc(e.name)}</h1>
       ${e.summary ? `<p class="muted" style="font-size:1.1em;font-style:italic">${md(e.summary).replace(/^<p>|<\/p>$/g, '')}</p>` : ''}
       <div class="prose">${md(e.body) || '<p class="muted">No description yet.</p>'}</div>

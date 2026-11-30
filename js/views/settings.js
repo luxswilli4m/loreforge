@@ -114,7 +114,7 @@ async function buildWiki() {
     const rels = w.relations.filter(r => r.from === e.id || r.to === e.id);
     const fields = e.fields.filter(f => f.v);
     return `<article id="e-${e.id}" style="--tc:${TYPES[e.type].hex}">
-      <div class="badge">${TYPES[e.type].icon} ${TYPES[e.type].label}</div><h2>${esc(e.name)}</h2>
+      <div class="badge">${TYPES[e.type].ih} ${TYPES[e.type].label}</div><h2>${esc(e.name)}</h2>
       ${e.image ? `<img src="${pic(e.image)}" alt="">` : ''}
       ${e.summary ? `<p class="sum">${esc(e.summary)}</p>` : ''}
       ${fields.length ? `<table>${fields.map(f => `<tr><td>${esc(f.k)}</td><td>${fix(md(f.v).replace(/^<p>|<\/p>$/g, ''))}</td></tr>`).join('')}</table>` : ''}

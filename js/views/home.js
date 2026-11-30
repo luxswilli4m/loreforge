@@ -67,7 +67,7 @@ export function render(main) {
     ${w.description ? `<p class="muted" style="max-width:75ch">${esc(w.description)}</p>` : ''}
     <p><span class="muted">Today in-world:</span> <b>${esc(formatDate(cal.current, true))}</b></p>
     <div class="stats">
-      ${counts.map(c => `<a class="card stat" href="#/entries/${c.t}" style="text-decoration:none;color:inherit"><b style="color:${TYPES[c.t].color}">${c.n}</b>${TYPES[c.t].icon} ${TYPES[c.t].plural}</a>`).join('')}
+      ${counts.map(c => `<a class="card stat" href="#/entries/${c.t}" style="text-decoration:none;color:inherit"><b style="color:${TYPES[c.t].color}">${c.n}</b>${TYPES[c.t].ih} ${TYPES[c.t].plural}</a>`).join('')}
       <a class="card stat" href="#/maps" style="text-decoration:none;color:inherit"><b>${w.maps.length}</b>🗺️ Maps</a>
       <a class="card stat" href="#/campaign" style="text-decoration:none;color:inherit"><b>${w.sessions.length}</b>🎲 Sessions</a>
     </div>

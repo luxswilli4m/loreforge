@@ -280,7 +280,7 @@ export function render(main) {
   const clock = () => !c.started ? '—' : hms(((c.elapsed || 0) + (c.runFrom ? Date.now() - c.runFrom : 0)) / 1000);
   function rowHTML(x) {
     const e = getEntry(x.entryId), pct = x.maxHp ? Math.max(0, Math.min(100, x.hp / x.maxHp * 100)) : 0, st = status(x);
-    const pic = e?.image ? `<img ${A.src(e.image)} alt="">` : `<span>${x.lair ? '🏰' : x.side === 'ally' ? '🛡️' : x.side === 'neutral' ? '🙂' : (TYPES[e?.type]?.icon || '👹')}</span>`;
+    const pic = e?.image ? `<img ${A.src(e.image)} alt="">` : `<span>${x.lair ? '🏰' : x.side === 'ally' ? '🛡️' : x.side === 'neutral' ? '🙂' : (TYPES[e?.type]?.ih || '👹')}</span>`;
     const isTurn = x.id === c.turnId;
     return `<div class="cb-row ${x.side} ${isTurn ? 'turn' : ''} ${x.id === focus ? 'focus' : ''} ${x.maxHp && x.hp <= 0 ? 'down' : ''} ${x.dead ? 'dead' : ''} ${x.hidden ? 'hid' : ''}" data-id="${x.id}" draggable="true">
       <div class="cb-grip" title="Drag to change the order">⋮⋮</div>
