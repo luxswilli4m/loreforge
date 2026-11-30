@@ -164,6 +164,7 @@ export function render(main) {
       ${modeBar}
       <input id="find" placeholder="Find a node…" style="max-width:200px">
       <button id="freeze" title="${opt.frozen ? 'Let the web settle itself again' : 'Hold everything where it is: unfolding only places the new nodes, dragging moves a node and its branch'}">${opt.frozen ? '▶ Unfreeze' : '⏸ Freeze'}</button>
+      <button id="arrange" title="Centre the web on the world and set how far apart everything spreads">⌖ Arrange</button>
       <button id="relayout" title="Unpin everything and re-arrange">↺ Re-layout</button>
       <button class="primary" id="newnode">＋ New entry</button>
     </div>
@@ -406,9 +407,9 @@ export function render(main) {
     }
     for (const l of [...links, ...tree]) { l.s.deg++; l.t.deg++; }
     // how many sub-nodes each node is showing: big families get a wider ring, and sit further from their own parent
-    for (const n of nodes) n.vk = 0;
+    for (const n of nodes) { n.vk = 0; n.par = null; }
     for (const l of tree) l.t.vk++;
-    for (const l of tree) l.s.sib = l.t.vk;
+    for (const l of tree) { l.s.sib = l.t.vk; l.s.par = l.t; }
     alpha = Math.max(alpha, 0.5);
     drawLegend(); drawCard();
   }
@@ -429,6 +430,15 @@ export function render(main) {
   }
 
   const R = n => n.virt === 'root' ? 34 : n.virt === 'type' ? 24 : 7 + Math.min(14, Math.sqrt(n.desc || 0) * 2.4 + Math.min(4, n.deg * 0.8));
+  // ---------- spacing ----------
+  // a steady 0–1 number per node, so each one keeps its own distance from its parent between visits
+  const jit = id => { let h = 2166136261; for (let i = 0; i < id.length; i++) { h ^= id.charCodeAt(i); h = Math.imul(h, 16777619); } return ((h >>> 0) % 1000) / 1000; };
+  const spreadOf = n => (opt.spread || 1) * ((opt.nodeSpread || {})[n.id] || 1);
+  // the ring a node's children sit on: wide enough for each name, times the overall and per-node spread
+  const ring = n => (n.virt === 'root' ? 240 : Math.max(n.virt === 'type' ? 110 : 70, (n.vk || 0) * 30 / (2 * Math.PI) * 0.8 + 40)) * spreadOf(n);
+  // big families stagger their children over several distances (some close in, some further out) instead of one thin ring
+  const reach = (child, par) => ring(par) * ((par.vk || 0) > 8 ? 0.55 + 0.65 * jit(child.id) : 0.9 + 0.2 * jit(child.id));
+  const outer = n => ring(n) * ((n.vk || 0) > 8 ? 1.2 : 1.1);
   function tick() {
     if (opt.frozen && alpha < 0.03 && fresh.size) fresh.clear();
     if (opt.mode === 'web' && alpha > 0.005 && !(opt.frozen && !fresh.size)) {
@@ -441,7 +451,8 @@ export function render(main) {
           if (d2 < 1) { dx = Math.random() - 0.5; dy = Math.random() - 0.5; }
           d2 = Math.max(d2, 400);
           const big = (a.virt ? 3 : 1 + Math.min(2, (a.vk || 0) / 12)) * (b.virt ? 3 : 1 + Math.min(2, (b.vk || 0) / 12));
-          const f = 5200 * Math.min(big, 4) / d2 * alpha, d = Math.sqrt(d2);
+          const sp = opt.spread || 1;
+          const f = 5200 * sp * sp * Math.min(big, 4) / d2 * alpha, d = Math.sqrt(d2);
           dx /= d; dy /= d;
           a.vx -= dx * f; a.vy -= dy * f; b.vx += dx * f; b.vy += dy * f;
         }
@@ -449,11 +460,22 @@ export function render(main) {
       for (const l of tree) {
         // the ring a node's children sit on grows with how many there are (room for each label around it),
         // and a node with a big ring of its own is pushed further out from its parent so the rings don't collide
-        const ring = n => n.virt === 'root' ? 240 : Math.max(n.virt === 'type' ? 110 : 70, (n.vk || 0) * 30 / (2 * Math.PI) + 40);
-        const rest = ring(l.t) + (l.s.vk ? ring(l.s) * 0.85 : 0);
+        const rest = reach(l.s, l.t) + (l.s.vk ? outer(l.s) * 0.85 : 0);
         const dx = l.t.x - l.s.x, dy = l.t.y - l.s.y, d = Math.hypot(dx, dy) || 1;
         const f = (d - rest) / d * 0.06 * alpha;
         l.s.vx += dx * f; l.s.vy += dy * f; l.t.vx -= dx * f * 0.4; l.t.vy -= dy * f * 0.4;
+      }
+      for (const h of nodes) {
+        if ((h.vk || 0) < 6) continue;
+        const R0 = outer(h) + 26;
+        for (const n of nodes) {
+          if (n === h || n.par === h || h.par === n) continue;
+          const dx = n.x - h.x, dy = n.y - h.y, d = Math.hypot(dx, dy) || 1;
+          if (d >= R0) continue;
+          const f = (R0 - d) / d * 0.08 * alpha;
+          if (!n.fixed) { n.vx += dx * f; n.vy += dy * f; }
+          if (!h.fixed) { h.vx -= dx * f * 0.5; h.vy -= dy * f * 0.5; }
+        }
       }
       for (const l of links) {
         const dx = l.t.x - l.s.x, dy = l.t.y - l.s.y, d = Math.hypot(dx, dy) || 1;
@@ -788,6 +810,7 @@ export function render(main) {
     contextMenu(x, y, [
       { header: `${t.icon} ${t.plural}` },
       ...(node ? [{ icon: collapsed.has(node.id) ? '⊕' : '⊖', label: collapsed.has(node.id) ? 'Unfold' : 'Fold away its entries', action: () => toggleFold(node.id) }] : []),
+      ...(node?.vk ? [{ icon: '↔', label: `Spread of its ${node.vk} entries…`, action: () => nodeSpreadPop(node, x, y) }] : []),
       { icon: '📚', label: `Open ${t.plural} in the World Bible`, action: () => go(`#/entries/${type}`) },
       { icon: '＋', label: `New ${t.label.toLowerCase()}…`, action: () => { if (off) { hidden.delete(type); syncChips(); } newHere(at || centre(), type); } },
       off ? { icon: '👁️', label: `Show ${t.plural}`, action: () => { hidden.delete(type); syncChips(); savePrefs(); rebuild(); alpha = Math.max(alpha, 0.6); } }
@@ -807,6 +830,7 @@ export function render(main) {
       ...(mh ? [{ icon: '🗺️', label: 'Open its map', action: () => go(mh) }] : []),
       { icon: '🗂️', label: 'Open in side panel', action: () => { const a = document.createElement('a'); a.href = `#/entry/${e.id}`; document.body.appendChild(a); a.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true })); a.remove(); } },
       { icon: '✎', label: 'Edit', action: () => go(`#/entry/${e.id}/edit`) },
+      ...(n.vk ? [{ icon: '↔', label: `Spread of its ${n.vk} sub-nodes…`, action: () => nodeSpreadPop(n, x, y) }] : []),
       '-',
       { icon: '🔗', label: 'Connect to…', hint: 'click a node', action: () => startLink(n) },
       { icon: '🔎', label: 'Connect to (search)…', action: () => pickEntryDialog(`Connect ${e.name} to…`, e.id, t => connectDialog(e.id, t.id, rebuild)) },
@@ -972,6 +996,48 @@ export function render(main) {
   const onKey = e => { if (e.key === 'Escape' && linkMode) endLink(); };
   document.addEventListener('keydown', onKey);
 
+  // a small floating slider box, under a button or at the cursor
+  function sliderPop(x, y, title, value, min, max, onInput, extra = '', onExtra) {
+    document.querySelector('.spread-pop')?.remove();
+    const pop = document.createElement('div'); pop.className = 'spread-pop';
+    pop.innerHTML = `<div class="row" style="align-items:center"><b style="flex:1">${esc(title)}</b><button class="icon small" data-x>✕</button></div>
+      <div class="slider-row"><span>Close</span><input type="range" min="${min}" max="${max}" step="0.05" value="${value}"><span>Far</span></div>
+      <div class="sp-val">${Math.round(value * 100)}%</div>${extra}`;
+    document.body.append(pop);
+    Object.assign(pop.style, { left: Math.min(innerWidth - pop.offsetWidth - 10, x) + 'px', top: Math.min(innerHeight - pop.offsetHeight - 10, y) + 'px' });
+    const inp = pop.querySelector('input');
+    inp.oninput = () => { pop.querySelector('.sp-val').textContent = Math.round(inp.value * 100) + '%'; onInput(+inp.value); };
+    inp.onchange = () => savePrefs();
+    pop.addEventListener('click', e => { if (e.target.closest('[data-x]')) close(); else if (e.target.dataset.act) onExtra?.(e.target.dataset.act, inp, pop); });
+    const outside = e => { if (!pop.contains(e.target) && !e.target.closest('#arrange')) close(); };
+    function close() { pop.remove(); document.removeEventListener('pointerdown', outside, true); }
+    setTimeout(() => document.addEventListener('pointerdown', outside, true));
+    return pop;
+  }
+  // Arrange: centre the world node, then spread everything closer or further with one slider
+  main.querySelector('#arrange').onclick = e => {
+    if (opt.mode !== 'web') return;
+    if (opt.frozen) setFrozen(false);
+    const root = byId[ROOT]; if (root) { root.x = 0; root.y = 0; }
+    view.x = W_ / 2 - (root ? 0 : 0) * view.k; view.y = H_ / 2; alpha = Math.max(alpha, 0.8);
+    if (document.querySelector('.spread-pop')) return document.querySelector('.spread-pop').remove();
+    const r = e.currentTarget.getBoundingClientRect();
+    sliderPop(r.left, r.bottom + 6, 'Spread', opt.spread || 1, 0.4, 2.5, v => { opt.spread = v; alpha = Math.max(alpha, 0.7); },
+      `<div class="row" style="gap:6px;margin-top:8px"><button class="small" data-act="centre">⌖ Centre again</button><button class="small" data-act="fit">⤢ Fit all</button>${Object.keys(opt.nodeSpread || {}).length ? '<button class="small" data-act="reset">Reset node spreads</button>' : ''}</div>`,
+      (act, inp, pop) => {
+        if (act === 'centre') { const rt = byId[ROOT]; if (rt) { rt.x = 0; rt.y = 0; } view.x = W_ / 2; view.y = H_ / 2; alpha = Math.max(alpha, 0.5); }
+        if (act === 'fit') fit();
+        if (act === 'reset') { opt.nodeSpread = {}; savePrefs(); alpha = 1; pop.querySelector('[data-act=reset]')?.remove(); }
+      });
+  };
+  // right-click a node: how far its own sub-nodes spread
+  function nodeSpreadPop(n, x, y) {
+    if (opt.frozen) setFrozen(false);
+    opt.nodeSpread = opt.nodeSpread || {};
+    sliderPop(x, y, `Spread of ${n.virt ? n.name : n.e.name}’s sub-nodes`, opt.nodeSpread[n.id] || 1, 0.3, 3, v => { if (Math.abs(v - 1) < 0.03) delete opt.nodeSpread[n.id]; else opt.nodeSpread[n.id] = v; alpha = Math.max(alpha, 0.6); },
+      '<div class="row" style="margin-top:8px"><button class="small" data-act="reset">Back to normal</button></div>',
+      (act, inp, pop) => { if (act === 'reset') { delete opt.nodeSpread[n.id]; inp.value = 1; pop.querySelector('.sp-val').textContent = '100%'; savePrefs(); alpha = Math.max(alpha, 0.6); } });
+  }
   const freezeBtn = main.querySelector('#freeze');
   const setFrozen = f => { opt.frozen = f; savePrefs(); freezeBtn.textContent = f ? '▶ Unfreeze' : '⏸ Freeze'; freezeBtn.classList.toggle('on', f); freezeBtn.title = f ? 'Let the web settle itself again' : 'Hold everything where it is: unfolding only places the new nodes, dragging moves a node and its branch'; if (!f) alpha = Math.max(alpha, 0.4); else fresh.clear(); };
   freezeBtn.classList.toggle('on', !!opt.frozen);
