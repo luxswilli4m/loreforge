@@ -89,7 +89,7 @@ export function initShortcuts({ isTyping, modalOpen, page }) {
     const typing = isTyping(), plain = !/Ctrl|Alt/.test(combo) || combo === 'Ctrl+Z' || combo === 'Ctrl+Y' || combo === 'Ctrl+Shift+Z';
     // inside a text box, plain keys type (and Ctrl+Z / Ctrl+Y undo the typing, like Word)
     if (typing && (plain || ['Delete', 'Backspace', 'Enter'].includes(combo))) return;
-    if (modalOpen() && !['search', 'help'].includes(byKey[0][0])) return;
+    if (modalOpen() && !['search', 'help', 'back'].includes(byKey[0][0])) return;
     const here = page();
     const a = byKey.find(x => x[4] && x[4] === here) || byKey.find(x => !x[4]);
     if (!a) return;

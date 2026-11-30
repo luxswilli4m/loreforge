@@ -369,6 +369,7 @@ export function render(main) {
       { header: b.name },
       { icon: '✎', label: 'Edit…', action: () => bodyDialog(b) },
       ...(hasScience(b) ? [{ icon: '🔭', label: 'Science…', hint: 'size, orbit, moons', action: () => scienceDialog(b, () => { drawSide(); poke++; }) }] : []),
+      ...(['planet', 'gasgiant', 'dwarf'].includes(b.kind) ? [{ icon: '🌡', label: 'Climate & weather…', action: () => go(`#/climate/${b.id}`) }] : []),
       { icon: '🌙', label: 'Add a moon', action: () => addSatellite(b, 'moon') },
       ...(b.kind === 'star' ? [{ icon: '🪐', label: 'Add a world orbiting it', action: () => addSatellite(b, 'planet') }] : []),
       { icon: '🔗', label: 'Connect to…', hint: 'portal, route, orbit', action: () => linkDialog(null, b.id) },

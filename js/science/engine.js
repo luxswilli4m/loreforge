@@ -123,12 +123,12 @@ export function leapRules(daysPerYear) {
 // ---------- templates ----------
 // distance-dependent templates place the world by its star's brightness, so they suit any sun
 export const TEMPLATES = {
-  earth: { label: 'Earth-like', v: { radiusKm: 6371, densityGcc: 5.51, dayHours: 24, tiltDeg: 23.4, ecc: 0.017, locked: false, shape: 'sphere' }, hz: 0.47 },
-  desert: { label: 'Desert world', v: { radiusKm: 5600, densityGcc: 5.1, dayHours: 31, tiltDeg: 11, ecc: 0.06, locked: false, shape: 'sphere' }, hz: 0.12 },
-  ice: { label: 'Ice world', v: { radiusKm: 6900, densityGcc: 4.9, dayHours: 20, tiltDeg: 34, ecc: 0.03, locked: false, shape: 'sphere' }, hz: 0.98 },
+  earth: { label: 'Earth-like', v: { radiusKm: 6371, densityGcc: 5.51, dayHours: 24, tiltDeg: 23.4, ecc: 0.017, locked: false, shape: 'sphere' }, hz: 0.1 },
+  desert: { label: 'Desert world', v: { radiusKm: 5600, densityGcc: 5.1, dayHours: 31, tiltDeg: 11, ecc: 0.06, locked: false, shape: 'sphere' }, hz: -0.12 },
+  ice: { label: 'Ice world', v: { radiusKm: 6900, densityGcc: 4.9, dayHours: 20, tiltDeg: 34, ecc: 0.03, locked: false, shape: 'sphere' }, hz: 0.15 },
   ocean: { label: 'Ocean world', v: { radiusKm: 7400, densityGcc: 4.4, dayHours: 22, tiltDeg: 18, ecc: 0.01, locked: false, shape: 'sphere' }, hz: 0.55 },
-  super: { label: 'Super-Earth', v: { radiusKm: 9800, densityGcc: 6.2, dayHours: 18, tiltDeg: 21, ecc: 0.04, locked: false, shape: 'sphere' }, hz: 0.5 },
-  locked: { label: 'Tidally locked', v: { radiusKm: 6000, densityGcc: 5.3, tiltDeg: 0, ecc: 0.01, locked: true, shape: 'sphere' }, hz: 0.35 },
+  super: { label: 'Super-Earth', v: { radiusKm: 9800, densityGcc: 6.2, dayHours: 18, tiltDeg: 21, ecc: 0.04, locked: false, shape: 'sphere' }, hz: 0.2 },
+  locked: { label: 'Tidally locked', v: { radiusKm: 6000, densityGcc: 5.3, tiltDeg: 0, ecc: 0.01, locked: true, shape: 'sphere' }, hz: 0.1 },
   giant: { label: 'Gas giant', v: { radiusKm: 69911, densityGcc: 1.33, dayHours: 10, tiltDeg: 3, ecc: 0.05, locked: false, shape: 'sphere' }, au: 5.2 },
   disc: { label: 'Disc world (Free)', mode: 'free', v: { shape: 'disc', radiusKm: 10000, thicknessKm: 600, dayHours: 24, tiltDeg: 0, locked: false } },
 };

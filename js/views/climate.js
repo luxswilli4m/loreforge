@@ -1,0 +1,293 @@
+// 🌡 Climate, seasons & weather for a planet: a draggable temperature curve, seasons with notes, and a year of weather.
+import { W, save, uid, fromDayIndex, dayIndex, daysBeforeYear, monthDays, convertDate } from '../store.js';
+import { esc, toast, sliderHTML, bindSlider, tipHTML, bindTips, confirmDialog, contextMenu } from '../util.js';
+import * as E from '../science/engine.js';
+import * as C from '../science/climate.js';
+import { scienceDialog, worldFacts } from '../science/panel.js';
+import { climateOf, modeFor, curves, seasonsOf, yearInfo, weatherYear, lockDay, worldsWithClimate, run, SEASON_COLOURS } from '../science/climateData.js';
+
+const MODE_NOTE = {
+  science: '🔬 <b>Science mode</b>: the curve follows physics exactly. Switch the planet to Guided in its 🔭 Science panel to drag it.',
+  guided: '🧭 <b>Guided</b>: physics draws the curve; drag any point to change it (right-click a handle to remove it).',
+  free: '✨ <b>Free</b>: physics is off. Set an average and a swing, then drag the curve into any shape.',
+};
+const latFmt = v => v === 0 ? 'Equator' : `${Math.abs(v)}° ${v > 0 ? 'N' : 'S'}`;
+
+export function render(main, id) {
+  const all = worldsWithClimate();
+  if (!all.length) {
+    main.innerHTML = `<div class="page-head"><h1>🌡 Climate & weather</h1></div><div class="empty"><div class="big">🌡</div><p>Climate belongs to a planet. Add a world in the <a href="#/cosmos">Cosmos</a> first, then open its 🔭 Science panel.</p></div>`;
+    return;
+  }
+  const b = all.find(x => x.id === id) || all.find(x => x.sci?.climate) || all[0];
+  const c = climateOf(b), yi = yearInfo(b), cal = yi.cal;
+  const w = W();
+  let wxYear = (() => { if (!cal) return 1; const cur = cal.id === 'main' ? w.calendar.current : convertDate(w.calendar.current, 'main', cal); return +cur?.year || 1; })();
+  let pickedDay = null;
+
+  // ---- date helpers in the planet's own calendar ----
+  const N = () => yi.len(wxYear);
+  const dateOf = t => { const n = Math.min(N() - 1, Math.max(0, Math.floor(t * N()))); if (!cal) return `Day ${n + 1}`; const d = fromDayIndex(daysBeforeYear(cal, wxYear) + n, cal); return `${d.day} ${cal.months[d.month]?.name || ''}`; };
+  const monthTicks = () => { if (!cal) return []; let acc = 0; const out = []; const len = N(); cal.months.forEach((m, i) => { const n = monthDays(cal, wxYear, i); if (n) out.push({ t: acc / len, name: m.name, inter: m.inter }); acc += n; }); return out; };
+
+  const draw = () => {
+    const mode = modeFor(b), locked = b.sci.v.locked, F = worldFacts(b), seasons = seasonsOf(b);
+    main.innerHTML = `
+      <div class="page-head"><h1>🌡 Climate & weather</h1>
+        <select id="cl-world" style="width:auto">${all.map(x => `<option value="${x.id}" ${x === b ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
+        <span style="flex:1"></span>
+        <a class="btn" href="#/cosmos">← Cosmos</a><button id="cl-sci">🔭 ${esc(b.name)} · Science</button><button class="icon" data-tip-show="climate" title="How this works">?</button></div>
+      ${tipHTML('climate', 'A year of weather, worked out from the sky', `<p>The curve is the daily high (warm line) and low (cool line) through ${esc(b.name)}’s year at the latitude you choose, worked out from its tilt, orbit, suns, oceans and air. The shaded band is how far a day can stray. Coloured strips along the top are the seasons: drag their edges to move them. In <b>Guided</b> mode, drag the peak, the trough or any point on a line to reshape it; right-click a handle to remove it.</p><p>Below, give each season its notes and its weather odds — like a 90% chance of rain and spells that last 4 days — and a whole year’s weather is rolled out day by day. Lock the days you’ve played so rerolling never changes them.</p>`)}
+      <p class="cl-mode">${MODE_NOTE[mode]}</p>
+      ${locked ? `<div class="card"><h3>Tidally locked</h3><p>${esc(b.name)} always shows the same face to its sun, so it has no seasons and no days: the sunward side bakes, the far side freezes, and a ring of twilight runs between them. Its weather is ruled by the endless wind from the hot side to the cold.</p>
+        ${F.temp ? `<p class="muted">Average across the planet with Earth-like air: about ${E.fmt(F.temp.withAir, 0)} °C. The sunward point could be far hotter, the night side far colder.</p>` : ''}</div>` : `
+      <div class="cl-top">
+        <section class="card cl-controls">
+          <h4>Where and what</h4>
+          ${sliderHTML({ id: 'cl-lat', label: 'Latitude shown', min: -90, max: 90, step: 1, value: c.lat ?? 45, fmt: latFmt, ends: ['South pole', 'North pole'] })}
+          ${mode === 'free' ? `${sliderHTML({ id: 'cl-base', label: 'Average temperature', min: -60, max: 60, step: 1, value: c.freeBase, fmt: v => v + ' °C' })}${sliderHTML({ id: 'cl-swing', label: 'Summer–winter swing', min: 0, max: 80, step: 1, value: c.freeSwing, fmt: v => v + ' °C' })}` : `
+          ${sliderHTML({ id: 'cl-ocean', label: 'Oceans', min: 0, max: 1, step: 0.05, value: c.ocean, fmt: v => v < 0.15 ? 'Bone dry' : v < 0.4 ? 'Mostly land' : v < 0.75 ? 'Earth-like' : 'Ocean world', ends: ['Dry: big swings', 'Wet: gentle'], title: 'Water stores heat: more ocean softens summers and winters' })}
+          ${sliderHTML({ id: 'cl-air', label: 'Heat trapped by the air', min: 0, max: 150, step: 1, value: c.greenhouseK, fmt: v => v === 33 ? 'Earth-like (+33 °C)' : `+${v} °C`, ends: ['Thin air', 'Thick, Venus-like'] })}
+          ${sliderHTML({ id: 'cl-alb', label: 'Reflectivity', min: 0.05, max: 0.9, step: 0.01, value: c.albedo, fmt: v => v === 0.3 ? 'Earth-like (30%)' : Math.round(v * 100) + '%', ends: ['Dark rock', 'Bright cloud and ice'] })}`}
+          ${sliderHTML({ id: 'cl-mid', label: 'Northern midsummer', min: 0, max: 0.999, step: 0.001, value: c.midsummer ?? 0.47, fmt: dateOf, title: 'When the north tilts most towards the sun' })}
+          ${mode !== 'free' && +b.sci.v.ecc > 0.001 ? sliderHTML({ id: 'cl-peri', label: 'Closest to the sun', min: 0, max: 0.999, step: 0.001, value: c.closest ?? 0, fmt: dateOf, title: 'When the oval orbit brings it nearest its sun' }) : ''}
+          ${mode !== 'free' ? `<h4 style="margin-top:12px">Effects</h4><div class="cl-fx">${[['tilt', 'Tilt seasons'], ...(+b.sci.v.ecc > 0.001 ? [['orbit', 'Oval-orbit seasons']] : []), ...(F.second ? [['second', 'Second sun']] : []), ['ocean', 'Ocean softening'], ['air', 'Heat-trapping air']].map(([k, l]) => `<label><input type="checkbox" data-fx="${k}" ${c.effects[k] !== false ? 'checked' : ''}> ${l}</label>`).join('')}</div>` : ''}
+          ${mode !== 'science' && c.handles.length ? `<button class="small" id="cl-reset" style="margin-top:10px">↺ Undo my changes to the curve</button>` : ''}
+        </section>
+        <section class="card cl-chart-card">
+          <div class="cl-chart" id="cl-chart"><canvas></canvas><div class="tl-tip hidden" id="cl-tip"></div></div>
+          <div class="cl-stats" id="cl-stats"></div>
+        </section>
+      </div>
+      <section class="card"><div class="row" style="align-items:center;gap:8px"><h3 style="margin:0">Seasons</h3><span class="muted small">${seasons.length} in ${esc(b.name)}’s year · times are in ${cal ? esc(cal.name || 'its calendar') : 'days of its orbit'}</span><span style="flex:1"></span>
+        <button class="small" id="cl-suggest" title="Space the seasons evenly, with the coldest in the middle of the first">✨ Line up with the curve</button><button class="small" id="cl-addseason">＋ Season</button></div>
+        <div class="cl-seasons">${seasons.map((s, i) => `<div class="cl-season" data-si="${i}">
+          <input type="color" data-sf="color" value="${esc(s.color || SEASON_COLOURS[i % SEASON_COLOURS.length])}">
+          <input data-sf="name" value="${esc(s.name)}" class="cl-sname">
+          <label>starts <input type="number" data-sf="startDay" min="1" max="${N()}" value="${Math.floor(s.start * N()) + 1}"> <span class="muted small">${esc(dateOf(s.start))}</span></label>
+          <label title="Chance that any day this season is wet">🌧 <input type="number" data-sf="rain" min="0" max="100" value="${s.rain ?? 35}">%</label>
+          <label title="How many days a wet spell lasts on average">spells <input type="number" data-sf="spell" min="1" max="60" step="0.5" value="${s.spell ?? 2}"> days</label>
+          <label title="How far a day can stray from the curve">± <input type="number" data-sf="vary" min="0" max="40" step="0.5" value="${s.vary ?? 3}"> °C</label>
+          <button class="icon small" data-sdel="${i}" title="Remove this season">✕</button>
+          ${(s.rain ?? 35) / 100 > (s.spell ?? 2) / ((s.spell ?? 2) + 1) + 0.005 ? `<p class="sci-warn small" style="grid-column:1/-1;margin:0">⚠ With wet spells of ${s.spell ?? 2} days, at most ${Math.round(100 * (s.spell ?? 2) / ((s.spell ?? 2) + 1))}% of days can be wet (dry gaps last at least a day). Lengthen the spells to reach ${s.rain}%.</p>` : ''}
+          <textarea data-sf="notes" rows="2" placeholder="What happens this season: a flower that only blooms now, migrations, festivals… (@ links work)">${esc(s.notes || '')}</textarea>
+        </div>`).join('')}</div>
+      </section>
+      <section class="card"><div class="row" style="align-items:center;gap:8px;flex-wrap:wrap"><h3 style="margin:0">Weather</h3>
+        <label class="row shrink" style="margin:0;gap:6px"><input type="checkbox" id="cl-auto" ${c.weather.auto ? 'checked' : ''}> Roll weather for every day automatically (shows in the Timeline’s day window and the GM Screen)</label>
+        <span style="flex:1"></span>
+        <label class="row shrink" style="margin:0;gap:6px">Year <input type="number" id="cl-year" value="${wxYear}" style="width:90px"></label>
+        <button class="small" id="cl-reroll" title="A fresh roll of the dice for every day that isn't locked">🎲 Reroll</button>
+        ${cal ? '<button class="small" id="cl-lockpast" title="Lock every day up to today in-world, so rerolls never change what has been played">🔒 Lock up to today</button>' : ''}
+        ${Object.keys(c.weather.locked).length ? '<button class="small ghost" id="cl-unlock">Unlock all</button>' : ''}</div>
+        <p class="muted small" style="margin:4px 0 8px">At ${latFmt(c.lat ?? 45)}. Rain comes in spells; days below freezing bring snow or sleet instead. Click a day to see it, change it or lock it.</p>
+        <div id="cl-wx"></div><div id="cl-wxday"></div><div id="cl-wxsum" class="cl-wxsum"></div>
+      </section>`}`;
+    bindTips(main);
+    main.querySelector('#cl-world').onchange = e => { location.hash = `#/climate/${e.target.value}`; };
+    main.querySelector('#cl-sci').onclick = () => scienceDialog(b, () => draw());
+    if (locked) return;
+    chart(); drawWeather();
+    bindControls(mode);
+  };
+
+  // ---------- controls ----------
+  function bindControls(mode) {
+    const upd = (k, v) => { c[k] = v; chart(); };
+    bindSlider(main, 'cl-lat', { fmt: latFmt, onInput: v => upd('lat', v), onChange: () => { save(); drawWeather(); } });
+    bindSlider(main, 'cl-base', { fmt: v => v + ' °C', onInput: v => upd('freeBase', v), onChange: () => { save(); drawWeather(); } });
+    bindSlider(main, 'cl-swing', { fmt: v => v + ' °C', onInput: v => upd('freeSwing', v), onChange: () => { save(); drawWeather(); } });
+    const ocF = v => v < 0.15 ? 'Bone dry' : v < 0.4 ? 'Mostly land' : v < 0.75 ? 'Earth-like' : 'Ocean world';
+    bindSlider(main, 'cl-ocean', { fmt: ocF, onInput: v => upd('ocean', v), onChange: () => { save(); drawWeather(); } });
+    bindSlider(main, 'cl-air', { fmt: v => v === 33 ? 'Earth-like (+33 °C)' : `+${v} °C`, onInput: v => upd('greenhouseK', v), onChange: () => { save(); drawWeather(); } });
+    bindSlider(main, 'cl-alb', { fmt: v => v === 0.3 ? 'Earth-like (30%)' : Math.round(v * 100) + '%', onInput: v => upd('albedo', v), onChange: () => { save(); drawWeather(); } });
+    bindSlider(main, 'cl-mid', { fmt: dateOf, onInput: v => upd('midsummer', v), onChange: () => { save(); drawWeather(); } });
+    bindSlider(main, 'cl-peri', { fmt: dateOf, onInput: v => upd('closest', v), onChange: () => { save(); drawWeather(); } });
+    main.querySelectorAll('[data-fx]').forEach(x => x.onchange = () => { c.effects[x.dataset.fx] = x.checked; save(); chart(); drawWeather(); });
+    main.querySelector('#cl-reset')?.addEventListener('click', () => { c.handles = []; save(); draw(); });
+    // seasons
+    const seasonsNow = () => { if (!c.seasons?.length) c.seasons = seasonsOf(b).map(s => ({ ...s })); return c.seasons; };
+    main.querySelector('.cl-seasons').addEventListener('input', e => {
+      const row = e.target.closest('[data-si]'), f = e.target.dataset.sf; if (!row || !f) return;
+      const s = seasonsNow()[+row.dataset.si];
+      if (f === 'startDay') { const d = Math.max(1, Math.min(N(), +e.target.value || 1)); s.start = (d - 1) / N(); e.target.nextElementSibling.textContent = dateOf(s.start); }
+      else if (['rain', 'spell', 'vary'].includes(f)) s[f] = +e.target.value;
+      else s[f] = e.target.value;
+      save(); chart(); if (f !== 'notes' && f !== 'name') drawWeather();
+    });
+    main.querySelector('.cl-seasons').addEventListener('change', e => { if (['rain', 'spell'].includes(e.target.dataset.sf)) draw(); });
+    main.querySelectorAll('[data-sdel]').forEach(x => x.onclick = () => { const ss = seasonsNow(); if (ss.length <= 1) return toast('A year needs at least one season'); ss.splice(+x.dataset.sdel, 1); save(); draw(); });
+    main.querySelector('#cl-addseason').onclick = () => { const ss = seasonsNow(); const last = [...ss].sort((a, z) => a.start - z.start).pop(); ss.push({ id: uid(), name: 'New season', start: ((last?.start ?? 0) + 0.05) % 1, color: SEASON_COLOURS[ss.length % SEASON_COLOURS.length], notes: '', rain: 35, spell: 2, vary: 3 }); save(); draw(); };
+    main.querySelector('#cl-suggest').onclick = () => {
+      const ss = seasonsNow(), ord = [...ss].sort((a, z) => a.start - z.start), sug = C.suggestSeasons(curves(b, c.lat).mean, ord.map(s => s.name));
+      ord.forEach((s, i) => { s.start = sug[i].start; }); save(); draw();
+    };
+    // weather
+    main.querySelector('#cl-auto').onchange = e => { c.weather.auto = e.target.checked; save(); };
+    main.querySelector('#cl-year').onchange = e => { wxYear = Math.round(+e.target.value || 1); pickedDay = null; drawWeather(); };
+    main.querySelector('#cl-reroll').onclick = () => { c.weather.seed = (c.weather.seed || 1) + 1; save(); pickedDay = null; drawWeather(); toast('Fresh weather rolled (locked days kept)'); };
+    main.querySelector('#cl-lockpast')?.addEventListener('click', () => {
+      const cur = cal.id === 'main' ? W().calendar.current : convertDate(W().calendar.current, 'main', cal);
+      let n = 0;
+      for (let y = Math.min(wxYear, +cur.year); y <= +cur.year; y++) {
+        const yr = weatherYear(b, y), upto = y < +cur.year ? yr.length : (fromIdx(cur) + 1);
+        for (let i = 0; i < upto; i++) if (!yr[i].locked) { c.weather.locked[`${y}:${i}`] = { type: yr[i].type, hi: yr[i].hi, lo: yr[i].lo }; n++; }
+      }
+      save(); drawWeather(); draw(); toast(`${n} day${n === 1 ? '' : 's'} locked`);
+    });
+    main.querySelector('#cl-unlock')?.addEventListener('click', async () => { if (!(await confirmDialog('Unlock every locked day? Rerolling could then change them.', 'Unlock'))) return; c.weather.locked = {}; save(); draw(); });
+  }
+  // a date's place in its year (0 = the first day)
+  const fromIdx = d => dayIndex(d, cal) - daysBeforeYear(cal, +d.year);
+
+  // ---------- the chart ----------
+  let handles = [], geo = null, drag = null;
+  function chart() {
+    const host = main.querySelector('#cl-chart'); if (!host) return;
+    const cv = host.querySelector('canvas'), Wd = host.clientWidth, Hd = host.clientHeight, dpr = devicePixelRatio || 1;
+    cv.width = Wd * dpr; cv.height = Hd * dpr; cv.style.width = Wd + 'px'; cv.style.height = Hd + 'px';
+    const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, Wd, Hd);
+    const mode = modeFor(b), cur = curves(b, c.lat), seasons = [...seasonsOf(b)].sort((a, z) => a.start - z.start);
+    const vary = i => (C.seasonAt(seasons, i / 360)?.vary ?? 3);
+    const top = 24, bottom = 24, L = 44, R = 12;
+    let tmin = Math.min(...cur.lo.map((x, i) => x - vary(i))), tmax = Math.max(...cur.hi.map((x, i) => x + vary(i)));
+    tmin = Math.floor((tmin - 2) / 5) * 5; tmax = Math.ceil((tmax + 2) / 5) * 5;
+    const X = t => L + t * (Wd - L - R), Y = T => top + (tmax - T) / (tmax - tmin) * (Hd - top - bottom);
+    geo = { X, Y, L, R, top, bottom, Wd, Hd, tmin, tmax, cur, seasons };
+    const css = getComputedStyle(document.body), TEXT = css.getPropertyValue('--text') || '#ddd', MUT = css.getPropertyValue('--muted') || '#999', LINE = css.getPropertyValue('--line') || '#444', ACC = css.getPropertyValue('--accent') || '#d4a24c';
+    // seasons: a tint behind and a ribbon along the top
+    seasons.forEach((s, i) => {
+      const a = s.start, z = seasons[(i + 1) % seasons.length].start, segs = z > a ? [[a, z]] : [[a, 1], [0, z]];
+      for (const [p, q] of segs) {
+        g.fillStyle = s.color; g.globalAlpha = 0.08; g.fillRect(X(p), top, X(q) - X(p), Hd - top - bottom);
+        g.globalAlpha = 0.85; g.fillRect(X(p), 3, X(q) - X(p) - 1, 16);
+        g.globalAlpha = 1; g.fillStyle = '#10131a'; g.font = '600 11px Inter, sans-serif'; g.textAlign = 'left';
+        if (X(q) - X(p) > 40) g.fillText(s.name, X(p) + 5, 15, X(q) - X(p) - 8);
+      }
+    });
+    // grid
+    g.font = '11px Inter, sans-serif'; g.textAlign = 'right'; g.fillStyle = MUT; g.strokeStyle = LINE; g.lineWidth = 1;
+    const step = tmax - tmin > 60 ? 20 : tmax - tmin > 30 ? 10 : 5;
+    for (let T = tmin; T <= tmax; T += step) { g.globalAlpha = T === 0 ? 0.8 : 0.35; g.strokeStyle = T === 0 ? '#7fb2e5' : LINE; g.beginPath(); g.moveTo(L, Y(T)); g.lineTo(Wd - R, Y(T)); g.stroke(); g.globalAlpha = 1; g.fillText(`${T}°`, L - 6, Y(T) + 4); }
+    g.textAlign = 'left';
+    for (const m of monthTicks()) { g.globalAlpha = 0.35; g.strokeStyle = LINE; g.beginPath(); g.moveTo(X(m.t), top); g.lineTo(X(m.t), Hd - bottom); g.stroke(); g.globalAlpha = 0.9; g.fillStyle = m.inter ? ACC : MUT; g.fillText(m.name.slice(0, 3), X(m.t) + 3, Hd - 8); }
+    g.globalAlpha = 1;
+    // variation band
+    g.beginPath(); cur.hi.forEach((h, i) => { const x = X(i / 359), y = Y(h + vary(i)); i ? g.lineTo(x, y) : g.moveTo(x, y); });
+    for (let i = 359; i >= 0; i--) g.lineTo(X(i / 359), Y(cur.lo[i] - vary(i)));
+    g.closePath(); g.fillStyle = '#9aa4b8'; g.globalAlpha = 0.14; g.fill(); g.globalAlpha = 1;
+    const line = (arr, col, w, dash) => { g.beginPath(); arr.forEach((v, i) => { const x = X(i / 359), y = Y(v); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.strokeStyle = col; g.lineWidth = w; g.setLineDash(dash || []); g.stroke(); g.setLineDash([]); };
+    line(cur.mean, MUT, 1, [4, 4]); line(cur.hi, '#e9a23b', 2.4); line(cur.lo, '#5fa8d3', 2.4);
+    // handles: your points, plus the peak and trough to grab
+    handles = [];
+    if (mode !== 'science') {
+      for (const h of c.handles) { handles.push({ h, key: 'dHi', t: h.t }); handles.push({ h, key: 'dLo', t: h.t }); }
+      const pk = cur.hi.indexOf(Math.max(...cur.hi)) / 360, tr = cur.lo.indexOf(Math.min(...cur.lo)) / 360;
+      if (!c.handles.some(h => Math.abs(h.t - pk) < 0.03)) handles.push({ virt: true, key: 'dHi', t: pk });
+      if (!c.handles.some(h => Math.abs(h.t - tr) < 0.03)) handles.push({ virt: true, key: 'dLo', t: tr });
+      for (const hd of handles) {
+        const k = Math.min(359, Math.round(hd.t * 360)), x = X(hd.t), y = Y(hd.key === 'dHi' ? cur.hi[k] : cur.lo[k]);
+        hd.x = x; hd.y = y;
+        g.beginPath(); g.arc(x, y, hd.virt ? 6 : 5, 0, Math.PI * 2); g.fillStyle = hd.virt ? 'transparent' : (hd.key === 'dHi' ? '#e9a23b' : '#5fa8d3'); g.fill();
+        g.lineWidth = 2; g.strokeStyle = hd.virt ? (hd.key === 'dHi' ? '#e9a23b' : '#5fa8d3') : TEXT; g.stroke();
+      }
+    }
+    stats();
+  }
+  function stats() {
+    const cur = geo.cur, hiMax = Math.max(...cur.hi), loMin = Math.min(...cur.lo), mean = cur.mean.reduce((a, x) => a + x, 0) / cur.mean.length;
+    const band = lat => { const k = curves(b, lat); return `${Math.round(Math.min(...k.lo))}° to ${Math.round(Math.max(...k.hi))}°`; };
+    main.querySelector('#cl-stats').innerHTML = `
+      <span>🔥 Hottest <b>${hiMax.toFixed(1)} °C</b> around ${esc(dateOf(cur.hi.indexOf(hiMax) / 360))}</span>
+      <span>❄️ Coldest <b>${loMin.toFixed(1)} °C</b> around ${esc(dateOf(cur.lo.indexOf(loMin) / 360))}</span>
+      <span>Average <b>${mean.toFixed(1)} °C</b></span>
+      <span class="muted small">Tropics ${band(15)} · temperate ${band(45)} · polar ${band(75)}${Math.abs(b.sci.v.tiltDeg || 0) > 1 ? ` · far south ${band(-75)}` : ''}</span>`;
+  }
+
+  // dragging handles and season edges
+  main.addEventListener('pointerdown', e => {
+    const cv = e.target.closest('#cl-chart canvas'); if (!cv || !geo) return;
+    const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, mode = modeFor(b);
+    if (e.button === 2) return;
+    // season edge in the ribbon
+    if (y < geo.top) {
+      const s = geo.seasons.find(s => Math.abs(geo.X(s.start) - x) < 7);
+      if (s) { if (!c.seasons?.length) c.seasons = seasonsOf(b).map(q => ({ ...q })); drag = { season: c.seasons.find(q => q.id === s.id && q.name === s.name) || c.seasons.find(q => Math.abs(q.start - s.start) < 1e-6) }; cv.setPointerCapture(e.pointerId); return; }
+    }
+    if (mode === 'science') return;
+    let hd = handles.find(h => Math.hypot(h.x - x, h.y - y) < 9);
+    const tAt = Math.max(0, Math.min(0.9999, (x - geo.L) / (geo.Wd - geo.L - geo.R)));
+    if (!hd) {
+      const k = Math.min(359, Math.round(tAt * 360)), onHi = Math.abs(geo.Y(geo.cur.hi[k]) - y) < 7, onLo = Math.abs(geo.Y(geo.cur.lo[k]) - y) < 7;
+      if (!onHi && !onLo) return;
+      hd = { virt: true, key: onHi ? 'dHi' : 'dLo', t: tAt };
+    }
+    if (hd.virt) { const h = { t: hd.t, dHi: C.offsetAt(c.handles, hd.t, 'dHi'), dLo: C.offsetAt(c.handles, hd.t, 'dLo') }; c.handles.push(h); hd = { h, key: hd.key, t: h.t }; }
+    drag = { hd, y0: y, x0: x, v0: hd.h[hd.key], t0: hd.h.t };
+    cv.setPointerCapture(e.pointerId);
+  });
+  main.addEventListener('pointermove', e => {
+    const cv = main.querySelector('#cl-chart canvas'); if (!cv || !geo) return;
+    const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    const tAt = Math.max(0, Math.min(0.9999, (x - geo.L) / (geo.Wd - geo.L - geo.R)));
+    if (drag?.season) { drag.season.start = +tAt.toFixed(4); chart(); return; }
+    if (drag?.hd) {
+      const perPx = (geo.tmax - geo.tmin) / (geo.Hd - geo.top - geo.bottom);
+      drag.hd.h[drag.hd.key] = drag.v0 + (drag.y0 - y) * perPx;
+      drag.hd.h.t = Math.max(0, Math.min(0.9999, drag.t0 + (x - drag.x0) / (geo.Wd - geo.L - geo.R)));
+      chart(); return;
+    }
+    // hover readout
+    const tip = main.querySelector('#cl-tip'); if (!tip) return;
+    if (e.target !== cv || x < geo.L || x > geo.Wd - geo.R) { tip.classList.add('hidden'); return; }
+    const k = Math.min(359, Math.round(tAt * 360)), s = C.seasonAt(geo.seasons, tAt);
+    tip.innerHTML = `<b>${esc(dateOf(tAt))}</b>${s ? ` · ${esc(s.name)}` : ''}<br>High ${E.fmt(geo.cur.hi[k], 1)} °C · low ${E.fmt(geo.cur.lo[k], 1)} °C${s?.vary ? ` (± ${s.vary})` : ''}`;
+    tip.classList.remove('hidden'); tip.style.left = Math.min(x + 14, geo.Wd - 200) + 'px'; tip.style.top = Math.max(0, y - 40) + 'px';
+  });
+  main.addEventListener('pointerup', () => {
+    if (!drag) return;
+    const wasSeason = !!drag.season; drag = null; save(); drawWeather();
+    if (wasSeason) draw(); else if (!main.querySelector('#cl-reset')) draw();
+  });
+  main.addEventListener('contextmenu', e => {
+    const cv = e.target.closest('#cl-chart canvas'); if (!cv || !geo) return;
+    const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    const hd = handles.find(h => !h.virt && Math.hypot(h.x - x, h.y - y) < 9); if (!hd) return;
+    e.preventDefault();
+    contextMenu(e.clientX, e.clientY, [{ header: `Point at ${dateOf(hd.h.t)}` }, { icon: '🗑', label: 'Remove this point', action: () => { c.handles = c.handles.filter(h => h !== hd.h); save(); draw(); } }]);
+  });
+  const onResize = () => chart();
+  window.addEventListener('resize', onResize);
+
+  // ---------- weather ----------
+  function drawWeather() {
+    const box = main.querySelector('#cl-wx'); if (!box) return;
+    const yr = weatherYear(b, wxYear), seasons = seasonsOf(b);
+    // grouped by month (or rows of 30)
+    const groups = [];
+    if (cal) { let i = 0; cal.months.forEach((m, mi) => { const n = Math.min(yr.length - i, monthDays(cal, wxYear, mi)); if (n > 0) groups.push({ name: m.name, from: i, n }); i += Math.max(0, n); }); }
+    else for (let i = 0; i < yr.length; i += 30) groups.push({ name: `Days ${i + 1}–${Math.min(yr.length, i + 30)}`, from: i, n: Math.min(30, yr.length - i) });
+    box.innerHTML = `<div class="wx-months">${groups.map(gp => `<div class="wx-month"><span class="wx-mname">${esc(gp.name)}</span><div class="wx-days">${Array.from({ length: gp.n }, (_, j) => { const i = gp.from + j, d = yr[i];
+      return `<button class="wx-day wx-${d.type} ${d.locked ? 'locked' : ''} ${pickedDay === i ? 'picked' : ''}" data-wx="${i}" title="${esc(`${j + 1} ${gp.name}: ${C.WEATHER[d.type][1]}, ${d.lo}° to ${d.hi}°${d.locked ? ' (locked)' : ''}`)}">${C.WEATHER[d.type][0]}</button>`; }).join('')}</div></div>`).join('')}</div>`;
+    box.querySelectorAll('[data-wx]').forEach(x => x.onclick = () => { pickedDay = +x.dataset.wx; drawWeather(); });
+    // the chosen day
+    const dayBox = main.querySelector('#cl-wxday');
+    if (pickedDay != null && yr[pickedDay]) {
+      const d = yr[pickedDay], s = d.season;
+      dayBox.innerHTML = `<div class="wx-detail"><b>${esc(dateOf((pickedDay + 0.5) / yr.length))}, year ${wxYear}</b>${s ? ` <span class="tag" style="--tc:${esc(s.color)}">${esc(s.name)}</span>` : ''}
+        <span>${C.WEATHER[d.type][0]} <select id="wx-type">${Object.entries(C.WEATHER).map(([k, [ic, l]]) => `<option value="${k}" ${d.type === k ? 'selected' : ''}>${ic} ${l}</option>`).join('')}</select></span>
+        <label>low <input type="number" id="wx-lo" step="0.5" value="${d.lo}"> °C</label><label>high <input type="number" id="wx-hi" step="0.5" value="${d.hi}"> °C</label>
+        <button class="small" id="wx-lock">${d.locked ? '🔓 Unlock' : '🔒 Lock'}</button><span class="muted small">${d.locked ? 'Locked: rerolls leave it alone.' : 'Changing it locks it.'}</span></div>`;
+      const setDay = () => { lockDay(b, wxYear, pickedDay, { type: dayBox.querySelector('#wx-type').value, hi: +dayBox.querySelector('#wx-hi').value, lo: +dayBox.querySelector('#wx-lo').value }); drawWeather(); };
+      dayBox.querySelectorAll('#wx-type, #wx-hi, #wx-lo').forEach(x => x.onchange = setDay);
+      dayBox.querySelector('#wx-lock').onclick = () => { if (d.locked) lockDay(b, wxYear, pickedDay, null); else lockDay(b, wxYear, pickedDay, d); drawWeather(); };
+    } else dayBox.innerHTML = '';
+    // a summary per season
+    const sum = seasons.map(s => { const ds = yr.filter(d => d.season === s || d.season?.name === s.name); const wet = ds.filter(d => d.wet || ['rain', 'storm', 'snow', 'sleet'].includes(d.type)).length;
+      return ds.length ? `<span style="--tc:${esc(s.color)}"><b>${esc(s.name)}</b> ${wet} wet day${wet === 1 ? '' : 's'} of ${ds.length} · ${E.fmt(ds.reduce((a, d) => a + d.lo, 0) / ds.length, 0)}° to ${E.fmt(ds.reduce((a, d) => a + d.hi, 0) / ds.length, 0)}°${s.notes ? `<span class="muted small"> · ${esc(s.notes.split('\n')[0].slice(0, 80))}</span>` : ''}</span>` : ''; });
+    main.querySelector('#cl-wxsum').innerHTML = sum.join('');
+  }
+
+  draw();
+  return () => window.removeEventListener('resize', onResize);
+}

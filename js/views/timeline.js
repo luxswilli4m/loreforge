@@ -2,6 +2,8 @@ import { isCelestial, kindOf as kindOfPlace } from '../places.js';
 import { W, uid, save, formatDate, dateKey, eraFor, dayIndex, fromDayIndex, monthDays, isLeapYear, daysBeforeYear, yearDays, relabelDates, calendarShapeChanged, yearLength, getEntry, mentionsIn, allCalendars, calOf, convertDate, epochFor, TYPES } from '../store.js';
 import { VERSIONS, versionOf, orbitFor, outOfDate } from '../science/calendars.js';
 import { versionDialog } from '../science/versionDialog.js';
+import { weatherOn, bodyForCalendar } from '../science/climateData.js';
+import { seasonAt } from '../science/climate.js';
 import { esc, md, openModal, closeModal, confirmDialog, editorHTML, attachEditor, typeColor, toast } from '../util.js';
 
 export function datePickerHTML(id, d, calendar) {
@@ -284,7 +286,7 @@ function drawChart(main, list) {
   return () => ro.disconnect();
 }
 
-function eventDialog(ev, main, preset, done) {
+function eventDialog(ev, main, preset, done, back = null) {
   const isNew = !ev;
   const draft = ev ? { ...ev } : { id: uid(), title: '', date: { ...(preset || W().calendar.current) }, desc: '', entryIds: [] };
   // the date can be given in any calendar (e.g. "on Kethia, 3rd of Ashmonth"); it is kept in the main one
@@ -313,7 +315,7 @@ function eventDialog(ev, main, preset, done) {
       }
       closeModal(); if (done) done(); else render(main);
     });
-  });
+  }, { back });
 }
 
 function calendarDialog(main) {
@@ -383,7 +385,7 @@ function calendarDialog(main) {
     m.addEventListener('click', e => {
       const d = cals[sel], t = e.target.dataset;
       if (t.tab) { sel = +t.tab; draw(m); return; }
-      if (t.verdlg) { const real = allCalendars().find(c => c.id === d.id); closeModal(); if (real) versionDialog(real, () => { calView = null; render(main); }); return; }
+      if (t.verdlg) { const real = allCalendars().find(c => c.id === d.id); closeModal(); if (real) versionDialog(real, () => { calView = null; render(main); }, null, { label: 'Calendar settings', fn: () => calendarDialog(main) }); return; }
       if (e.target.id === 'addcal') { cals.push({ id: uid(), name: '', planetId: '', hoursPerDay: 24, epoch: 0, months: JSON.parse(JSON.stringify(mainCal().months)), weekdays: [...mainCal().weekdays], eras: [] }); sel = cals.length - 1; draw(m); return; }
       if (e.target.id === 'delcal' && sel > 0) { cals.splice(sel, 1); sel = 0; draw(m); return; }
       if (t.mdel && d.months.length > 1) { d.months.splice(+t.mdel, 1); draw(m); }
@@ -411,7 +413,11 @@ const dayIndexIn = (d, cal) => dayIndex(d, cal);
 
 // the season a date falls in, for calendars that have seasons (spread evenly from the first month)
 export function seasonOf(d, cal) {
-  cal = calOf(cal); const ss = (cal.seasons || []).filter(Boolean); if (!d || !ss.length) return '';
+  cal = calOf(cal);
+  // a planet with climate seasons uses their real start days
+  const b = d && bodyForCalendar(cal), cs = b?.sci?.climate?.seasons;
+  if (cs?.length) return seasonAt(cs, (dayIndex(d, cal) - daysBeforeYear(cal, +d.year)) / yearDays(cal, +d.year))?.name || '';
+  const ss = (cal.seasons || []).filter(Boolean); if (!d || !ss.length) return '';
   const m = cal.months.length || 1; return ss[Math.min(ss.length - 1, Math.floor(+d.month / m * ss.length))] || '';
 }
 
@@ -519,6 +525,8 @@ function openDay(main, d) {
       <div class="dp-tags">${season ? `<span class="tag">${esc(season)}</span>` : ''}${cal.months[d.month]?.inter ? '<span class="tag">Between the months</span>' : ''}${isLeapYear(cal, d.year) ? '<span class="tag">Leap year</span>' : ''}${isToday ? '<span class="tag dp-today">Today in-world</span>' : ''}</div></div>
       <button class="icon small shrink" data-dp="close" title="Close (Esc)">✕</button></div>
     ${others ? `<div class="dp-others small">${others}</div>` : ''}
+    ${(() => { const wx = weatherOn(cal, d); if (!wx) return ''; const note = (wx.season?.notes || '').split('\n')[0];
+      return `<div class="dp-wx"><b>${wx.icon}</b><span>${esc(wx.label)}, ${wx.lo}° to ${wx.hi}°${wx.locked ? ' 🔒' : ''}</span><a class="small" href="#/climate/${wx.body.id}" title="Climate & weather for ${esc(wx.body.name)}">🌡</a></div>${note ? `<p class="muted small" style="margin:4px 0 0">${esc(wx.season.name)}: ${esc(note.slice(0, 140))}</p>` : ''}`; })()}
     ${yearly.length ? `<div class="dp-sec"><h5>Every year</h5>${yearly.map(y => `<div class="dp-item" style="--tc:${y.color || 'var(--accent)'}"><div class="dp-main"><b>★ ${esc(y.title)}</b>${y.text ? `<div class="prose small">${md(y.text)}</div>` : ''}</div>
       <button class="icon small shrink" data-dp="yedit" data-id="${y.id}" title="Edit">✎</button></div>`).join('')}</div>` : ''}
     <div class="dp-sec"><h5>Events</h5>${evs.length ? evs.map(it => it.kind === 'session'
@@ -537,8 +545,8 @@ function openDay(main, d) {
     const b = e.target.closest('[data-dp]'); if (!b) return;
     const a = b.dataset.dp;
     if (a === 'close') return closeDay();
-    if (a === 'event') return eventDialog(null, main, main0, again);
-    if (a === 'eedit') return eventDialog(w.events.find(x => x.id === b.dataset.id), main, null, again);
+    if (a === 'event') return eventDialog(null, main, main0, again, { label: formatDate(d, true, cal), fn: again });
+    if (a === 'eedit') return eventDialog(w.events.find(x => x.id === b.dataset.id), main, null, again, { label: formatDate(d, true, cal), fn: again });
     if (a === 'note') return noteDialog(d, again);
     if (a === 'yearly') return yearlyDialog(null, d, again);
     if (a === 'yedit') return yearlyDialog(w.yearly.find(x => x.id === b.dataset.id), d, again);
@@ -570,7 +578,7 @@ function noteDialog(d, done) {
       }
       closeModal(); done();
     });
-  });
+  }, { back: { label: formatDate(d, true, vcal()), fn: done } });
 }
 
 function yearlyDialog(y, d, done) {
@@ -593,5 +601,5 @@ function yearlyDialog(y, d, done) {
       if (a === 'del') { w.yearly = w.yearly.filter(x => x.id !== y.id); save(); }
       closeModal(); done();
     });
-  });
+  }, { back: { label: formatDate(d, true, vcal()), fn: done } });
 }

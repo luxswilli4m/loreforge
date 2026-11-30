@@ -66,12 +66,17 @@ export function toast(msg) {
   toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
 }
 
-export function openModal(html, onMount) {
+// opts.back = { label, fn }: a "← label" button at the top that returns to the window this one was opened from
+export function openModal(html, onMount, opts = {}) {
   const root = $('#modal-root');
-  root.innerHTML = `<div class="modal-back"><div class="modal">${html}</div></div>`;
+  root.innerHTML = `<div class="modal-back"><div class="modal">${opts.back ? `<button class="modal-back-btn" data-modal-back title="Back (Alt+←)">← ${esc(opts.back.label || 'Back')}</button>` : ''}${html}</div></div>`;
   const back = root.firstElementChild;
   back.addEventListener('mousedown', e => { if (e.target === back) closeModal(); });
   const modal = back.firstElementChild;
+  if (opts.back) {
+    modal._back = opts.back;
+    modal.querySelector('[data-modal-back]').onclick = () => { closeModal(); opts.back.fn(); };
+  }
   onMount?.(modal);
   setTimeout(() => modal.querySelector('[autofocus], input, textarea, select')?.focus(), 20);
   return modal;

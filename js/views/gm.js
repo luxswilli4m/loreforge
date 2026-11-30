@@ -1,5 +1,6 @@
 // GM Screen: dice, initiative tracker, party, quick generators and custom random tables.
-import { W, uid, save, newEntry, getEntry, TYPES } from '../store.js';
+import { W, uid, save, newEntry, getEntry, TYPES, formatDate } from '../store.js';
+import { weatherOn } from '../science/climateData.js';
 import { esc, openModal, closeModal, toast, confirmDialog, go, typeColor } from '../util.js';
 import { rollAndLog, rollHTML, history } from '../tools/dice.js';
 import { GENERATORS } from '../tools/generators.js';
@@ -8,12 +9,21 @@ import { pickEntryDialog } from './graph.js';
 const CONDITIONS = ['Blinded', 'Charmed', 'Deafened', 'Frightened', 'Grappled', 'Incapacitated', 'Invisible', 'Paralyzed', 'Petrified', 'Poisoned', 'Prone', 'Restrained', 'Stunned', 'Unconscious', 'Concentrating', 'Exhausted'];
 let lastGen = null;
 
+// today in-world: the weather on the main world, if its planet has climate set up
+function wxCard() {
+  const w = W(), wx = weatherOn(w.calendar, w.calendar.current); if (!wx) return '';
+  const note = (wx.season?.notes || '').split('\n')[0];
+  return `<section class="card gm-wx"><h3>🌦 Today in-world</h3><p class="muted small" style="margin:0 0 6px">${esc(formatDate(w.calendar.current, true))}${wx.season ? ` · ${esc(wx.season.name)}` : ''}</p>
+    <div class="wx-today"><b>${wx.icon}</b><div><div>${esc(wx.label)}</div><div class="muted">${wx.lo}° to ${wx.hi}°</div></div></div>
+    ${note ? `<p class="small" style="margin:8px 0 0">${esc(note)}</p>` : ''}<a class="small" href="#/climate/${wx.body.id}">🌡 The year’s weather</a></section>`;
+}
 export function render(main) {
   const w = W();
   const c = w.combat;
   main.innerHTML = `
     <div class="page-head"><h1>GM Screen</h1><span class="muted small">Everything you need at the table. The 🎲 button in the corner opens the dice tray anywhere.</span></div>
     <div class="gm-grid">
+      ${wxCard()}
       <section class="card gm-dice">
         <h3>🎲 Dice</h3>
         <div class="dice-buttons">${['d4', 'd6', 'd8', 'd10', 'd12', 'd20', 'd100'].map(d => `<button data-roll="1${d}">${d}</button>`).join('')}

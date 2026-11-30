@@ -53,7 +53,7 @@ export function ensureSci(b) {
     Object.assign(anchor, { size: 'radiusKm', mass: 'densityGcc', orbit: 'aAU' });
     const cal = calendarFor(b);
     if (cal) { v.dayHours = +cal.hoursPerDay || 24; v.yearLocalDays = yearLength(cal); anchor.orbit = 'yearLocalDays'; }
-    else { b.sci = { mode: '', v, anchor, over: {} }; const c = centreOf(b), hz = E.habitableZone(c.lum || 1); v.aAU = b.kind === 'gasgiant' ? 5.2 * Math.sqrt(c.lum || 1) : b.kind === 'dwarf' ? 39 * Math.sqrt(c.lum || 1) : hz.inner + 0.47 * (hz.outer - hz.inner); }
+    else { b.sci = { mode: '', v, anchor, over: {} }; const c = centreOf(b), hz = E.habitableZone(c.lum || 1); v.aAU = b.kind === 'gasgiant' ? 5.2 * Math.sqrt(c.lum || 1) : b.kind === 'dwarf' ? 39 * Math.sqrt(c.lum || 1) : hz.inner + 0.1 * (hz.outer - hz.inner); }
   }
   b.sci = { mode: '', v, anchor, over: {} };
   return b.sci;
@@ -143,9 +143,11 @@ const STAR_FIELDS = { massSun: ['Mass', '× Sun'], lumSun: ['Brightness (luminos
 const inVal = x => x == null || x === '' || !isFinite(+x) ? '' : String(+(+x).toPrecision(6));
 
 let lastDone = null;
-export function scienceDialog(b, onDone = lastDone) {
+// back: { label, fn } — where the ← arrow returns to (e.g. from a moon back to its planet)
+export function scienceDialog(b, onDone = lastDone, back = null) {
   lastDone = onDone;
   ensureSci(b);
+  const self = () => scienceDialog(b, onDone, back), here = { label: `${b.name} · Science`, fn: self };
   const isStar = b.kind === 'star';
   openModal('<div id="sci-root"></div>', m => {
     m.classList.add('modal-wide', 'sci-modal');
@@ -170,7 +172,7 @@ export function scienceDialog(b, onDone = lastDone) {
     root.addEventListener('change', e => {
       const t = e.target;
       if (t.dataset.flag) { b.sci.v[t.dataset.flag] = t.type === 'checkbox' ? t.checked : t.value; save(); rerender(); }
-      if (t.id === 'sci-tpl' && t.value) applyTemplate(b, t.value, rerender);
+      if (t.id === 'sci-tpl' && t.value) applyTemplate(b, t.value, self);
       if (t.id === 'sci-partner') setPartner(b, t.value, rerender);
       if (t.id === 'sci-sep') { const sy = systemOf(b); if (sy?.pair) { sy.pair.sepAU = Math.max(0.001, +t.value || 0.2); save(); rerender(); } }
     });
@@ -178,13 +180,14 @@ export function scienceDialog(b, onDone = lastDone) {
       const t = e.target.closest('button'); if (!t) return;
       if (t.dataset.mode != null) { b.sci.mode = t.dataset.mode; save(); rerender(); }
       if (t.dataset.pin) { const o = b.sci.over = b.sci.over || {}; if (o[t.dataset.pin]) delete o[t.dataset.pin]; else o[t.dataset.pin] = true; save(); rerender(); }
-      if (t.dataset.open) { const x = body(t.dataset.open); if (x) { closeModal(); scienceDialog(x, onDone); } }
+      if (t.dataset.open) { const x = body(t.dataset.open); if (x) { closeModal(); scienceDialog(x, onDone, here); } }
+      if (t.dataset.climate) { closeModal(); location.hash = `#/climate/${b.id}`; }
       if (t.id === 'sci-colour') { b.color = E.starColor(+b.sci.v.tempK || E.SUN.T); save(); toast(`${b.name} now glows ${b.color}`); rerender(); }
       if (t.id === 'sci-companion') addCompanion(b, rerender);
-      if (t.dataset.calver) { const cal = calendarFor(b); if (cal) { const { versionDialog } = await import('./versionDialog.js'); versionDialog(cal, () => scienceDialog(b)); } }
+      if (t.dataset.calver) { const cal = calendarFor(b); if (cal) { const { versionDialog } = await import('./versionDialog.js'); versionDialog(cal, self, null, here); } }
       if (t.id === 'sci-done') { closeModal(); onDone?.(); }
     });
-  });
+  }, { back });
 }
 
 function modeBar(b) {
@@ -238,13 +241,13 @@ function worldHTML(b) {
         ${v.locked ? '' : R('dayHours')}${R('tiltDeg')}
         ${F.sidereal && !free ? fact('Turn against the stars (sidereal day)', `${E.fmt(F.sidereal, 3)} h`, 'A world must turn slightly more than once for its sun to return to the same spot, because it has moved along its orbit. The stars come round a little sooner — which is why the night sky drifts through the year.') : ''}
         ${+v.tiltDeg > 90 && !free ? '<p class="muted small sci-hint">Over 90°: it spins backwards, like Venus or Uranus.</p>' : ''}
-        ${+v.tiltDeg ? `<p class="muted small sci-hint">Tilt drives the seasons. Full seasons, temperatures and weather arrive in a later update.</p>` : ''}
+        ${!moon ? `<button class="small" data-climate="1" style="margin-top:8px">🌡 Climate, seasons & weather…</button>` : ''}
       </section>
       <section class="sci-card"><h4>${moon ? 'Orbit around its planet' : 'Orbit'}</h4>
         ${pairStar ? `<div class="sci-row"><label>Circles</label><select data-flag="around"><option value="one" ${v.around !== 'pair' ? 'selected' : ''}>${esc(parent.name)} only</option><option value="pair" ${v.around === 'pair' ? 'selected' : ''}>both stars together</option></select><span></span><span></span></div>` : ''}
         ${moon ? `${R('distKm')}${R('periodDays')}` : `${R('aAU')}${R('yearEarthDays')}${v.locked ? '' : R('yearLocalDays')}`}${R('ecc')}
         ${!free && !moon ? orbitFacts(F, v) : ''}
-        ${!free && moon ? moonFactsHTML(F) : ''}
+        ${!free && moon ? moonFactsHTML(F, b) : ''}
       </section>
       ${!moon ? `<section class="sci-card"><h4>Moons</h4>${F.moons?.length ? F.moons.map(x => `<div class="sci-moon"><button class="small" data-open="${x.b.id}">🌙 ${esc(x.b.name)}</button>
           <span class="muted small">${x.period ? `${E.fmt(x.synodicLocal, 1)}-day month · tides ${E.fmt(x.tide, 2)}× our Moon’s` : 'Free mode'}</span>${x.warn?.length ? `<div class="sci-warn small">⚠ ${esc(x.warn[0])}</div>` : ''}</div>`).join('')
@@ -265,14 +268,16 @@ function orbitFacts(F, v) {
     out.push(fact('Habitable zone', `${E.fmt(F.hz.inner, 2)}–${E.fmt(F.hz.outer, 2)} AU, ${where}`));
   }
   if (F.temp) out.push(fact('Rough average temperature', `${E.fmt(F.temp.withAir, 0)} °C with Earth-like air (${E.fmt(F.temp.bare, 0)} °C without)`, F.why.temp));
+  if (F.centre?.stars?.length) out.push(`<div class="sci-links">${F.centre.stars.map(s => `<button class="small" data-open="${s.id}">☀️ ${esc(s.name)}</button>`).join('')}${F.centre.other && !F.centre.both ? `<button class="small" data-open="${F.centre.other.id}">☀️ ${esc(F.centre.other.name)}</button>` : ''}</div>`);
   if (F.centre?.both) out.push(fact('Its suns', `${F.centre.stars.map(s => esc(s.name)).join(' & ')} together · ${E.fmt(F.centre.lum, 3)}× the Sun’s light`, `The two stars circle each other every ${E.fmt(E.binaryPeriodDays(F.centre.pair.sepAU || 0.2, F.centre.mass), 1)} Earth days, so their light flickers and shifts on that rhythm.`));
   if (F.second != null) out.push(fact('Second sun', `${esc(F.centre.other.name)}, ${F.second >= 0.01 ? `${E.fmt(F.second * 100, 1)}% as bright as the main sun` : `${E.fmt(F.second * 100, 3)}% as bright: a brilliant star rather than a sun`}`));
   out.push(fact('Year', `${E.fmt(+v.yearEarthDays, 2)} Earth days${+v.yearLocalDays ? ` = ${E.fmt(+v.yearLocalDays, 2)} of its own days` : ''}`, F.why.year));
   return out.join('');
 }
-function moonFactsHTML(F) {
-  if (!F.period) return '';
-  return `${fact('Month (full moon to full moon)', `${E.fmt(F.synodicLocal, 2)} of the planet’s days`, 'The moon must go a little further than one orbit to line up with the sun again, so a month of phases is longer than one trip round.')}
+function moonFactsHTML(F, b) {
+  const p = orbitParent(b);
+  if (!F.period) return p ? `<div class="sci-links"><button class="small" data-open="${p.id}">🪐 ${esc(p.name)}</button></div>` : '';
+  return `${p ? `<div class="sci-links"><button class="small" data-open="${p.id}">🪐 ${esc(p.name)}</button></div>` : ''}${fact('Month (full moon to full moon)', `${E.fmt(F.synodicLocal, 2)} of the planet’s days`, 'The moon must go a little further than one orbit to line up with the sun again, so a month of phases is longer than one trip round.')}
     ${fact('Size in the sky', `${E.fmt(F.moonDeg, 2)}° (the sun looks ${E.fmt(F.sunDeg, 2)}°)`, 'Our Moon and Sun both look about half a degree wide — that coincidence is why Earth gets total eclipses.')}
     ${fact('Eclipses', F.eclipse)}${fact('Tides', `${E.fmt(F.tide, 2)}× as strong as our Moon’s`)}`;
 }
@@ -348,7 +353,7 @@ function addCompanion(b, again) {
 }
 async function applyTemplate(b, key, again) {
   const t = E.TEMPLATES[key]; if (!t) return;
-  if (!(await confirmDialog(`Replace ${b.name}’s size, spin and orbit with the “${t.label}” template? Its name, maps and lore stay as they are.`, 'Use template'))) { scienceDialog(b); return; }
+  if (!(await confirmDialog(`Replace ${b.name}’s size, spin and orbit with the “${t.label}” template? Its name, maps and lore stay as they are.`, 'Use template'))) { again(); return; }
   const v = { ...b.sci.v, ...t.v };
   const c = centreOf(b), hz = E.habitableZone(c.lum || 1);
   if (t.au) v.aAU = t.au * Math.sqrt(c.lum || 1);
@@ -358,7 +363,7 @@ async function applyTemplate(b, key, again) {
   if (t.mode) b.sci.mode = t.mode;
   save(); toast(`${b.name}: ${t.label}`);
   // re-open on top of the confirm dialog
-  scienceDialog(b);
+  again();
 }
 
 // a one-line summary for the Cosmos side panel

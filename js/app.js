@@ -21,6 +21,7 @@ import * as forge from './views/forge.js';
 import * as cloudView from './views/cloud.js';
 import * as gallery from './views/gallery.js';
 import * as cosmos from './views/cosmos.js';
+import * as climateView from './views/climate.js';
 import * as assetForge from './views/assets.js';
 import * as diceView from './views/dice.js';
 import * as combat from './views/combat.js';
@@ -39,7 +40,7 @@ const NAV = [
   { href: '#/', icon: '🏠', label: 'Overview', match: /^$/ },
   { href: '#/entries', icon: '📚', label: 'Cosmos Encyclopaedia', match: /^(entries|entry|codex)/ },
   { href: '#/graph', icon: '🕸️', label: 'Cosmos Web', match: /^graph/ },
-  { href: '#/cosmos', icon: '🌌', label: 'Cosmos', match: /^cosmos/ },
+  { href: '#/cosmos', icon: '🌌', label: 'Cosmos', match: /^(cosmos|climate)/ },
   { href: '#/maps', icon: '🗺️', label: 'Maps', match: /^(maps|map)(\/|$)/ },
   { href: '#/generate', icon: '✨', label: 'Map generator', match: /^generate/ },
   { href: '#/art', icon: '🖼️', label: 'Scene art', match: /^art(\?|$)/ },
@@ -171,6 +172,7 @@ export function route() {
     map: () => maps.renderMap(main, a),
     gallery: () => gallery.render(main, a),
     cosmos: () => cosmos.render(main),
+    climate: () => climateView.render(main, a),
     assets: () => assetForge.render(main),
     dice: () => diceView.render(main),
     combat: () => combat.render(main),
@@ -363,7 +365,7 @@ SC.on('undo', () => { if (W()) doUndo(false); });
 SC.on('redo', () => { if (W()) doUndo(true); });
 SC.on('milestone', () => { if (W()) settings.milestoneDialog(); });
 SC.on('sidebar', () => setCollapsed(!document.body.classList.contains('nav-collapsed')));
-SC.on('back', () => stepTrail(-1));
+SC.on('back', () => { const m = document.querySelector('#modal-root .modal'); if (m) { if (m._back) { closeModal(); m._back.fn(); } return; } stepTrail(-1); });
 SC.on('forward', () => stepTrail(1));
 SC.on('dice', () => tray.toggle());
 SC.on('new-entry', () => { if (W()) newEntryDialog('character'); });

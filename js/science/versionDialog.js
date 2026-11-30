@@ -6,7 +6,7 @@ import { VERSIONS, versionOf, orbitFor, buildMerged, buildScience, applyVersion,
 
 const label = c => c.name || (c.id === 'main' ? 'Main calendar' : 'Calendar');
 
-export function versionDialog(cal, onDone, pick) {
+export function versionDialog(cal, onDone, pick, back = null) {
   const orbit = orbitFor(cal), cur = versionOf(cal);
   let want = pick || (cur === 'yours' ? 'merged' : cur);
   const mcfg = { where: 'end', month: 0, name: 'The Turning Days', leapWhere: 'month', leapName: 'Leap Day', leapYear: 0, ...(cal.mergeCfg || {}) };
@@ -102,7 +102,7 @@ export function versionDialog(cal, onDone, pick) {
         onDone?.();
       }
     });
-  });
+  }, { back });
 }
 
 function leapYears(def) {
