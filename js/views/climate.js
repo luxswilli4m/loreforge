@@ -4,9 +4,12 @@ import { esc, toast, sliderHTML, bindSlider, tipHTML, bindTips, confirmDialog, c
 import * as E from '../science/engine.js';
 import * as C from '../science/climate.js';
 import { scienceDialog, worldFacts } from '../science/panel.js';
-import { seasonShift, climateOf, modeFor, curves, seasonsOf, yearInfo, weatherYear, lockDay, worldsWithClimate, run, SEASON_COLOURS, worldMapOf } from '../science/climateData.js';
+import { solveFor, averageOf, paramsFor, seasonShift, climateOf, modeFor, curves, seasonsOf, yearInfo, weatherYear, lockDay, worldsWithClimate, run, SEASON_COLOURS, worldMapOf } from '../science/climateData.js';
 import { createGlobe, mapTexture, textureFromCanvas, openMapGlobe } from './globe.js';
 import { BIOME_LABELS } from '../gen/world.js';
+import { drawOrbit } from './orbitView.js';
+import { orbitParent, orbitChildren, WORLDISH } from '../science/panel.js';
+import { openModal, closeModal } from '../util.js';
 import { getMap } from '../store.js';
 
 const MODE_NOTE = {
@@ -28,6 +31,8 @@ export function render(main, id) {
   let wxYear = (() => { if (!cal) return 1; const cur = cal.id === 'main' ? w.calendar.current : convertDate(w.calendar.current, 'main', cal); return +cur?.year || 1; })();
   let pickedDay = null, globeMode = 'map', globeDay = null, picked = null, globe = null;
   const gstate = {};
+  // where the planet is in its orbit: today in-world, or northern midsummer if it has no calendar
+  let orbitDay = (() => { if (!cal) return c.midsummer ?? 0.47; const cur = cal.id === 'main' ? w.calendar.current : convertDate(w.calendar.current, 'main', cal); try { return Math.max(0, Math.min(0.999, (dayIndex(cur, cal) - daysBeforeYear(cal, +cur.year)) / yi.len(+cur.year))); } catch { return 0.47; } })();
 
   // ---- date helpers in the planet's own calendar ----
   const N = () => yi.len(wxYear);
@@ -59,13 +64,17 @@ export function render(main, id) {
           ${sliderHTML({ id: 'cl-mid', label: 'Northern midsummer', min: 0, max: 0.999, step: 0.001, value: c.midsummer ?? 0.47, fmt: dateOf, title: 'When the north tilts most towards the sun' })}
           ${mode !== 'free' && +b.sci.v.ecc > 0.001 ? sliderHTML({ id: 'cl-peri', label: 'Closest to the sun', min: 0, max: 0.999, step: 0.001, value: c.closest ?? 0, fmt: dateOf, title: 'When the oval orbit brings it nearest its sun' }) : ''}
           ${mode !== 'free' ? `<h4 style="margin-top:12px">Effects</h4><div class="cl-fx">${[['tilt', 'Tilt seasons'], ...(+b.sci.v.ecc > 0.001 ? [['orbit', 'Oval-orbit seasons']] : []), ...(F.second ? [['second', 'Second sun']] : []), ['ocean', 'Ocean softening'], ['air', 'Heat-trapping air']].map(([k, l]) => `<label><input type="checkbox" data-fx="${k}" ${c.effects[k] !== false ? 'checked' : ''}> ${l}</label>`).join('')}</div>` : ''}
-          ${mode !== 'science' && c.handles.length ? `<button class="small" id="cl-reset" style="margin-top:10px">↺ Undo my changes to the curve</button>` : ''}
+          <button class="small primary" id="cl-target" style="margin-top:12px;width:100%" title="Choose the planet-wide average and let the engine work out how to get there">🎯 Make it this temperature…</button>
+          ${mode !== 'science' && (c.handles.length || c.shiftC) ? `<button class="small" id="cl-reset" style="margin-top:8px">↺ Undo my changes to the curve</button>` : ''}
         </section>
         <section class="card cl-chart-card">
           <div class="cl-chart" id="cl-chart"><canvas></canvas><div class="tl-tip hidden" id="cl-tip"></div></div>
           <div class="cl-stats" id="cl-stats"></div><p class="muted small" id="cl-hemi" style="margin:6px 0 0"></p>
         </section>
       </div>
+      <section class="card cl-orbit-card"><div class="row" style="align-items:center;gap:8px;flex-wrap:wrap"><h3 style="margin:0">🪐 ${esc(b.name)}’s orbit, from above</h3><span style="flex:1"></span>
+          <div style="min-width:260px">${sliderHTML({ id: 'cl-oday', label: 'Where it is on', min: 0, max: 0.999, step: 0.002, value: orbitDay, fmt: dateOf })}</div></div>
+        <div class="cl-orbit"><canvas id="cl-orbit"></canvas><div class="cl-orbit-facts" id="cl-orbit-facts"></div></div></section>
       <section class="card cl-globe-card"><div class="row" style="align-items:center;gap:8px;flex-wrap:wrap"><h3 style="margin:0">🌐 ${esc(b.name)} as a globe</h3>
         <div class="seg small shrink" style="width:auto"><button data-gm="map" class="${globeMode === 'map' ? 'on' : ''}">🗺 Map</button><button data-gm="temp" class="${globeMode === 'temp' ? 'on' : ''}">🌡 Temperature</button></div>
         <span style="flex:1"></span>
@@ -107,6 +116,7 @@ export function render(main, id) {
     chart(); drawWeather();
     bindControls(mode);
     initGlobe();
+    orbitCard();
   };
 
   // ---------- controls ----------
@@ -122,7 +132,8 @@ export function render(main, id) {
     bindSlider(main, 'cl-mid', { fmt: dateOf, onInput: v => upd('midsummer', v), onChange: () => { save(); drawWeather(); } });
     bindSlider(main, 'cl-peri', { fmt: dateOf, onInput: v => upd('closest', v), onChange: () => { save(); drawWeather(); } });
     main.querySelectorAll('[data-fx]').forEach(x => x.onchange = () => { c.effects[x.dataset.fx] = x.checked; save(); chart(); drawWeather(); });
-    main.querySelector('#cl-reset')?.addEventListener('click', () => { c.handles = []; save(); draw(); });
+    main.querySelector('#cl-reset')?.addEventListener('click', () => { c.handles = []; delete c.shiftC; save(); draw(); });
+    main.querySelector('#cl-target')?.addEventListener('click', targetDialog);
     // seasons
     const seasonsNow = () => { if (!c.seasons?.length) c.seasons = seasonsOf(b).map(s => ({ ...s })); return c.seasons; };
     main.querySelector('.cl-seasons').addEventListener('input', e => {
@@ -309,6 +320,89 @@ export function render(main, id) {
     const sum = seasons.map(s => { const ds = yr.filter(d => d.season === s || d.season?.name === s.name); const wet = ds.filter(d => d.wet || ['rain', 'storm', 'snow', 'sleet'].includes(d.type)).length;
       return ds.length ? `<span style="--tc:${esc(s.color)}"><b>${esc(s.name)}</b> ${wet} wet day${wet === 1 ? '' : 's'} of ${ds.length} · ${E.fmt(ds.reduce((a, d) => a + d.lo, 0) / ds.length, 0)}° to ${E.fmt(ds.reduce((a, d) => a + d.hi, 0) / ds.length, 0)}°${s.notes ? `<span class="muted small"> · ${esc(s.notes.split('\n')[0].slice(0, 80))}</span>` : ''}</span>` : ''; });
     main.querySelector('#cl-wxsum').innerHTML = sum.join('');
+  }
+
+  // ---------- the orbit ----------
+  function orbitInfo(proposed) {
+    const F = worldFacts(b), v = b.sci.v, par = orbitParent(b), cen = F.centre || {};
+    const others = par ? orbitChildren(par).filter(x => x !== b && WORLDISH.includes(x.kind) && x.sci?.v?.aAU).map(x => ({ name: x.name, aAU: +x.sci.v.aAU, ecc: +x.sci.v.ecc || 0, color: x.color })) : [];
+    return { stars: (cen.both ? cen.stars : cen.stars?.slice(0, 1) || []).map(x => ({ name: x.name, color: x.color })), pairAU: cen.pair?.sepAU, aAU: +v.aAU || 1, ecc: c.effects.orbit === false ? 0 : +v.ecc || 0,
+      closest: c.closest ?? 0, midsummer: c.midsummer ?? 0.47, day: orbitDay, hz: F.hz, planet: { name: b.name, color: b.color }, others, proposed };
+  }
+  function orbitCard() {
+    const cv = main.querySelector('#cl-orbit'); if (!cv) return;
+    drawOrbit(cv, orbitInfo(null));
+    bindSlider(main, 'cl-oday', { fmt: dateOf, onInput: v => { orbitDay = v; drawOrbit(cv, orbitInfo(null)); } });
+    const v = b.sci.v, e = +v.ecc || 0, F = worldFacts(b), lum = F.centre?.lum || 1;
+    main.querySelector('#cl-orbit-facts').innerHTML = `
+      <p><b>${E.fmt(+v.aAU, 3)} AU</b> from ${esc(F.centre?.both ? 'its suns' : (F.centre?.stars?.[0]?.name || 'its sun'))}${e > 0.005 ? `, swinging between ${E.fmt(+v.aAU * (1 - e), 3)} and ${E.fmt(+v.aAU * (1 + e), 3)} AU` : ''}.</p>
+      <p>A year of <b>${E.fmt(+v.yearEarthDays, 1)} Earth days</b>${+v.yearLocalDays ? ` (${E.fmt(+v.yearLocalDays, 1)} of its own)` : ''}${b.sci.over?.yearEarthDays ? ' <span class="sci-warn small">📌 pinned: physics would say ' + E.fmt(E.yearFromDistance(+v.aAU, F.centre?.mass || 1), 1) + '</span>' : ''}.</p>
+      <p>Sunlight: <b>${Math.round(lum / (+v.aAU) ** 2 * 100)}%</b> of what Earth gets${e > 0.005 ? `, ${Math.round((((1 + e) / (1 - e)) ** 2 - 1) * 100)}% stronger at its closest` : ''}.</p>
+      ${F.hz ? `<p class="muted small">Habitable zone ${E.fmt(F.hz.inner, 2)}–${E.fmt(F.hz.outer, 2)} AU. Drag “Closest to the sun” and “Northern midsummer” in the controls to turn the orbit.</p>` : ''}`;
+  }
+
+  // ---------- make it this temperature ----------
+  function targetDialog() {
+    const mode = modeFor(b), v = b.sci.v, F = worldFacts(b), M = F.centre?.mass || 1, hpd = +v.dayHours || 24;
+    const curAvg = mode === 'free' ? c.freeBase + (+c.shiftC || 0) : averageOf(paramsFor(b)) + (+c.shiftC || 0);
+    let target = Math.round(curAvg), opts = null, pick = null;
+    const yearTxt = days => `${E.fmt(days, 1)} Earth days${hpd ? ` (${E.fmt(days * 24 / hpd, 1)} of its own)` : ''}`;
+    openModal('<div id="tg"></div>', m => {
+      m.classList.add('modal-wide');
+      const root = m.querySelector('#tg');
+      const paint = () => {
+        root.innerHTML = `<h2>🎯 Make ${esc(b.name)} this temperature</h2>
+          <p class="muted" style="margin-top:0">Planet-wide average today: <b>${curAvg.toFixed(1)} °C</b> (Earth is about 14 °C). Choose a new average and how to get there.</p>
+          <div class="row" style="gap:8px;align-items:end"><label style="margin:0">New average <input type="number" id="tg-t" step="0.5" value="${target}" style="width:100px"> °C</label>
+            <button id="tg-go" class="primary shrink" style="width:auto">Work it out</button></div>
+          <div id="tg-opts" style="margin-top:12px">${opts === 'busy' ? '<p class="muted">Working it out…</p>' : opts ? optsHTML() : ''}</div>
+          ${opts && opts !== 'busy' ? `<canvas id="tg-orbit" class="tg-orbit"></canvas>` : ''}
+          <div class="modal-actions"><button data-a="close">Cancel</button>${opts && opts !== 'busy' && pick ? '<button class="primary" id="tg-apply">Apply</button>' : ''}</div>`;
+        const cv = root.querySelector('#tg-orbit');
+        if (cv) { const o = opts.find(x => x.key === pick); drawOrbit(cv, orbitInfo(o?.aAU ? { aAU: o.aAU, ecc: +v.ecc || 0 } : null)); }
+      };
+      const optsHTML = () => opts.map(o => `<label class="tg-opt ${o.disabled ? 'off' : ''}"><input type="radio" name="tg" value="${o.key}" ${pick === o.key ? 'checked' : ''} ${o.disabled ? 'disabled' : ''}>
+        <div><b>${o.title}</b><div class="small">${o.body}</div>${o.note ? `<div class="small sci-warn">${o.note}</div>` : ''}</div></label>`).join('');
+      const work = () => {
+        target = +root.querySelector('#tg-t').value; opts = 'busy'; paint();
+        setTimeout(() => {
+          const out = [], diff = target - curAvg;
+          if (mode === 'free') {
+            out.push({ key: 'free', title: '✨ Set the average', body: `Free mode: the curve simply moves to average ${target} °C.` });
+          } else {
+            const A = solveFor(b, 'aAU', target), cal2 = yi.cal;
+            const verNote = cal2 && cal2.version && cal2.version !== 'yours' ? ` ${esc(cal2.name || 'Its calendar')} uses its ${cal2.version === 'merged' ? 'Merged' : 'Scientific'} version, which will need updating.` : '';
+            if (A.ok) {
+              const ny = E.yearFromDistance(A.value, M);
+              out.push({ key: 'move', aAU: A.value, title: '🪐 Move it — and the year changes with it (science)', body: `${E.fmt(+v.aAU, 3)} → <b>${E.fmt(A.value, 3)} AU</b>. Its year goes from ${yearTxt(+v.yearEarthDays)} to <b>${yearTxt(ny)}</b>, as a real orbit would.`, note: Math.abs(ny - +v.yearEarthDays) > 0.5 ? `Calendars tied to ${esc(b.name)} will drift differently.${verNote}` : '' });
+              out.push({ key: 'keep', aAU: A.value, title: '🪐 Move it — but keep its year (bends physics)', body: `${E.fmt(+v.aAU, 3)} → <b>${E.fmt(A.value, 3)} AU</b>, and its year stays ${yearTxt(+v.yearEarthDays)}. Your calendar doesn’t change.`, note: `${mode === 'science' ? `${esc(b.name)} switches to 🧭 Guided so its year can be 📌 pinned.` : 'Its year is 📌 pinned.'} Physics would give a ${E.fmt(ny, 1)}-day year at that distance.` });
+            } else out.push({ key: 'move', disabled: true, title: '🪐 Move it', body: `Moving it can only reach ${A.minT.toFixed(0)} °C to ${A.maxT.toFixed(0)} °C.` });
+            const G = solveFor(b, 'greenhouseK', target);
+            out.push(G.ok ? { key: 'air', value: G.value, title: '🌫 Keep its orbit — change the air', body: `Heat trapped by the air: +${Math.round(c.greenhouseK)} °C → <b>+${Math.round(G.value)} °C</b>. Its orbit and year stay exactly as they are.` }
+              : { key: 'air', disabled: true, title: '🌫 Keep its orbit — change the air', body: `Thickening or thinning the air can only reach ${G.minT.toFixed(0)} °C to ${G.maxT.toFixed(0)} °C here.` });
+            out.push({ key: 'shift', disabled: mode === 'science', title: '✏️ Just shift my curve', body: `Every day ${diff >= 0 ? '+' : ''}${diff.toFixed(1)} °C, with nothing else changed. Your own override, like the 📌 pins.`, note: mode === 'science' ? 'Not in 🔬 Science mode: switch the planet to Guided to use your own changes.' : '' });
+          }
+          opts = out; pick = out.find(o => !o.disabled)?.key || null; paint();
+        }, 30);
+      };
+      root.addEventListener('click', e => {
+        if (e.target.id === 'tg-go') work();
+        if (e.target.dataset.a === 'close') closeModal();
+        if (e.target.id === 'tg-apply') {
+          const o = opts.find(x => x.key === pick); if (!o) return;
+          const over = b.sci.over = b.sci.over || {};
+          if (o.key === 'move') { v.aAU = o.aAU; b.sci.anchor.orbit = 'aAU'; delete over.aAU; delete over.yearEarthDays; delete over.yearLocalDays; }
+          if (o.key === 'keep') { if (mode === 'science') b.sci.mode = 'guided'; v.aAU = o.aAU; b.sci.anchor.orbit = 'aAU'; over.yearEarthDays = true; over.yearLocalDays = true; }
+          if (o.key === 'air') c.greenhouseK = Math.round(o.value * 10) / 10;
+          if (o.key === 'shift') c.shiftC = (+c.shiftC || 0) + (target - curAvg);
+          if (o.key === 'free') c.freeBase = c.freeBase + (target - curAvg);
+          save(); closeModal(); toast(`${b.name} now averages about ${target} °C`); draw();
+        }
+      });
+      root.addEventListener('change', e => { if (e.target.name === 'tg') { pick = e.target.value; paint(); } });
+      root.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'tg-t') work(); });
+      paint();
+    });
   }
 
   // ---------- the globe ----------

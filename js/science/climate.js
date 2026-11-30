@@ -12,7 +12,7 @@ const BANDS = Array.from({ length: 18 }, (_, i) => -85 + i * 10);
 const STEPS = 360;
 
 // how far round the orbit the planet is at a point in the year (0–1 from the calendar's first day)
-function orbitAt(t, e, periT) {
+export function orbitAt(t, e, periT) {
   const M = 2 * Math.PI * (t - periT);
   let E = M; for (let i = 0; i < 6; i++) E = E - (E - e * Math.sin(E) - M) / (1 - e * Math.cos(E));
   const nu = 2 * Math.atan2(Math.sqrt(1 + e) * Math.sin(E / 2), Math.sqrt(1 - e) * Math.cos(E / 2));

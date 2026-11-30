@@ -45,9 +45,9 @@ export function curves(b, lat) {
     const { run: r, p } = run(b);
     mean = C.curveAt(r, L); swing = C.dayNightSwing(p);
   }
-  const hs = mode === 'science' ? [] : c.handles;
-  const hi = mean.map((m, i) => m + swing / 2 + C.offsetAt(hs, i / 360, 'dHi'));
-  const lo = mean.map((m, i) => m - swing / 2 + C.offsetAt(hs, i / 360, 'dLo'));
+  const hs = mode === 'science' ? [] : c.handles, shift = mode === 'science' ? 0 : (+c.shiftC || 0);
+  const hi = mean.map((m, i) => m + swing / 2 + shift + C.offsetAt(hs, i / 360, 'dHi'));
+  const lo = mean.map((m, i) => m - swing / 2 + shift + C.offsetAt(hs, i / 360, 'dLo'));
   return { mean: hi.map((h, i) => (h + lo[i]) / 2), hi, lo, swing, lat: L };
 }
 
@@ -121,4 +121,22 @@ export function lockDay(b, year, i, value) {
 export function worldMapOf(b) {
   const maps = (b.mapIds || []).map(id => (W().maps || []).find(m => m.id === id)).filter(m => m && !m.layerOf);
   return maps.find(m => m.gen?.kind === 'world') || maps.find(m => m.w && m.h && m.w / m.h > 1.7 && m.w / m.h < 2.3) || null;
+}
+
+// the planet-wide average temperature (°C) for a set of model inputs
+export const averageOf = p => { const r = C.runClimate(p); return r.global.reduce((a, x) => a + x, 0) / r.global.length; };
+// search a setting until the planet averages `target` °C. key: 'aAU' (warmer closer) or 'greenhouseK' (warmer higher)
+export function solveFor(b, key, target) {
+  const p0 = paramsFor(b), warmerUp = key !== 'aAU';
+  let lo = key === 'aAU' ? p0.aAU * 0.15 : 0, hi = key === 'aAU' ? p0.aAU * 6 : 400;
+  const at = x => averageOf({ ...p0, [key]: x });
+  const tLo = at(lo), tHi = at(hi);
+  const minT = Math.min(tLo, tHi), maxT = Math.max(tLo, tHi);
+  if (target < minT - 0.5 || target > maxT + 0.5) return { ok: false, minT, maxT };
+  for (let i = 0; i < 28; i++) {
+    const mid = key === 'aAU' ? Math.sqrt(lo * hi) : (lo + hi) / 2, t = at(mid);
+    if ((t < target) === warmerUp) lo = mid; else hi = mid;
+  }
+  const x = key === 'aAU' ? Math.sqrt(lo * hi) : (lo + hi) / 2;
+  return { ok: true, value: x, avg: at(x) };
 }

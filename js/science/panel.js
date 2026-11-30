@@ -2,6 +2,7 @@
 // Enter what you know; the engine works out the rest. Science / Guided / Free per world, with the world's default.
 import * as E from './engine.js';
 import { W, save, yearLength, uid } from '../store.js';
+import { drawOrbit } from '../views/orbitView.js';
 import { esc, openModal, closeModal, toast, confirmDialog, tipHTML, bindTips } from '../util.js';
 
 export const WORLDISH = ['planet', 'gasgiant', 'dwarf', 'moon'];
@@ -156,6 +157,13 @@ export function scienceDialog(b, onDone = lastDone, back = null) {
       const a = document.activeElement, f = a?.dataset?.f, raw = a?.value, pos = a?.selectionStart;
       root.innerHTML = isStar ? starHTML(b) : worldHTML(b);
       bindTips(root);
+      const oc = root.querySelector('#sci-orbit');
+      if (oc) {
+        const F = worldFacts(b), cen = F.centre || {}, par = orbitParent(b), cl = b.sci.climate || {};
+        drawOrbit(oc, { stars: (cen.both ? cen.stars : cen.stars?.slice(0, 1) || []).map(x => ({ name: x.name, color: x.color })), pairAU: cen.pair?.sepAU, aAU: +b.sci.v.aAU || 1, ecc: +b.sci.v.ecc || 0,
+          closest: cl.closest ?? 0, midsummer: cl.midsummer ?? 0.47, day: cl.midsummer ?? 0.47, hz: F.hz, planet: { name: b.name, color: b.color },
+          others: par ? orbitChildren(par).filter(x => x !== b && WORLDISH.includes(x.kind) && x.sci?.v?.aAU).map(x => ({ name: x.name, aAU: +x.sci.v.aAU, ecc: +x.sci.v.ecc || 0 })) : [] });
+      }
       if (f) { const n = root.querySelector(`input[data-f="${f}"]`); if (n) { n.focus(); n.value = raw; try { n.setSelectionRange(pos, pos); } catch { /* number inputs */ } } }
     };
     rerender();
@@ -246,7 +254,7 @@ function worldHTML(b) {
       <section class="sci-card"><h4>${moon ? 'Orbit around its planet' : 'Orbit'}</h4>
         ${pairStar ? `<div class="sci-row"><label>Circles</label><select data-flag="around"><option value="one" ${v.around !== 'pair' ? 'selected' : ''}>${esc(parent.name)} only</option><option value="pair" ${v.around === 'pair' ? 'selected' : ''}>both stars together</option></select><span></span><span></span></div>` : ''}
         ${moon ? `${R('distKm')}${R('periodDays')}` : `${R('aAU')}${R('yearEarthDays')}${v.locked ? '' : R('yearLocalDays')}`}${R('ecc')}
-        ${!free && !moon ? orbitFacts(F, v) : ''}
+        ${!free && !moon ? `<canvas class="sci-orbit" id="sci-orbit" title="The orbit from above: the green ring is the habitable zone"></canvas>${orbitFacts(F, v)}` : ''}
         ${!free && moon ? moonFactsHTML(F, b) : ''}
       </section>
       ${!moon ? `<section class="sci-card"><h4>Moons</h4>${F.moons?.length ? F.moons.map(x => `<div class="sci-moon"><button class="small" data-open="${x.b.id}">🌙 ${esc(x.b.name)}</button>
