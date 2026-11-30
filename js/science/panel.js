@@ -190,6 +190,7 @@ export function scienceDialog(b, onDone = lastDone, back = null) {
       if (t.dataset.pin) { const o = b.sci.over = b.sci.over || {}; if (o[t.dataset.pin]) delete o[t.dataset.pin]; else o[t.dataset.pin] = true; save(); rerender(); }
       if (t.dataset.open) { const x = body(t.dataset.open); if (x) { closeModal(); scienceDialog(x, onDone, here); } }
       if (t.dataset.climate) { closeModal(); location.hash = `#/climate/${b.id}`; }
+      if (t.dataset.tides) { closeModal(); location.hash = `#/tides/${b.id}`; }
       if (t.id === 'sci-colour') { b.color = E.starColor(+b.sci.v.tempK || E.SUN.T); save(); toast(`${b.name} now glows ${b.color}`); rerender(); }
       if (t.id === 'sci-companion') addCompanion(b, rerender);
       if (t.dataset.calver) { const cal = calendarFor(b); if (cal) { const { versionDialog } = await import('./versionDialog.js'); versionDialog(cal, self, null, here); } }
@@ -260,7 +261,7 @@ function worldHTML(b) {
       ${!moon ? `<section class="sci-card"><h4>Moons</h4>${F.moons?.length ? F.moons.map(x => `<div class="sci-moon"><button class="small" data-open="${x.b.id}">🌙 ${esc(x.b.name)}</button>
           <span class="muted small">${x.period ? `${E.fmt(x.synodicLocal, 1)}-day month · tides ${E.fmt(x.tide, 2)}× our Moon’s` : 'Free mode'}</span>${x.warn?.length ? `<div class="sci-warn small">⚠ ${esc(x.warn[0])}</div>` : ''}</div>`).join('')
         : '<p class="muted small" style="margin:0">No moons yet. Right-click this world in the Cosmos → 🌙 Add a moon. It can have as many as you like.</p>'}
-        ${F.moons?.length > 1 ? `<p class="muted small sci-hint">Several moons: tides add together when they line up. Moon alignments, eclipses and tide charts arrive in later updates.</p>` : ''}</section>
+        <button class="small" data-tides="1" style="margin-top:8px">🌊 Tides, phases & eclipses…</button></section>
       <section class="sci-card"><h4>Calendar</h4>${calendarHTML(b, F, cal)}</section>` : ''}
     </div>
     ${F.warn.length ? `<div class="sci-warns">${F.warn.map(x => `<div class="sci-warn">⚠ ${esc(x)}</div>`).join('')}</div>` : ''}

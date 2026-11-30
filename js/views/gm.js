@@ -1,6 +1,7 @@
 // GM Screen: dice, initiative tracker, party, quick generators and custom random tables.
 import { W, uid, save, newEntry, getEntry, TYPES, formatDate } from '../store.js';
 import { weatherOn } from '../science/climateData.js';
+import { skyOn } from '../science/tides.js';
 import { esc, openModal, closeModal, toast, confirmDialog, go, typeColor } from '../util.js';
 import { rollAndLog, rollHTML, history } from '../tools/dice.js';
 import { GENERATORS } from '../tools/generators.js';
@@ -11,11 +12,17 @@ let lastGen = null;
 
 // today in-world: the weather on the main world, if its planet has climate set up
 function wxCard() {
-  const w = W(), wx = weatherOn(w.calendar, w.calendar.current); if (!wx) return '';
+  const w = W(), wx = weatherOn(w.calendar, w.calendar.current), sk = skyOn(w.calendar, w.calendar.current);
+  if (!wx && !sk) return '';
+  const tod = x => { const h = ((x.t % 1) + 1) % 1 * sk.M.dayH; return `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`; };
+  const skyHTML = sk ? `${sk.moons.length ? `<p class="small" style="margin:8px 0 0">${sk.moons.map(m => `${m.icon} ${esc(m.moon)}: ${esc(m.phase.toLowerCase())}`).join('<br>')}</p>` : ''}
+    ${sk.tides.length ? `<p class="small muted" style="margin:4px 0 0">🌊 High ${sk.tides.filter(x => x.high).map(tod).join(', ')} · low ${sk.tides.filter(x => !x.high).map(tod).join(', ')}</p>` : ''}
+    ${sk.events.filter(e => e.notable).map(e => `<p class="small" style="margin:4px 0 0">${e.icon} <b>${esc(e.title)}</b></p>`).join('')}` : '';
+  if (!wx) return `<section class="card gm-wx"><h3>🌙 Today in-world</h3><p class="muted small" style="margin:0 0 6px">${esc(formatDate(w.calendar.current, true))}</p>${skyHTML}<a class="small" href="#/tides/${sk.body.id}">🌊 Tides & moons</a></section>`;
   const note = (wx.season?.notes || '').split('\n')[0];
   return `<section class="card gm-wx"><h3>🌦 Today in-world</h3><p class="muted small" style="margin:0 0 6px">${esc(formatDate(w.calendar.current, true))}${wx.season ? ` · ${esc(wx.season.name)}` : ''}</p>
     <div class="wx-today"><b>${wx.icon}</b><div><div>${esc(wx.label)}</div><div class="muted">${wx.lo}° to ${wx.hi}°</div></div></div>
-    ${note ? `<p class="small" style="margin:8px 0 0">${esc(note)}</p>` : ''}<a class="small" href="#/climate/${wx.body.id}">🌡 The year’s weather</a></section>`;
+    ${note ? `<p class="small" style="margin:8px 0 0">${esc(note)}</p>` : ''}${skyHTML}<a class="small" href="#/climate/${wx.body.id}">🌡 The year’s weather</a></section>`;
 }
 export function render(main) {
   const w = W();
