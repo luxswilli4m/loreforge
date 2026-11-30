@@ -1,5 +1,5 @@
 // World Web: an interactive relationship map of every entry, with right-click tools.
-import { W, TYPES, mentionsIn, getEntry, newEntry, deleteEntry, save, uid } from '../store.js';
+import { W, TYPES, mentionsIn, getEntry, getMap, newEntry, deleteEntry, save, uid } from '../store.js';
 import { esc, query, go, rerender, toast, openModal, closeModal, confirmDialog, contextMenu, closeContextMenu, editorHTML, attachEditor, REL_SUGGESTIONS, typeColor } from '../util.js';
 import { renderTree } from './placetree.js';
 import { REL_KINDS, relKind, relColor, familyLink, parentOf, mapHref, relKindPicker, wireRelKindPicker } from '../hierarchy.js';
@@ -13,6 +13,8 @@ let maxLvl = 1; // the deepest level of sub-nodes in the current web
 const lvlOff = () => opt.masters && opt.mode !== 'family' ? 1 : 0;
 const levelName = n => lvlOff() ? (n === 1 ? 'Level 1 — the world and its categories' : n === 2 ? 'Level 2 — top entries' : `Level ${n}`) : (n === 1 ? 'Level 1 — top entries' : `Level ${n}`);
 const collapsed = new Set();
+const opened = new Set(); // nodes double-clicked open past the Levels limit
+let lastView = null;      // { world, k, x, y, back } — where you were, so coming back to the web puts you there again
 // filters are remembered per world in this browser, so the web looks the same when you come back
 const prefKey = () => 'loreforge:web:' + (W()?.id || '');
 function loadPrefs() {
@@ -21,11 +23,12 @@ function loadPrefs() {
     Object.assign(opt, p.opt || {});
     hidden.clear(); for (const t of p.hidden || []) hidden.add(t);
     collapsed.clear(); for (const c of p.collapsed || []) collapsed.add(c);
+    opened.clear(); for (const c of p.opened || []) opened.add(c);
     if (typeof p.mentions === 'boolean') showMentions = p.mentions;
   } catch { /* storage unavailable */ }
 }
 function savePrefs() {
-  try { localStorage.setItem(prefKey(), JSON.stringify({ opt, hidden: [...hidden], collapsed: [...collapsed], mentions: showMentions })); } catch { /* storage unavailable */ }
+  try { localStorage.setItem(prefKey(), JSON.stringify({ opt, hidden: [...hidden], collapsed: [...collapsed], opened: [...opened], mentions: showMentions })); } catch { /* storage unavailable */ }
 }
 const live = new Map(); // id -> {x,y,vx,vy} kept between visits
 
@@ -193,7 +196,7 @@ export function render(main) {
   const ctx = cv.getContext('2d');
   const view = { x: 0, y: 0, k: 1, inited: false };
   let W_ = 0, H_ = 0, alpha = 1, hover = null, hoverLink = null, raf, selected = focusQ && getEntry(focusQ) ? focusQ : null;
-  let nodes = [], links = [], tree = [], byId = {}, kidsOf = {}, wpanelReady = false, fresh = new Set();
+  let nodes = [], links = [], tree = [], byId = {}, kidsOf = {}, wpanelReady = false, fresh = new Set(), follow = null;
   let fam = null; // family-tree layout
   let linkMode = null; // { from: node, x, y }
   const pinned = pinnedStore();
@@ -318,7 +321,7 @@ export function render(main) {
     if (!st) {
       const p = pinned[id];
       if (p) st = { x: p[0], y: p[1], vx: 0, vy: 0 };
-      else { const a = Math.random() * Math.PI * 2, r0 = near ? 60 : 200 + Math.random() * 200; st = { x: (near?.x || 0) + Math.cos(a) * r0, y: (near?.y || 0) + Math.sin(a) * r0, vx: 0, vy: 0 }; }
+      else { const a = Math.random() * Math.PI * 2, r0 = near ? 60 : 200 + Math.random() * 200; st = { x: (near?.x || 0) + Math.cos(a) * r0, y: (near?.y || 0) + Math.sin(a) * r0, vx: 0, vy: 0, born: true }; }
       live.set(id, st);
     }
     return st;
@@ -345,7 +348,9 @@ export function render(main) {
     kidsOf = {};
     for (const [c, p] of Object.entries(parent)) (kidsOf[p] = kidsOf[p] || []).push(c);
     // hide everything under a folded node
-    const folded = id => { let p = parent[id]; for (let i = 0; i < 40 && p; i++) { if (collapsed.has(p)) return true; p = parent[p]; } return levelOf(id) + lvlOff() > opt.depth; };
+    // past the Levels limit, a node still shows if every node between it and the limit was double-clicked open
+    const pastDepth = id => { let cur = id; for (let i = 0; i < 40; i++) { if (levelOf(cur) + lvlOff() <= opt.depth) return false; const p = parent[cur]; if (!p || !opened.has(p)) return true; cur = p; } return true; };
+    const folded = id => { let p = parent[id]; for (let i = 0; i < 40 && p; i++) { if (collapsed.has(p)) return true; p = parent[p]; } return pastDepth(id); };
     // level 1 = entries sitting right on a master node (or top-level entries), 2 = places inside those, and so on
     const levelOf = id => { let d = 0, p = id; for (let i = 0; i < 40 && p && p !== ROOT && !p.startsWith('__t:'); i++) { d++; p = parent[p]; } return d; };
     maxLvl = Math.max(1, ...ents.map(e => levelOf(e.id) + lvlOff()));
@@ -377,7 +382,9 @@ export function render(main) {
       nodes.push(n); byId[e.id] = n;
     }
     // frozen: only nodes that just appeared get to move, settling around their parent; everything else stays put
-    fresh = new Set(nodes.filter(n => !prevIds.has(n.id)).map(n => n.id));
+    // (on the first build, only nodes with no remembered position count as new)
+    fresh = new Set(nodes.filter(n => !prevIds.has(n.id) && (prevIds.size || n.born)).map(n => n.id));
+    for (const n of nodes) n.born = false;
     if (opt.frozen) {
       const ring = {};
       for (const n of nodes) {
@@ -386,7 +393,7 @@ export function render(main) {
         if (Math.hypot(n.x - par.x, n.y - par.y) > 220) { const k = ring[par.id] = (ring[par.id] || 0) + 1, a = k * 2.399; n.x = par.x + Math.cos(a) * (70 + k * 6); n.y = par.y + Math.sin(a) * (70 + k * 6); n.vx = n.vy = 0; }
       }
     }
-    for (const n of nodes) { n.desc = countDesc(n.id); n.hiddenKids = collapsed.has(n.id) || (!n.virt && levelOf(n.id) + lvlOff() >= opt.depth) || (n.virt === 'type' && opt.depth <= 1) ? n.desc : 0; if (n.virt === 'type') n.total = ents.filter(e => e.type === n.type).length; }
+    for (const n of nodes) { n.desc = countDesc(n.id); n.hiddenKids = collapsed.has(n.id) || (!opened.has(n.id) && ((!n.virt && levelOf(n.id) + lvlOff() >= opt.depth && !(kidsOf[n.id] || []).some(c => byId[c])) || (n.virt === 'type' && opt.depth <= 1))) ? n.desc : 0; if (n.virt === 'type') n.total = ents.filter(e => e.type === n.type).length; }
     tree = [];
     for (const [c, p] of Object.entries(parent)) if (byId[c] && byId[p]) tree.push({ s: byId[c], t: byId[p], tree: true, master: p === ROOT || p.startsWith('__t:') });
     links = [];
@@ -407,9 +414,12 @@ export function render(main) {
     }
     for (const l of [...links, ...tree]) { l.s.deg++; l.t.deg++; }
     // how many sub-nodes each node is showing: big families get a wider ring, and sit further from their own parent
-    for (const n of nodes) { n.vk = 0; n.par = null; }
+    for (const n of nodes) { n.vk = 0; n.par = null; n.vd = 0; }
     for (const l of tree) l.t.vk++;
     for (const l of tree) { l.s.sib = l.t.vk; l.s.par = l.t; }
+    // visible descendants: a family's whole size, so deep trees (continents → realms → towns) get room too
+    for (const n of nodes) { let p = n.par; for (let i = 0; p && i < 40; i++, p = p.par) p.vd++; }
+    for (const n of nodes) { n.ancs = new Set(); let p = n.par; for (let i = 0; p && i < 40; i++, p = p.par) n.ancs.add(p.id); }
     alpha = Math.max(alpha, 0.5);
     drawLegend(); drawCard();
   }
@@ -438,7 +448,8 @@ export function render(main) {
   const ring = n => (n.virt === 'root' ? 240 : Math.max(n.virt === 'type' ? 110 : 70, (n.vk || 0) * 30 / (2 * Math.PI) * 0.8 + 40)) * spreadOf(n);
   // big families stagger their children over several distances (some close in, some further out) instead of one thin ring
   const reach = (child, par) => ring(par) * ((par.vk || 0) > 8 ? 0.55 + 0.65 * jit(child.id) : 0.9 + 0.2 * jit(child.id));
-  const outer = n => ring(n) * ((n.vk || 0) > 8 ? 1.2 : 1.1);
+  // how far a node's whole family reaches: its own ring, or more if the family runs several levels deep
+  const outer = n => Math.max(ring(n) * ((n.vk || 0) > 8 ? 1.2 : 1.1), Math.sqrt(n.vd || 0) * 24 * spreadOf(n));
   function tick() {
     if (opt.frozen && alpha < 0.03 && fresh.size) fresh.clear();
     if (opt.mode === 'web' && alpha > 0.005 && !(opt.frozen && !fresh.size)) {
@@ -460,16 +471,16 @@ export function render(main) {
       for (const l of tree) {
         // the ring a node's children sit on grows with how many there are (room for each label around it),
         // and a node with a big ring of its own is pushed further out from its parent so the rings don't collide
-        const rest = reach(l.s, l.t) + (l.s.vk ? outer(l.s) * 0.85 : 0);
+        const rest = reach(l.s, l.t) + (l.s.vd ? outer(l.s) * 0.85 : 0);
         const dx = l.t.x - l.s.x, dy = l.t.y - l.s.y, d = Math.hypot(dx, dy) || 1;
         const f = (d - rest) / d * 0.06 * alpha;
         l.s.vx += dx * f; l.s.vy += dy * f; l.t.vx -= dx * f * 0.4; l.t.vy -= dy * f * 0.4;
       }
       for (const h of nodes) {
-        if ((h.vk || 0) < 6) continue;
+        if ((h.vd || 0) < 6 || h.virt === 'root') continue;
         const R0 = outer(h) + 26;
         for (const n of nodes) {
-          if (n === h || n.par === h || h.par === n) continue;
+          if (n === h || n.ancs?.has(h.id) || h.ancs?.has(n.id)) continue;
           const dx = n.x - h.x, dy = n.y - h.y, d = Math.hypot(dx, dy) || 1;
           if (d >= R0) continue;
           const f = (R0 - d) / d * 0.08 * alpha;
@@ -492,6 +503,8 @@ export function render(main) {
       alpha *= 0.994;
       if (dragNode) alpha = Math.max(alpha, 0.35);
     }
+    // just back from an entry: keep that node centred while the web settles, until you move the view yourself
+    if (follow) { if (Date.now() > follow.until || pan || dragNode || !byId[follow.id]) follow = null; else center(byId[follow.id]); }
     if (opt.mode === 'family') drawFamily(); else draw();
     raf = requestAnimationFrame(tick);
   }
@@ -750,7 +763,13 @@ export function render(main) {
     if (b.dataset.c === 'note') addNoteDialog(ent, drawCard);
     if (b.dataset.c === 'fold') toggleFold(ent.id);
   });
-  function toggleFold(id) { collapsed.has(id) ? collapsed.delete(id) : collapsed.add(id); rebuild(); alpha = Math.max(alpha, 0.5); }
+  // open a node's sub-nodes (past the Levels limit too), or fold them away if they're showing
+  function toggleFold(id) {
+    const n = byId[id], showing = (kidsOf[id] || []).some(c => byId[c]);
+    if (showing) { collapsed.add(id); opened.delete(id); }
+    else { collapsed.delete(id); opened.add(id); }
+    rebuild(); alpha = Math.max(alpha, 0.5);
+  }
 
   const toWorld = (cx, cy) => { const r = cv.getBoundingClientRect(); return { x: (cx - r.left - view.x) / view.k, y: (cy - r.top - view.y) / view.k }; };
   const hitNode = p => { for (let i = nodes.length - 1; i >= 0; i--) { const n = nodes[i]; if (Math.hypot(n.x - p.x, n.y - p.y) < R(n) + 4) return n; } return null; };
@@ -982,12 +1001,13 @@ export function render(main) {
     const p = toWorld(ev.clientX, ev.clientY);
     if (opt.mode === 'family') { const id = famHit(p); if (id) go(`#/entry/${id}`); return; }
     const n = hitNode(p); if (!n) return;
-    if (n.virt) { if (n.virt === 'type') toggleFold(n.id); else go('#/'); return; }
+    if (n.desc || (kidsOf[n.id] || []).length) { toggleFold(n.id); return; }
+    if (n.virt) { if (n.virt === 'root') go('#/'); return; }
     const mh = mapHref(n.e);
     go(mh || `#/entry/${n.id}`);
   });
   cv.addEventListener('wheel', ev => {
-    ev.preventDefault();
+    ev.preventDefault(); follow = null;
     const r = cv.getBoundingClientRect();
     const mx = ev.clientX - r.left, my = ev.clientY - r.top;
     const nk = Math.min(4, Math.max(0.1, view.k * Math.exp(-ev.deltaY * 0.0015)));
@@ -1064,9 +1084,25 @@ export function render(main) {
     card.classList.remove('hidden');
     card.innerHTML = `<h3>Your web is empty</h3><p class="muted small">Right-click anywhere to add your first entry, then right-click it to grow connections.</p>`;
   }
+  const lv = lastView && lastView.world === W().id && opt.mode === 'web' ? lastView : null;
   if (selected && byId[selected]) setTimeout(() => center(byId[selected]), 50);
   else if (opt.mode === 'family') setTimeout(fitFamily, 30);
+  else if (lv) {
+    // back from an entry or map: same zoom, centred on the node you went into (or exactly where you were)
+    view.k = lv.k; view.x = lv.x; view.y = lv.y; view.inited = true;
+    const b = lv.back && byId[lv.back];
+    if (b) { selected = b.id; center(b); drawCard(); follow = { id: b.id, until: Date.now() + 2500 }; }
+  }
   else { let tries = 0; const autoFit = () => { if (opt.mode !== 'web') return; if (alpha > 0.25 && tries++ < 40) return setTimeout(autoFit, 150); fit(); }; setTimeout(autoFit, 400); }
   tick();
-  return () => { cancelAnimationFrame(raf); ro.disconnect(); document.removeEventListener('keydown', onKey); closeContextMenu(); };
+  // for testing: where a node is on screen
+  cv._screenOf = id => { const n = byId[id]; if (!n) return null; const r = cv.getBoundingClientRect(); return { x: r.left + view.x + n.x * view.k, y: r.top + view.y + n.y * view.k, hidden: n.hiddenKids }; };
+  return () => {
+    // where you went: an entry, or a map of a place, so the web can centre on it when you come back
+    const h = location.hash, me = h.match(/^#\/entry\/([^/?]+)/), mm = h.match(/^#\/map\/([^/?]+)/);
+    let back = me ? me[1] : mm ? (getMap(mm[1])?.placeId || W().entries.find(e => e.mapId === mm[1] && W().maps.some(m => m.pins.some(p => p.submapId === mm[1] && p.entryId === e.id)))?.id || '') : '';
+    if (back && !byId[back]) back = '';
+    if (opt.mode === 'web') lastView = { world: W().id, k: view.k, x: view.x, y: view.y, back };
+    cancelAnimationFrame(raf); ro.disconnect(); document.removeEventListener('keydown', onKey); closeContextMenu(); document.querySelector('.spread-pop')?.remove();
+  };
 }
