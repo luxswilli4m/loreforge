@@ -163,6 +163,7 @@ export function render(main) {
     <div class="page-head"><h1>World Web</h1>
       ${modeBar}
       <input id="find" placeholder="Find a node…" style="max-width:200px">
+      <button id="freeze" title="${opt.frozen ? 'Let the web settle itself again' : 'Hold everything where it is: unfolding only places the new nodes, dragging moves a node and its branch'}">${opt.frozen ? '▶ Unfreeze' : '⏸ Freeze'}</button>
       <button id="relayout" title="Unpin everything and re-arrange">↺ Re-layout</button>
       <button class="primary" id="newnode">＋ New entry</button>
     </div>
@@ -191,7 +192,7 @@ export function render(main) {
   const ctx = cv.getContext('2d');
   const view = { x: 0, y: 0, k: 1, inited: false };
   let W_ = 0, H_ = 0, alpha = 1, hover = null, hoverLink = null, raf, selected = focusQ && getEntry(focusQ) ? focusQ : null;
-  let nodes = [], links = [], tree = [], byId = {}, kidsOf = {}, wpanelReady = false;
+  let nodes = [], links = [], tree = [], byId = {}, kidsOf = {}, wpanelReady = false, fresh = new Set();
   let fam = null; // family-tree layout
   let linkMode = null; // { from: node, x, y }
   const pinned = pinnedStore();
@@ -351,6 +352,7 @@ export function render(main) {
     const descCount = {};
     const countDesc = id => { if (descCount[id] != null) return descCount[id]; let n = 0; for (const c of kidsOf[id] || []) n += 1 + countDesc(c); return (descCount[id] = n); };
 
+    const prevIds = new Set(nodes.map(n => n.id));
     nodes = [];
     if (opt.masters) {
       const rs = nodeState(ROOT); rs.x = rs.x || 0; rs.y = rs.y || 0;
@@ -372,6 +374,16 @@ export function render(main) {
       const st = nodeState(e.id, byId[parent[e.id]]);
       const n = Object.assign(st, { id: e.id, e, virt: null, type: e.type, name: e.name, deg: 0, fixed: false });
       nodes.push(n); byId[e.id] = n;
+    }
+    // frozen: only nodes that just appeared get to move, settling around their parent; everything else stays put
+    fresh = new Set(nodes.filter(n => !prevIds.has(n.id)).map(n => n.id));
+    if (opt.frozen) {
+      const ring = {};
+      for (const n of nodes) {
+        if (!fresh.has(n.id)) continue;
+        const par = byId[parent[n.id]]; if (!par) continue;
+        if (Math.hypot(n.x - par.x, n.y - par.y) > 220) { const k = ring[par.id] = (ring[par.id] || 0) + 1, a = k * 2.399; n.x = par.x + Math.cos(a) * (70 + k * 6); n.y = par.y + Math.sin(a) * (70 + k * 6); n.vx = n.vy = 0; }
+      }
     }
     for (const n of nodes) { n.desc = countDesc(n.id); n.hiddenKids = collapsed.has(n.id) || (!n.virt && levelOf(n.id) + lvlOff() >= opt.depth) || (n.virt === 'type' && opt.depth <= 1) ? n.desc : 0; if (n.virt === 'type') n.total = ents.filter(e => e.type === n.type).length; }
     tree = [];
@@ -414,7 +426,8 @@ export function render(main) {
 
   const R = n => n.virt === 'root' ? 34 : n.virt === 'type' ? 24 : 7 + Math.min(14, Math.sqrt(n.desc || 0) * 2.4 + Math.min(4, n.deg * 0.8));
   function tick() {
-    if (opt.mode === 'web' && alpha > 0.005) {
+    if (opt.frozen && alpha < 0.03 && fresh.size) fresh.clear();
+    if (opt.mode === 'web' && alpha > 0.005 && !(opt.frozen && !fresh.size)) {
       for (let i = 0; i < nodes.length; i++) {
         const a = nodes[i];
         for (let j = i + 1; j < nodes.length; j++) {
@@ -441,7 +454,7 @@ export function render(main) {
         l.s.vx += dx * f; l.s.vy += dy * f; l.t.vx -= dx * f; l.t.vy -= dy * f;
       }
       for (const n of nodes) {
-        if (n.fixed || n === dragNode) { n.vx = n.vy = 0; continue; }
+        if (n.fixed || n === dragNode || (opt.frozen && !fresh.has(n.id))) { n.vx = n.vy = 0; continue; }
         n.vx -= n.x * 0.0025 * alpha; n.vy -= n.y * 0.0025 * alpha;
         n.vx *= 0.82; n.vy *= 0.82;
         const sp = Math.hypot(n.vx, n.vy); if (sp > 30) { n.vx *= 30 / sp; n.vy *= 30 / sp; }
@@ -881,7 +894,15 @@ export function render(main) {
   cv.addEventListener('pointermove', ev => {
     const p = toWorld(ev.clientX, ev.clientY);
     if (linkMode) { linkMode.x = p.x; linkMode.y = p.y; hover = hitNode(p); cv.style.cursor = hover ? 'copy' : 'crosshair'; return; }
-    if (dragNode) { moved = true; dragNode.x = p.x; dragNode.y = p.y; alpha = Math.max(alpha, 0.2); }
+    if (dragNode) {
+      moved = true;
+      if (opt.frozen) { // the whole branch moves with the node you drag, so its layout stays as it was
+        const dx = p.x - dragNode.x, dy = p.y - dragNode.y, seen = new Set();
+        const walk = id => { for (const c of kidsOf[id] || []) { if (seen.has(c)) continue; seen.add(c); const k = byId[c]; if (k && !k.fixed) { k.x += dx; k.y += dy; } walk(c); } };
+        if (!dragNode.virt || dragNode.virt === 'type') walk(dragNode.id);
+      }
+      dragNode.x = p.x; dragNode.y = p.y; if (!opt.frozen) alpha = Math.max(alpha, 0.2);
+    }
     else if (pan) { if (Math.abs(ev.clientX - pan.sx) + Math.abs(ev.clientY - pan.sy) > 3) moved = true; view.x = pan.vx + ev.clientX - pan.sx; view.y = pan.vy + ev.clientY - pan.sy; }
     else if (opt.mode === 'family') { const id = famHit(p); hover = id ? { id } : null; cv.style.cursor = id ? 'pointer' : 'grab'; }
     else {
@@ -937,7 +958,11 @@ export function render(main) {
   const onKey = e => { if (e.key === 'Escape' && linkMode) endLink(); };
   document.addEventListener('keydown', onKey);
 
-  main.querySelector('#relayout').onclick = () => opt.mode === 'family' ? fitFamily() : relayout();
+  const freezeBtn = main.querySelector('#freeze');
+  const setFrozen = f => { opt.frozen = f; savePrefs(); freezeBtn.textContent = f ? '▶ Unfreeze' : '⏸ Freeze'; freezeBtn.classList.toggle('on', f); freezeBtn.title = f ? 'Let the web settle itself again' : 'Hold everything where it is: unfolding only places the new nodes, dragging moves a node and its branch'; if (!f) alpha = Math.max(alpha, 0.4); else fresh.clear(); };
+  freezeBtn.classList.toggle('on', !!opt.frozen);
+  freezeBtn.onclick = () => setFrozen(!opt.frozen);
+  main.querySelector('#relayout').onclick = () => { if (opt.mode === 'family') return fitFamily(); if (opt.frozen) setFrozen(false); relayout(); };
   main.querySelector('#newnode').onclick = () => newHere({ x: (W_ / 2 - view.x) / view.k, y: (H_ / 2 - view.y) / view.k });
   main.querySelector('#find').addEventListener('input', e => {
     const q = e.target.value.toLowerCase(); if (!q) return;
