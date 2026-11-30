@@ -2,6 +2,7 @@ import { state, createWorld, openWorld, deleteWorld, importWorld, W, TYPES, form
 import { esc, promptDialog, confirmDialog, pickFile, readText, toast, go, typeColor, typeBadge } from '../util.js';
 import { sampleWorld } from '../sample.js';
 import { downloadBackup } from './settings.js';
+import { categoryMenu, addCategory } from './entries.js';
 
 export function renderPicker(main) {
   const worlds = state.worlds;
@@ -67,9 +68,10 @@ export function render(main) {
     ${w.description ? `<p class="muted" style="max-width:75ch">${esc(w.description)}</p>` : ''}
     <p><span class="muted">Today in-world:</span> <b>${esc(formatDate(cal.current, true))}</b></p>
     <div class="stats">
-      ${counts.map(c => `<a class="card stat" href="#/entries/${c.t}" style="text-decoration:none;color:inherit"><b style="color:${TYPES[c.t].color}">${c.n}</b>${TYPES[c.t].ih} ${TYPES[c.t].plural}</a>`).join('')}
+      ${counts.map(c => `<a class="card stat" href="#/entries/${c.t}" data-cat="${c.t}" title="Right-click to rename it, change its icon or colour" style="text-decoration:none;color:inherit"><b style="color:${TYPES[c.t].color}">${c.n}</b>${TYPES[c.t].ih} ${TYPES[c.t].plural}</a>`).join('')}
       <a class="card stat" href="#/maps" style="text-decoration:none;color:inherit"><b>${w.maps.length}</b>🗺️ Maps</a>
       <a class="card stat" href="#/campaign" style="text-decoration:none;color:inherit"><b>${w.sessions.length}</b>🎲 Sessions</a>
+      <button class="card stat stat-add" id="addcat" title="Add a category to the World Bible and the World Web"><b>＋</b>Add category</button>
     </div>
     <div class="entry-layout">
       <div>
@@ -102,6 +104,8 @@ export function render(main) {
         </div>
       </div>
     </div>`;
+  main.querySelectorAll('[data-cat]').forEach(el => el.addEventListener('contextmenu', ev => categoryMenu(ev, el.dataset.cat, () => render(main))));
+  main.querySelector('#addcat').onclick = () => addCategory(() => render(main));
   const nag = main.querySelector('#nagexp');
   if (nag) nag.onclick = async () => { await downloadBackup(); render(main); };
 }

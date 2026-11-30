@@ -96,7 +96,7 @@ function iconPicker(anchor, onPick, hasImg = false) {
   pop.querySelector('#ic-own').addEventListener('keydown', e => { if (e.key === 'Enter') pop.querySelector('#ic-use').click(); });
 }
 
-export function categoriesDialog(onDone) {
+export function categoriesDialog(onDone, { add = false, focus = '' } = {}) {
   const w = W();
   let cats = JSON.parse(JSON.stringify(Array.isArray(w.categories) && w.categories.length ? w.categories : defaultCategories()));
   const moves = {}; // removed key -> key its entries move to
@@ -125,6 +125,9 @@ export function categoriesDialog(onDone) {
     const list = m.querySelector('#cat-list');
     const draw = () => { list.innerHTML = cats.map(row).join(''); };
     draw();
+    // opened from a category's menu: start on that row, or with a fresh row ready to fill in
+    if (add) setTimeout(() => m.querySelector('#cat-add').click());
+    else if (focus) { const i = cats.findIndex(c => c.key === focus); const r = list.children[i]; if (r) { r.classList.add('cat-focus'); r.scrollIntoView({ block: 'center' }); r.querySelector('[data-f=label]')?.select(); } }
     list.addEventListener('input', e => { const r = e.target.closest('.cat-row'), f = e.target.dataset.f; if (!r || !f) return; const c = cats[+r.dataset.i]; c[f] = f === 'fields' ? e.target.value.split(',').map(x => x.trim()).filter(Boolean) : e.target.value; });
     list.addEventListener('click', e => {
       const b = e.target.closest('[data-a]'), r = e.target.closest('.cat-row'); if (!b || !r) return;
@@ -372,3 +375,34 @@ export function renderEdit(main, id) {
   };
   const noimg = $m('#noimg'); if (noimg) noimg.onclick = () => { e.image = ''; touch(); renderEdit(main, id); };
 }
+
+// ---------- one category at a time: the menu you get by right-clicking a category anywhere ----------
+function setCategory(key, patch) {
+  const w = W();
+  const cats = JSON.parse(JSON.stringify(Array.isArray(w.categories) && w.categories.length ? w.categories : defaultCategories()));
+  const c = cats.find(x => x.key === key); if (!c) return;
+  Object.assign(c, patch); for (const k of Object.keys(patch)) if (patch[k] == null) delete c[k];
+  w.categories = cats; applyCategories(w); save();
+}
+export function categoryMenu(ev, key, onDone) {
+  ev.preventDefault();
+  const t = TYPES[key]; if (!t) return;
+  const anchor = ev.target.closest('a,button,div') || ev.target;
+  const x = ev.clientX, y = ev.clientY;
+  import('../util.js').then(({ contextMenu, promptDialog }) => contextMenu(x, y, [
+    { header: `${t.icon} ${t.plural}` },
+    { icon: '📚', label: `Open ${t.plural}`, action: () => go(`#/entries/${key}`) },
+    { icon: '＋', label: `New ${t.label.toLowerCase()}…`, action: () => newEntryDialog(key) },
+    '-',
+    { icon: '😀', label: 'Change icon…', action: () => iconPicker(anchor, (ic, img) => { setCategory(key, img ? { img } : { icon: ic, img: null }); onDone?.(); }, !!t.img) },
+    { icon: '✎', label: 'Rename…', action: async () => {
+      const one = await promptDialog('Name for one (e.g. Faction)', t.label); if (one == null) return;
+      const many = await promptDialog('Name for many (e.g. Factions)', t.plural === t.label ? one : (one && t.plural === t.label + 's' ? one + 's' : t.plural)); if (many == null) return;
+      setCategory(key, { label: one.trim() || t.label, plural: many.trim() || one.trim() || t.plural }); onDone?.();
+    } },
+    { icon: '🎨', label: 'Change colour…', action: () => { const inp = document.createElement('input'); inp.type = 'color'; inp.value = t.hex; inp.style.cssText = `position:fixed;left:${x}px;top:${y}px;opacity:0`; document.body.append(inp); inp.oninput = () => { setCategory(key, { hex: inp.value }); }; inp.onchange = () => { inp.remove(); onDone?.(); }; inp.click(); } },
+    { icon: '🏷️', label: 'Edit all categories…', action: () => categoriesDialog(onDone, { focus: key }) },
+    { icon: '＋', label: 'Add a new category…', action: () => categoriesDialog(onDone, { add: true }) },
+  ]));
+}
+export const addCategory = onDone => categoriesDialog(onDone, { add: true });

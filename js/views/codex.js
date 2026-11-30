@@ -57,7 +57,7 @@ export function render(main, type = '') {
   if (type !== undefined) state.kind = kindInfo[type] ? type : '';
   const w = W(), items0 = allItems(), cnt = k => items0.filter(it => it.kind === k).length;
   const entryKinds = Object.keys(TYPES), extra = KINDS.filter(k => !TYPES[k.k] && cnt(k.k));
-  const chip = (k, label, icon, color, n) => `<a class="chip ${state.kind === k ? 'on' : ''}" ${color ? `style="--tc:${color};text-decoration:none"` : 'style="text-decoration:none"'} href="#/entries${k ? '/' + k : ''}" data-kind="${k}">${icon ? icon + ' ' : ''}${esc(label)} (${n})</a>`;
+  const chip = (k, label, icon, color, n) => `<a class="chip ${state.kind === k ? 'on' : ''}" ${color ? `style="--tc:${color};text-decoration:none"` : 'style="text-decoration:none"'} href="#/entries${k ? '/' + k : ''}" data-kind="${k}" title="${esc(label)} (${n})${TYPES[k] ? ' — right-click to edit' : ''}">${icon}<span class="ck-lab"> ${esc(label)} <span class="muted">${n}</span></span></a>`;
   main.innerHTML = `
     <div class="page-head"><h1>World Bible</h1>
       ${viewSeg('list')}
@@ -66,22 +66,31 @@ export function render(main, type = '') {
       </div>
       <button class="primary" id="new">＋ New entry</button>
     </div>
-    <div class="filters bible-kinds">
-      ${chip('', 'All', '', '', items0.length)}
-      ${entryKinds.map(k => chip(k, TYPES[k].plural, TYPES[k].ih, TYPES[k].color, cnt(k))).join('')}
-      ${extra.length ? '<span class="chip-sep"></span>' + extra.map(k => chip(k.k, k.label, k.icon, k.color, cnt(k.k))).join('') : ''}
-      <button class="chip ghost" id="cats" title="Add, remove, rename or restyle the categories (the World Web's master nodes)">✎ Categories</button>
-    </div>
     <div class="codex">
       <div class="codex-index card">
         <input id="cq" placeholder="Search${state.kind ? ' ' + esc(kindInfo[state.kind].label.toLowerCase()) : ' everything'}…" value="${esc(state.q)}">
+        <div class="codex-cats ${state.catsOpen ? 'open' : ''}">
+          <div class="filters codex-kinds">
+            ${chip('', 'All', '🌐', '', items0.length)}
+            ${entryKinds.map(k => chip(k, TYPES[k].plural, TYPES[k].ih, TYPES[k].color, cnt(k))).join('')}
+            ${extra.length ? '<span class="chip-sep"></span>' + extra.map(k => chip(k.k, k.label, k.icon, k.color, cnt(k.k))).join('') : ''}
+            <button class="chip ghost cat-plus" id="addcat" title="Add a category">＋<span class="ck-lab"> Add category</span></button>
+            <button class="chip ghost" id="cats" title="Edit all the categories">✎<span class="ck-lab"> Edit</span></button>
+          </div>
+          <button class="cats-toggle" id="cats-toggle" title="${state.catsOpen ? 'Just the icons' : 'Show what each icon is'}">${state.catsOpen ? '▴' : '▾'}</button>
+        </div>
         <div class="letterbar" id="letters"></div>
         <div class="codex-list" id="list"></div>
       </div>
       <article class="codex-article card" id="art"></article>
     </div>`;
   main.querySelector('#new').onclick = () => entries.newEntryDialog(TYPES[state.kind] ? state.kind : 'character');
-  main.querySelector('#cats').onclick = () => entries.categoriesDialog(() => render(main, state.kind));
+  const again = () => render(main, state.kind);
+  main.querySelector('#cats').onclick = () => entries.categoriesDialog(again);
+  main.querySelector('#addcat').onclick = () => entries.addCategory(again);
+  main.querySelector('#cats-toggle').onclick = () => { state.catsOpen = !state.catsOpen; again(); };
+  // right-click a category (chip or tile) to rename it, change its icon or colour
+  main.addEventListener('contextmenu', e => { const el = e.target.closest('[data-kind],[data-cat]'); const k = el && (el.dataset.kind ?? el.dataset.cat); if (k && TYPES[k]) entries.categoryMenu(e, k, again); });
   bindViewSeg(main, state.kind);
   const list = main.querySelector('#list'), art = main.querySelector('#art'), letters = main.querySelector('#letters');
 
@@ -130,7 +139,8 @@ export function render(main, type = '') {
       art.innerHTML = `<div class="codex-welcome">
         <div class="big">📜</div><h1>The ${esc(w.name)} World Bible</h1>
         <p class="muted">Everything in your world in one place. Pick an article on the left, search, or browse by category.</p>
-        <div class="stats">${counts.map(c => `<button class="card stat" data-cat="${c.k.k}"><b style="color:${c.k.color}">${c.n}</b>${c.k.icon} ${c.k.label}</button>`).join('')}</div>
+        <div class="stats">${counts.map(c => `<button class="card stat" data-cat="${c.k.k}" ${TYPES[c.k.k] ? 'title="Right-click to rename it, change its icon or colour"' : ''}><b style="color:${c.k.color}">${c.n}</b>${c.k.icon} ${c.k.label}</button>`).join('')}
+          <button class="card stat stat-add" data-addcat title="Add a category to the World Bible and the World Web"><b>＋</b>Add category</button></div>
       </div>`;
       return;
     }
@@ -165,6 +175,7 @@ export function render(main, type = '') {
   });
   // follow links inside the article without leaving the encyclopedia
   art.addEventListener('click', e => {
+    if (e.target.closest('[data-addcat]')) { entries.addCategory(() => render(main, state.kind)); return; }
     const cat = e.target.closest('[data-cat]');
     if (cat) { location.hash = `#/entries/${cat.dataset.cat}`; return; }
     const a = e.target.closest('a[href^="#/"]');
