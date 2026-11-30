@@ -1831,7 +1831,7 @@ export function render(main) {
           if (m.layerOf && getMap(m.layerOf)) memo.traceFrom = { mapId: m.layerOf, as: 'edit' }; else delete memo.traceFrom;
         }
       } catch (e) {
-        console.error(e);
+        console.warn(e);
         toast('Couldn’t open that map for editing — its map file is missing');
         editMapId = '';
       }

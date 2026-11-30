@@ -243,7 +243,7 @@ function profileHTML(t) {
 // where to pin a new NPC: the place's own map if it has one, otherwise beside the place's pin on a bigger map
 function pinMapFor(loc) {
   if (!loc) return null;
-  const maps = W().maps;
+  const maps = W().maps.filter(m => !m.layerOf);
   const own = maps.find(m => m.placeId === loc.id) || maps.find(m => m.id === maps.flatMap(m2 => m2.pins).find(p => p.entryId === loc.id && p.submapId)?.submapId);
   if (own) return { map: own, at: null };
   const host = maps.find(m => m.pins.some(p => p.entryId === loc.id));

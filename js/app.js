@@ -87,9 +87,11 @@ function renderNav(path) {
 export function route() {
   const path = location.hash.replace(/^#\/?/, '').split('?')[0];
   const [view, a, b] = path.split('/').map(decodeURIComponent);
-  const main = $('#main');
   if (typeof cleanup === 'function') { try { cleanup(); } catch (e) { console.error(e); } }
   cleanup = null;
+  // every page gets a fresh #main, so listeners a page put on it can't pile up and fire twice on the next visit
+  const oldMain = $('#main'), main = oldMain.cloneNode(false);
+  oldMain.replaceWith(main);
   closeModal();
 
   // a world-specific background (one of its maps) follows the open world
@@ -191,7 +193,7 @@ function openSearch() {
       ...w.entries.map(e => ({ href: `#/entry/${e.id}`, name: e.name, sub: TYPES[e.type]?.label, color: typeColor(e.type), text: e.name + ' ' + e.summary + ' ' + plain(e.body) + ' ' + e.tags.join(' ') })),
       ...w.sessions.map(x => ({ href: `#/session/${x.id}`, name: x.title, sub: 'Session', color: 'var(--accent)', text: x.title + ' ' + plain(x.notes) })),
       ...w.journals.map(x => ({ href: `#/journal/${x.id}`, name: x.title, sub: 'Journal', color: 'var(--muted)', text: x.title + ' ' + plain(x.body) })),
-      ...w.maps.map(x => ({ href: `#/map/${x.id}`, name: x.name, sub: 'Map', color: 'var(--muted)', text: x.name })),
+      ...w.maps.filter(x => !x.layerOf).map(x => ({ href: `#/map/${x.id}`, name: x.name, sub: 'Map', color: 'var(--muted)', text: x.name })),
       ...w.quests.map(x => ({ href: `#/quest/${x.id}`, name: x.title, sub: 'Quest', color: 'var(--accent)', text: x.title + ' ' + plain(x.summary) + ' ' + plain(x.desc) })),
       ...w.library.map(x => ({ href: `#/doc/${x.id}`, name: x.name, sub: 'Library · ' + x.cat, color: 'var(--muted)', text: x.name + ' ' + x.cat })),
     ];
@@ -354,5 +356,5 @@ function fitFill() {
     }
   });
 }
-new MutationObserver(fitFill).observe($('#main'), { childList: true, subtree: true });
+new MutationObserver(fitFill).observe($('#main-paper'), { childList: true, subtree: true });
 window.addEventListener('resize', fitFill);

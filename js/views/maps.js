@@ -517,7 +517,8 @@ export function renderMap(main, id) {
       $s('#m-del').onclick = async () => {
         if (!(await confirmDialog(`Delete the map “${m.name}” and its pins?`))) return;
         const w = W();
-        w.maps = w.maps.filter(x => x.id !== m.id);
+        // its traced map layer goes with it
+        w.maps = w.maps.filter(x => x.id !== m.id && x.layerOf !== m.id);
         for (const x of w.maps) { if (x.parentId === m.id) x.parentId = ''; for (const pp of x.pins) if (pp.submapId === m.id) pp.submapId = ''; }
         save(); go('#/maps');
       };

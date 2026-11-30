@@ -224,6 +224,8 @@ export const getSession = id => W()?.sessions.find(s => s.id === id);
 export const getJournal = id => W()?.journals.find(j => j.id === id);
 export const getArc = id => W()?.arcs.find(a => a.id === id);
 export const getQuest = id => W()?.quests.find(q => q.id === id);
+// maps you made (a traced picture's filled-in layer is part of its picture, not a map of its own)
+export const realMaps = (w = W()) => (w?.maps || []).filter(m => !m.layerOf);
 export const getDoc = id => W()?.library.find(d => d.id === id);
 
 export function newEntry(type = 'character', name = 'New entry') {

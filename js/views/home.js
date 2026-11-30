@@ -19,7 +19,7 @@ export function renderPicker(main) {
     ${worlds.length ? `<h2>Your worlds</h2><div class="grid">${worlds.map(w => `
       <div class="card world-card" data-id="${w.id}">
         <h3>${esc(w.name)}</h3>
-        <p class="muted small">${w.entries.length} entries · ${w.maps.length} maps · ${w.sessions.length} sessions</p>
+        <p class="muted small">${w.entries.length} entries · ${w.maps.filter(m => !m.layerOf).length} maps · ${w.sessions.length} sessions</p>
         <p class="muted small">Edited ${new Date(w.updated).toLocaleDateString()}</p>
         <button class="icon danger small" data-del="${w.id}" title="Delete world">🗑 Delete</button>
       </div>`).join('')}</div>` : `<div class="empty"><div class="big">🌍</div>No worlds yet. Create one or try the sample to see how everything fits together.</div>`}
@@ -69,7 +69,7 @@ export function render(main) {
     <p><span class="muted">Today in-world:</span> <b>${esc(formatDate(cal.current, true))}</b></p>
     <div class="stats">
       ${counts.map(c => `<a class="card stat" href="#/entries/${c.t}" data-cat="${c.t}" title="Right-click to rename it, change its icon or colour" style="text-decoration:none;color:inherit"><b style="color:${TYPES[c.t].color}">${c.n}</b>${TYPES[c.t].ih} ${TYPES[c.t].plural}</a>`).join('')}
-      <a class="card stat" href="#/maps" style="text-decoration:none;color:inherit"><b>${w.maps.length}</b>🗺️ Maps</a>
+      <a class="card stat" href="#/maps" style="text-decoration:none;color:inherit"><b>${w.maps.filter(m => !m.layerOf).length}</b>🗺️ Maps</a>
       <a class="card stat" href="#/campaign" style="text-decoration:none;color:inherit"><b>${w.sessions.length}</b>🎲 Sessions</a>
       <button class="card stat stat-add" id="addcat" title="Add a category to the World Bible and the World Web"><b>＋</b>Add category</button>
     </div>

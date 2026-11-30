@@ -94,7 +94,7 @@ export function isDescendant(id, ofId) {
 export function mapsFor(e) {
   const w = W(), own = [], on = [];
   for (const b of w.cosmos?.bodies || []) if (b.entryId === e.id) for (const id of b.mapIds || []) own.push(id);
-  for (const m of w.maps) {
+  for (const m of w.maps) { if (m.layerOf) continue;
     if (m.placeId === e.id) own.push(m.id);
     for (const p of m.pins || []) if (p.entryId === e.id) { if (p.submapId) own.push(p.submapId); on.push({ mapId: m.id, pinId: p.id }); }
   }

@@ -474,7 +474,7 @@ export function render(main) {
       };
       const searchMaps = () => {
         const q = $('#msearch').value.trim().toLowerCase();
-        const hits = w.maps.filter(mp => !d.mapIds.includes(mp.id) && (!q || mp.name.toLowerCase().includes(q))).slice(0, 8);
+        const hits = w.maps.filter(mp => !mp.layerOf && !d.mapIds.includes(mp.id) && (!q || mp.name.toLowerCase().includes(q))).slice(0, 8);
         $('#mres').innerHTML = hits.length ? hits.map(mp => `<button type="button" class="pick-row" data-addmap="${mp.id}"><img ${A.src(mp.image)} alt=""><span>${esc(mp.name)}${getMap(mp.parentId) ? `<small>inside ${esc(getMap(mp.parentId).name)}</small>` : ''}</span></button>`).join('')
           : `<p class="small muted" style="margin:6px">${w.maps.length ? 'No other maps match.' : 'You have no maps yet.'}</p>`;
         $('#mres').classList.remove('hidden');

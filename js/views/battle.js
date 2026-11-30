@@ -63,7 +63,7 @@ export function render(main) {
 
   // ---------- the map choices ----------
   function drawSources() {
-    const maps = w.maps.filter(m => m.image);
+    const maps = w.maps.filter(m => m.image && !m.layerOf);
     $('#bm-src').innerHTML = `<option value="">— choose a map —</option><optgroup label="Encounter maps">${Object.entries(BM_PRESETS).map(([k, s]) => `<option value="preset:${k}" ${B.src === 'preset:' + k ? 'selected' : ''}>${s.icon} ${s.label}</option>`).join('')}</optgroup>
       <optgroup label="Your maps">${maps.map(m => `<option value="map:${m.id}" ${B.src === 'map:' + m.id ? 'selected' : ''}>🗺️ ${esc(m.name)}</option>`).join('')}</optgroup><option value="blank" ${B.src === 'blank' ? 'selected' : ''}>▦ Blank grid</option>`;
   }

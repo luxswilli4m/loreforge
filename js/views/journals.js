@@ -88,7 +88,7 @@ function shell(main, j, head, leftHTML) {
     if (a === 'rm') { j.media = j.media.filter(x => x.id !== t.dataset.id); big = null; touch(); draw(); }
     if (a === 'upload') { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.multiple = true; inp.onchange = () => addFiles([...inp.files]); inp.click(); }
     if (a === 'map') {
-      const maps = W().maps.filter(m => m.image);
+      const maps = W().maps.filter(m => m.image && !m.layerOf);
       if (!maps.length) { toast('No maps yet. Make or upload one in Maps'); return; }
       openModal(`<h2>Add a map</h2><div class="jr-mappick">${maps.map(m => `<button data-pick="${m.id}"><img ${A.src(m.image)} alt=""><span>${esc(m.name)}</span></button>`).join('')}</div><div class="modal-actions"><button data-a="no">Cancel</button></div>`, md2 => md2.addEventListener('click', ev => {
         const p = ev.target.closest('[data-pick]'); if (p) { j.media.push({ id: uid(), mapId: p.dataset.pick, caption: '' }); touch(); draw(); closeModal(); }
