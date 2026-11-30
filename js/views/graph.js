@@ -291,7 +291,13 @@ export function render(main) {
   wpanel.addEventListener('click', e => { if (opt.panel === 'mini' && e.target.closest('.wp-sec > summary, .wp-expand')) { e.preventDefault(); setPanel('full'); } });
   main.querySelector('#wp-resize').addEventListener('pointerdown', e => {
     e.preventDefault(); const h = e.currentTarget; h.setPointerCapture(e.pointerId); const x0 = e.clientX, w0 = opt.panelW;
-    const mv = ev => { opt.panelW = Math.max(170, Math.min(Math.min(440, stage.clientWidth - 120), w0 + ev.clientX - x0)); wpanel.style.setProperty('--wpw', opt.panelW + 'px'); placeCard(); };
+    // dragging the edge of the icon strip pulls it back out to the full panel
+    const startMini = opt.panel === 'mini', base = startMini ? 58 : w0;
+    const mv = ev => {
+      const want = base + ev.clientX - x0;
+      if (opt.panel === 'mini') { if (want < 120) return; setPanel('full'); }
+      opt.panelW = Math.max(170, Math.min(Math.min(440, stage.clientWidth - 120), want)); wpanel.style.setProperty('--wpw', opt.panelW + 'px'); placeCard();
+    };
     const up = () => { h.removeEventListener('pointermove', mv); h.removeEventListener('pointerup', up); savePrefs(); };
     h.addEventListener('pointermove', mv); h.addEventListener('pointerup', up);
   });

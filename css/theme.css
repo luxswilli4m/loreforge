@@ -282,3 +282,11 @@ body.nav-collapsed .sync-ind { font-size: 0; } body.nav-collapsed .sync-ind span
 .cv-pick input[type=color] { width: 46px; height: 46px; padding: 0; border: 2px solid var(--line); border-radius: 50%; background: none; cursor: pointer; overflow: hidden; }
 .cv-pick input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
 .cv-pick input[type=color]::-webkit-color-swatch { border: 0; border-radius: 50%; }
+
+/* thin, quiet scrollbars everywhere, coloured to suit the vibe */
+* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--muted) 45%, transparent) transparent; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted) 45%, transparent); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color: var(--accent); }
+::-webkit-scrollbar-corner { background: transparent; }
