@@ -152,6 +152,7 @@ export function render(main) {
       <label>Landmass template</label>
       <button class="template-btn" id="tpl"><canvas id="tpl-prev" width="120" height="76"></canvas><span><b>${esc(o.shape === 'import' ? 'Imported heightmap' : (SHAPES.find(x => x[0] === o.shape)?.[1] || 'Continent'))}</b><small>Change template…</small></span></button>
       ${sizeHTML(o, WORLD_SIZES, 'size', 'km', 1)}
+      ${viewHTML()}
       <label>Land vs sea <span class="val">${Math.round(o.land * 100)}% land</span></label><input type="range" data-k="land" data-num min="0.2" max="0.7" step="0.01" value="${o.land}">
       <label>Rivers <span class="val">${o.rivers < 0.3 ? 'Few' : o.rivers < 0.7 ? 'Some' : 'Many'}</span></label><input type="range" data-k="rivers" data-num min="0" max="1" step="0.05" value="${o.rivers}">
       <div class="row">
@@ -262,6 +263,7 @@ export function render(main) {
     return `
       ${tabsHTML()}
       ${atlasHTML()}
+      ${viewHTML()}
       <div class="edit-head"><b>✏️ Editing ${esc(o.name || 'map')}</b></div>
       ${tools}
       <p class="small muted tool-help">${esc(TOOL_HELP[t.tool])}</p>
@@ -374,6 +376,7 @@ export function render(main) {
 
   // ---------- zoom & pan ----------
   const view = { k: 1, x: 0, y: 0, fitted: true, fitK: 1 };
+  const CUSTOM = '🔍 Custom view';
   const applyView = () => { zw.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.k})`; drawFurniture(); scheduleDetail(); };
   const PAD = 34; // room for the frame
   function fit() {
@@ -383,6 +386,7 @@ export function render(main) {
     view.fitK = view.k = Math.min((r.width - PAD * 2) / BW, (r.height - PAD * 2) / h);
     view.x = (r.width - BW * view.k) / 2; view.y = (r.height - h * view.k) / 2;
     view.fitted = true; applyView();
+    if (memo.viewLabel) { memo.viewLabel = ''; const sp = ctl?.querySelector('#vw-open span'); if (sp) sp.textContent = '🌍 Whole world'; }
   }
   // ---------- frame, title, compass & scale pinned to the view ----------
   const frameStyle = () => memo.mode === 'world' ? worldFrameStyle(memo.world.style) : cityFrameStyle(memo.city.style);
@@ -441,7 +445,99 @@ export function render(main) {
     const nk = Math.min(view.fitK * 14, Math.max(view.fitK * 0.35, view.k * f));
     view.x = cx - (cx - view.x) * (nk / view.k); view.y = cy - (cy - view.y) * (nk / view.k);
     view.k = nk; view.fitted = false; applyView();
+    if (memo.mode === 'world' && memo.viewLabel !== CUSTOM) setViewLabel(CUSTOM);
   }
+  // ---------- map view: jump the preview to the whole world, a continent, a realm or a town ----------
+  const boxCache = new WeakMap();
+  function regionBoxes(g) {
+    if (boxCache.has(g)) return boxCache.get(g);
+    const mk = () => ({ x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity, n: 0 });
+    const conts = (g.continents || []).map(mk), realms = g.realms.map(mk);
+    const add = (b, x, y) => { if (x < b.x0) b.x0 = x; if (y < b.y0) b.y0 = y; if (x > b.x1) b.x1 = x; if (y > b.y1) b.y1 = y; b.n++; };
+    for (let i = 0; i < g.GW * g.GH; i++) {
+      const x = i % g.GW, y = (i / g.GW) | 0;
+      if (g.cont && g.cont[i] >= 0 && conts[g.cont[i]]) add(conts[g.cont[i]], x, y);
+      if (!g.isOcean[i] && g.owner && g.owner[i] >= 0 && realms[g.owner[i]]) add(realms[g.owner[i]], x, y);
+    }
+    const out = { conts, realms }; boxCache.set(g, out); return out;
+  }
+  const layoutH = () => BW * (canvas.height / canvas.width || 0.625);
+  function zoomToBox(gx0, gy0, gx1, gy1, maxF = 14) {
+    const g = data?.gen; if (!g) return;
+    const r = pv.getBoundingClientRect(), h = layoutH();
+    const x0 = gx0 / g.GW * BW, x1 = (gx1 + 1) / g.GW * BW, y0 = gy0 / g.GH * h, y1 = (gy1 + 1) / g.GH * h;
+    const k = Math.max(view.fitK, Math.min(view.fitK * maxF, Math.min((r.width - PAD * 2) / Math.max(1, x1 - x0), (r.height - PAD * 2) / Math.max(1, y1 - y0))));
+    view.k = k; view.x = r.width / 2 - (x0 + x1) / 2 * k; view.y = r.height / 2 - (y0 + y1) / 2 * k; view.fitted = false;
+    zw.style.transition = 'transform .45s ease'; applyView();
+    clearTimeout(zoomToBox.t); zoomToBox.t = setTimeout(() => { zw.style.transition = ''; drawFurniture(); scheduleDetail(); }, 470);
+  }
+  function pulseAt(gx, gy) {
+    const g = data.gen, ring = document.createElement('div'); ring.className = 'view-pulse';
+    const sz = 30 / view.k;
+    Object.assign(ring.style, { left: (gx + 0.5) / g.GW * BW - sz / 2 + 'px', top: (gy + 0.5) / g.GH * layoutH() - sz / 2 + 'px', width: sz + 'px', height: sz + 'px', borderWidth: 3 / view.k + 'px' });
+    zw.append(ring); setTimeout(() => ring.remove(), 2600);
+  }
+  const setViewLabel = t => { memo.viewLabel = t; const sp = ctl.querySelector('#vw-open span'); if (sp) sp.textContent = t || '🌍 Whole world'; };
+  const ISLE = '\u{1F3DD}️', CONT = '\u{1F5FE}';
+  const viewTo = {
+    world() { fit(); },
+    cont(id) { const g = data.gen, b = regionBoxes(g).conts[id], c = g.continents[id]; if (!b?.n) return; zoomToBox(b.x0 - 3, b.y0 - 3, b.x1 + 3, b.y1 + 3); setViewLabel(`${c.kind === 'Island' ? ISLE : CONT} ${c.name}`); },
+    realm(id) { const g = data.gen, b = regionBoxes(g).realms[id], rl = g.realms[id]; if (!b?.n) return; zoomToBox(b.x0 - 2, b.y0 - 2, b.x1 + 2, b.y1 + 2); setViewLabel(`👑 ${rl.name}`); },
+    town(i) { const tw = data.gen.towns[i]; if (!tw) return; const R = Math.max(5, Math.round(data.gen.GW / 20)); zoomToBox(tw.gx - R, tw.gy - R, tw.gx + R, tw.gy + R, 10); setViewLabel(`${tw.capital ? '🏰' : '🏘️'} ${tw.name}`); setTimeout(() => pulseAt(tw.gx, tw.gy), 480); },
+  };
+  function viewMenuItems() {
+    const g = data?.gen; if (!g) return [];
+    const townsBy = f => g.towns.map((tw, i) => ({ tw, i })).filter(({ tw }) => f(tw)).sort((a, b) => (b.tw.capital - a.tw.capital) || a.tw.name.localeCompare(b.tw.name))
+      .map(({ tw, i }) => ({ icon: tw.capital ? '🏰' : '🏘️', label: tw.name, note: tw.capital ? 'capital' : tw.port ? 'port' : '', act: () => viewTo.town(i) }));
+    const realmItem = rl => { const ts = townsBy(tw => tw.realm === rl.id); return { icon: '👑', label: rl.name, act: () => viewTo.realm(rl.id), sub: ts.length ? () => [{ icon: '👑', label: `All of ${rl.name}`, act: () => viewTo.realm(rl.id) }, { sep: 'Towns & cities' }, ...ts] : null }; };
+    const conts = (g.continents || []).filter(c => regionBoxes(g).conts[c.id]?.n);
+    const contItem = c => {
+      const rs = g.realms.filter(rl => rl.continent === c.id), ts = townsBy(tw => tw.continent === c.id);
+      return { icon: c.kind === 'Island' ? '🏝️' : '🗾', label: c.name, act: () => viewTo.cont(c.id),
+        sub: () => [{ icon: c.kind === 'Island' ? '🏝️' : '🗾', label: `All of ${c.name}`, act: () => viewTo.cont(c.id) },
+          ...(rs.length ? [{ sep: 'Realms' }, ...rs.map(realmItem)] : []), ...(ts.length ? [{ sep: 'Towns & cities' }, ...ts] : [])] };
+    };
+    const allTowns = townsBy(() => true);
+    return [
+      { icon: '🌍', label: 'Whole world', act: () => viewTo.world() },
+      ...(conts.length ? [conts.length === 1 ? { ...contItem(conts[0]), label: `Continent: ${conts[0].name}` } : { icon: '🗾', label: 'Continents & islands', note: String(conts.length), sub: () => conts.map(contItem) }] : []),
+      ...(g.realms.length ? [{ icon: '👑', label: 'Realms', note: String(g.realms.length), sub: () => g.realms.map(realmItem) }] : []),
+      ...(allTowns.length ? [allTowns.length === 1 ? allTowns[0] : { icon: '🏘️', label: 'Towns & cities', note: String(allTowns.length), sub: () => allTowns }] : []),
+    ];
+  }
+  // a cascading menu: hover (or tap) an entry with ▸ to open its list beside it; click a name to fly there
+  function openViewMenu(btn) {
+    closeViewMenu();
+    const levels = [];
+    const close = () => { levels.forEach(l => l.remove()); levels.length = 0; document.removeEventListener('pointerdown', outside, true); window.removeEventListener('keydown', esc2, true); };
+    const outside = e => { if (!levels.some(l => l.contains(e.target)) && e.target !== btn && !btn.contains(e.target)) close(); };
+    const esc2 = e => { if (e.key === 'Escape') close(); };
+    closeViewMenu.fn = close;
+    const show = (items, depth, anchor, side) => {
+      levels.splice(depth).forEach(l => l.remove());
+      const m = document.createElement('div'); m.className = 'view-menu';
+      m.innerHTML = items.map((it, i) => it.sep ? `<div class="vm-sep">${esc(it.sep)}</div>` : `<button class="vm-item" data-i="${i}"><span class="vm-ic">${it.icon || ''}</span><span class="vm-l">${esc(it.label)}</span>${it.note ? `<span class="vm-n">${esc(it.note)}</span>` : ''}${it.sub ? '<span class="vm-arrow">▸</span>' : ''}</button>`).join('');
+      document.body.append(m); levels[depth] = m;
+      const a = anchor.getBoundingClientRect(), mw = m.offsetWidth, mh = Math.min(m.scrollHeight, innerHeight - 20);
+      let left = side ? a.right - 2 : a.left, top = side ? a.top - 6 : a.bottom + 4;
+      if (side && left + mw > innerWidth - 8) left = a.left - mw + 2;
+      if (top + mh > innerHeight - 10) top = Math.max(10, innerHeight - 10 - mh);
+      Object.assign(m.style, { left: Math.max(8, left) + 'px', top: top + 'px', maxHeight: (innerHeight - 20) + 'px' });
+      let hoverT = 0;
+      const openSub = el => { const it = items[+el.dataset.i]; m.querySelectorAll('.vm-item.open').forEach(x => x.classList.remove('open')); levels.splice(depth + 1).forEach(l => l.remove()); if (it?.sub) { el.classList.add('open'); show(it.sub(), depth + 1, el, true); } };
+      m.addEventListener('pointerover', e => { const el = e.target.closest('.vm-item'); if (!el || el.classList.contains('open')) return; clearTimeout(hoverT); hoverT = setTimeout(() => openSub(el), 110); });
+      m.addEventListener('click', e => {
+        const el = e.target.closest('.vm-item'); if (!el) return; const it = items[+el.dataset.i];
+        if (it.act) { close(); it.act(); } else if (it.sub) openSub(el);
+      });
+    };
+    show(viewMenuItems(), 0, btn, false);
+    setTimeout(() => { document.addEventListener('pointerdown', outside, true); window.addEventListener('keydown', esc2, true); });
+  }
+  function closeViewMenu() { closeViewMenu.fn?.(); closeViewMenu.fn = null; }
+  const viewHTML = () => memo.mode !== 'world' ? '' : `<label>Map view <span class="muted small">— jump the preview to a place</span></label>
+      <div class="row" style="gap:6px"><button class="view-pick" id="vw-open" title="Whole world, a continent, a realm or a town — hover a name with ▸ for what's inside it"><span>${esc(memo.viewLabel || '🌍 Whole world')}</span><span class="muted">▾</span></button>
+      <button class="shrink" id="vw-world" title="Show the whole world">🌍</button></div>`;
   pv.addEventListener('wheel', ev => {
     ev.preventDefault();
     if (stampOn() && !ev.ctrlKey && !ev.metaKey) { rotateStamp(ev.deltaY > 0 ? 1 : -1); return; }
@@ -469,7 +565,7 @@ export function render(main) {
   }, true);
   pv.addEventListener('pointermove', ev => {
     if (!pan) return;
-    view.x = pan.x + ev.clientX - pan.sx; view.y = pan.y + ev.clientY - pan.sy; view.fitted = false; applyView();
+    view.x = pan.x + ev.clientX - pan.sx; view.y = pan.y + ev.clientY - pan.sy; view.fitted = false; applyView(); if (memo.mode === 'world' && memo.viewLabel !== CUSTOM) setViewLabel(CUSTOM);
   });
   const endPan = e => {
     if (!pan) return;
@@ -1371,6 +1467,8 @@ export function render(main) {
     else if (b.id === 'redo') redo();
     else if (b.id === 'reset') { if (confirm('Throw away every hand edit and go back to the generated map?')) { discardEdits(); drawControls(); regen(true); } }
     else if (b.id === 'tw-done') { selTown = -1; drawControls(); }
+    else if (b.id === 'vw-open') openViewMenu(b);
+    else if (b.id === 'vw-world') viewTo.world();
     else if (b.dataset.atlas) leaveTo(b.dataset.atlas);
     else if (b.dataset.gtab) { if (b.dataset.gtab === 'edit') { if (!editing()) startEditing(); } else if (editing()) { wEdit = cEdit = false; poly = null; drawPoly(); cur.style.display = 'none'; drawControls(); } }
     else if (b.dataset.cv === 'open') leaveTo(`#/map/${b.dataset.map}`);
@@ -1715,5 +1813,5 @@ export function render(main) {
     regen();
   }
   boot();
-  return () => { clearTimeout(timer); window.removeEventListener('keydown', onKey, true); window.removeEventListener('keyup', onKeyUp, true); window.removeEventListener('resize', onResize); };
+  return () => { closeViewMenu(); clearTimeout(timer); window.removeEventListener('keydown', onKey, true); window.removeEventListener('keyup', onKeyUp, true); window.removeEventListener('resize', onResize); };
 }
