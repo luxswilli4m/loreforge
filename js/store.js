@@ -296,21 +296,46 @@ export function formatDate(d, withWeekday = false, cal) {
   if (withWeekday && cal.weekdays.length) { const n = cal.weekdays.length; s = `${cal.weekdays[((dayIndex(d, cal) % n) + n) % n]}, ${s}`; }
   return s;
 }
+// ---------- calendar maths ----------
+// A calendar may have leap days: cal.leap = { k, n, month, off } adds k days every n years (spread evenly),
+// to month `month`, with `off` shifting which year of the cycle they land in. Months marked { inter: true } are named days
+// that sit between the months (festival days); { leapOnly: true } ones only exist in leap years.
+// a normal year's length (no leap days)
 export function yearLength(cal) {
   return calOf(cal).months.reduce((a, m) => a + (+m.days || 0), 0) || 1;
+}
+// leap days counted up to year y (dropped days count down), spread evenly through the cycle
+const leapF = (L, y) => Math.sign(L.k) * Math.floor((y + (+L.off || 0)) * Math.abs(L.k) / L.n);
+export function leapDaysIn(cal, year) {
+  const L = calOf(cal).leap; if (!L || !(+L.n > 0) || !+L.k) return 0;
+  return leapF(L, +year) - leapF(L, +year - 1);
+}
+export const isLeapYear = (cal, year) => leapDaysIn(cal, year) !== 0;
+export function monthDays(cal, year, i) {
+  cal = calOf(cal);
+  return Math.max(0, (+cal.months[i]?.days || 0) + (cal.leap && +cal.leap.month === +i ? leapDaysIn(cal, year) : 0));
+}
+export const yearDays = (cal, year) => yearLength(cal) + leapDaysIn(cal, year);
+// days before the start of a year (year 1 starts at day 0)
+export function daysBeforeYear(cal, year) {
+  cal = calOf(cal); const L = cal.leap;
+  return (+year - 1) * yearLength(cal) + (L && +L.n > 0 && +L.k ? leapF(L, +year - 1) - leapF(L, 0) : 0);
 }
 // days since the start of year 1 (negative before it)
 export function dayIndex(d, cal) {
   cal = calOf(cal);
-  let n = (+d.year - 1) * yearLength(cal);
-  for (let i = 0; i < +d.month; i++) n += +cal.months[i]?.days || 0;
+  let n = daysBeforeYear(cal, +d.year);
+  for (let i = 0; i < +d.month; i++) n += monthDays(cal, +d.year, i);
   return n + (+d.day || 1) - 1;
 }
 export function fromDayIndex(n, cal) {
   cal = calOf(cal);
-  const yl = yearLength(cal), year = Math.floor(n / yl) + 1;
-  let r = n - (year - 1) * yl, month = 0;
-  while (month < cal.months.length - 1 && r >= (+cal.months[month].days || 0)) { r -= +cal.months[month].days || 0; month++; }
+  const L = cal.leap, avg = yearLength(cal) + (L && +L.n > 0 ? (+L.k || 0) / +L.n : 0);
+  let year = Math.floor(n / avg) + 1;
+  while (daysBeforeYear(cal, year) > n) year--;
+  while (daysBeforeYear(cal, year + 1) <= n) year++;
+  let r = n - daysBeforeYear(cal, year), month = 0;
+  while (month < cal.months.length - 1 && r >= monthDays(cal, year, month)) { r -= monthDays(cal, year, month); month++; }
   return { year, month, day: r + 1 };
 }
 const hoursOf = cal => +cal.hoursPerDay > 0 ? +cal.hoursPerDay : 24;

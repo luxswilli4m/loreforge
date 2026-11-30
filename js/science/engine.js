@@ -93,23 +93,31 @@ export function tempEstimate(L, aAU, albedo = 0.3, greenhouseK = 33) {
   return { bare: Teq - 273.15, withAir: Teq + greenhouseK - 273.15 };
 }
 
-// a calendar year is a whole number of days; a real orbit almost never is. Suggest simple leap rules.
-export function leapRules(daysPerYear) {
-  const whole = Math.floor(daysPerYear), frac = daysPerYear - whole, out = [];
-  if (frac < 1e-4) return { whole, frac: 0, rules: [] };
-  if (frac > 0.5) out.push({ text: `${whole + 1} days, with one day dropped every ${Math.round(1 / (1 - frac))} years`, drift: Math.abs((1 - frac) - 1 / Math.round(1 / (1 - frac))) * 100 });
-  // continued-fraction approximations of the fraction: "k extra days every n years"
-  let a = frac, h = [0, 1], k = [1, 0];
-  for (let i = 0; i < 6; i++) {
+// a calendar year is a whole number of days; a real orbit almost never is. Suggest simple leap rules:
+// either add days to a shorter year ("1 extra day every 4 years") or drop days from a longer one ("1 day dropped every 166 years").
+// Each rule: { k (negative = days dropped), n, base (normal year length), drift (days off per century), text }
+function fractions(x, maxN = 400) {
+  const out = []; let a = x, h = [0, 1], k = [1, 0];
+  for (let i = 0; i < 8; i++) {
     const ai = Math.floor(a); [h[0], h[1]] = [h[1], ai * h[1] + h[0]]; [k[0], k[1]] = [k[1], ai * k[1] + k[0]];
-    if (i > 0 && k[1] >= 2 && h[1] > 0 && k[1] <= 400) {
-      const drift = Math.abs(frac - h[1] / k[1]) * 100;
-      out.push({ text: h[1] === 1 ? `${whole} days, with 1 extra day every ${k[1]} years` : `${whole} days, with ${h[1]} extra days every ${k[1]} years`, drift });
-    }
+    if (k[1] > maxN) break;
+    if (h[1] > 0 && k[1] >= 1) out.push([h[1], k[1]]);
     const r = a - ai; if (r < 1e-9) break; a = 1 / r;
   }
+  return out;
+}
+export function leapRules(daysPerYear) {
+  const whole = Math.floor(daysPerYear), frac = daysPerYear - whole;
+  if (frac < 1e-4 || frac > 1 - 1e-4) return { whole: Math.round(daysPerYear), frac: 0, rules: [] };
+  const rules = [];
+  for (const [h, n] of fractions(frac)) if (n >= 2 && h < n) rules.push({ k: h, n, base: whole, drift: Math.abs(frac - h / n) * 100, text: `${whole} days, with ${h === 1 ? '1 extra day' : `${h} extra days`} every ${n} years` });
+  for (const [h, n] of fractions(1 - frac)) if (n >= 2 && h < n) rules.push({ k: -h, n, base: whole + 1, drift: Math.abs((1 - frac) - h / n) * 100, text: `${whole + 1} days, with ${h === 1 ? '1 day' : `${h} days`} dropped every ${n} years` });
   const seen = new Set();
-  return { whole, frac, rules: out.filter(x => !seen.has(x.text) && seen.add(x.text)).slice(0, 3) };
+  // keep the simpler of each mirrored pair ("1 extra day every 4 years" rather than "3 days dropped every 4 years")
+  const uniq = rules.filter(r => Math.abs(r.k) * 2 <= r.n && !seen.has(r.text) && seen.add(r.text));
+  // simplest rules that keep within a day a century first, then the rest by accuracy
+  uniq.sort((a, b) => ((a.drift >= 1) - (b.drift >= 1)) || (a.drift < 1 ? a.n - b.n : a.drift - b.drift));
+  return { whole, frac, rules: uniq.slice(0, 5) };
 }
 
 // ---------- templates ----------

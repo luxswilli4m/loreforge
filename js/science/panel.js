@@ -181,6 +181,7 @@ export function scienceDialog(b, onDone = lastDone) {
       if (t.dataset.open) { const x = body(t.dataset.open); if (x) { closeModal(); scienceDialog(x, onDone); } }
       if (t.id === 'sci-colour') { b.color = E.starColor(+b.sci.v.tempK || E.SUN.T); save(); toast(`${b.name} now glows ${b.color}`); rerender(); }
       if (t.id === 'sci-companion') addCompanion(b, rerender);
+      if (t.dataset.calver) { const cal = calendarFor(b); if (cal) { const { versionDialog } = await import('./versionDialog.js'); versionDialog(cal, () => scienceDialog(b)); } }
       if (t.id === 'sci-done') { closeModal(); onDone?.(); }
     });
   });
@@ -281,16 +282,18 @@ function calendarHTML(b, F, cal) {
   if (v.locked) return '<p class="muted small" style="margin:0">Tidally locked: there’s no sunrise to count days by. Calendars here would count by the stars, the moons or by decree.</p>';
   if (!cal) return `<p class="muted small" style="margin:0">${esc(b.name)} has no calendar of its own yet. Add one from ✎ Edit → world details, or in Timeline → 🗓 Calendar settings.</p>`;
   if (F.mode === 'free') return `<p class="muted small" style="margin:0">Uses <b>${esc(cal.name || 'the main calendar')}</b>. Physics is off, so the calendar is simply yours.</p>`;
-  const yl = yearLength(cal), hpd = +cal.hoursPerDay || 24, real = +v.yearLocalDays, dayDiff = Math.abs(hpd - (+v.dayHours || 24));
+  const yl = yearLength(cal) + (cal.leap && +cal.leap.n > 0 ? (+cal.leap.k || 0) / +cal.leap.n : 0), hpd = +cal.hoursPerDay || 24, real = +v.yearLocalDays, dayDiff = Math.abs(hpd - (+v.dayHours || 24));
   const drift = real - yl, seasons = (cal.seasons || []).length || 4;
   const L = E.leapRules(real);
-  return `${fact('Your calendar', `${yl} days of ${E.fmt(hpd, 2)} h`)}
+  const ver = { yours: 'your own months', merged: 'the Merged version', science: 'the Scientific version' }[cal.version || 'yours'];
+  return `${fact(`${esc(cal.name || 'Its calendar')}`, `${E.fmt(yl, 4)} days of ${E.fmt(hpd, 2)} h · ${ver}`)}
     ${fact('The orbit', `${E.fmt(real, 3)} days of ${E.fmt(+v.dayHours, 2)} h`)}
     ${dayDiff > 0.01 ? `<div class="sci-warn small">⚠ The calendar’s day is ${E.fmt(hpd, 2)} h but the world turns in ${E.fmt(+v.dayHours, 2)} h.</div>` : ''}
     ${Math.abs(drift) < 0.01 ? '<p class="small" style="margin:6px 0 0">✓ Your calendar matches the orbit.</p>'
       : `<p class="small" style="margin:6px 0 4px">Your calendar ${drift > 0 ? 'runs short' : 'runs long'} by <b>${E.fmt(Math.abs(drift), 3)} days a year</b>, so festivals slide through the seasons: one season’s worth every <b>${E.fmt(real / seasons / Math.abs(drift), 0)} years</b>.</p>
         ${L.rules.length ? `<p class="muted small" style="margin:0 0 2px">Leap rules that would keep it in step:</p><ul class="sci-leaps">${L.rules.map(r => `<li>${esc(r.text)} <span class="muted">(off by ${E.fmt(r.drift, 2)} days a century)</span></li>`).join('')}</ul>` : ''}
-        <p class="muted small sci-hint">Switching between your calendar, a merged one and the scientific one arrives in the next update.</p>`}`;
+`}
+    <div style="margin-top:8px"><button class="small" data-calver="${cal.id}">🗓 Calendar versions: Yours · Merged · Scientific…</button></div>`;
 }
 
 // ---------- stars ----------
