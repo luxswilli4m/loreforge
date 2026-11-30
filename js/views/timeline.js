@@ -107,12 +107,17 @@ function drawCal(main) {
     const wd = cal.weekdays.length || 7;
     const offset = ((dayIndex({ year: calView.year, month: calView.month, day: 1 }, cal) % wd) + wd) % wd;
     const marks = new Set(all.filter(it => +it.date.year === +calView.year && +it.date.month === +calView.month).map(it => +it.date.day));
+    const at = d => ({ year: calView.year, month: calView.month, day: d });
+    const noted = d => !!W().dayNotes[keyOf(at(d))]?.text;
+    const yearlyOn = d => yearlyFor(at(d));
     const today = +cur.year === +calView.year && +cur.month === +calView.month ? +cur.day : -1;
     box.innerHTML = nav(`${month?.name || ''} · ${yearLabel(calView.year)}`, '') + `
     <div class="cal-grid" style="--cols:${wd}">
       ${cal.weekdays.map(d => `<div class="head">${esc(d.slice(0, 2))}</div>`).join('')}
       ${'<div style="background:transparent"></div>'.repeat(offset)}
-      ${Array.from({ length: +month?.days || 0 }, (_, i) => i + 1).map(d => `<div class="${marks.has(d) ? 'has' : ''}" ${d === today ? 'style="outline:2px solid var(--accent)"' : ''} title="${marks.has(d) ? 'Has events' : ''}">${d}</div>`).join('')}
+      ${Array.from({ length: +month?.days || 0 }, (_, i) => i + 1).map(d => { const y = yearlyOn(d), n = noted(d);
+        return `<div class="cal-day ${marks.has(d) ? 'has' : ''} ${d === today ? 'today' : ''} ${dayPopFor && +dayPopFor.year === +calView.year && +dayPopFor.month === +calView.month && +dayPopFor.day === d ? 'picked' : ''}" data-d="${d}" ${y.length ? `style="--yc:${y[0].color || 'var(--accent-2, #c9a0ff)'}"` : ''}
+          title="${esc([marks.has(d) ? 'Has events' : '', n ? 'Has notes' : '', ...y.map(x => x.title)].filter(Boolean).join(' · ') || 'Click for this day')}">${d}${n ? '<i class="cd-note"></i>' : ''}${y.length ? '<i class="cd-year"></i>' : ''}</div>`; }).join('')}
     </div>`;
   } else if (calZoom === 'year') {
     const count = m => all.filter(it => +it.date.year === +calView.year && +it.date.month === m).length;
@@ -128,6 +133,7 @@ function drawCal(main) {
       return `<button class="cal-cell ${n ? 'has' : ''} ${isCur ? 'today' : ''}" data-year="${y}"><span>${esc(yearLabel(y))}</span>${n ? `<small>${n} event${n > 1 ? 's' : ''}</small>` : ''}</button>`;
     }).join('')}</div>`;
   }
+  box.querySelectorAll('.cal-day[data-d]').forEach(c => c.onclick = () => openDay(main, { year: calView.year, month: calView.month, day: +c.dataset.d }));
   box.querySelector('#pm').onclick = () => step(-1);
   box.querySelector('#nm').onclick = () => step(1);
   box.querySelector('#zoomout').onclick = () => { calZoom = calZoom === 'month' ? 'year' : 'decade'; drawCal(main); };
@@ -266,9 +272,9 @@ function drawChart(main, list) {
   return () => ro.disconnect();
 }
 
-function eventDialog(ev, main) {
+function eventDialog(ev, main, preset, done) {
   const isNew = !ev;
-  const draft = ev ? { ...ev } : { id: uid(), title: '', date: { ...W().calendar.current }, desc: '', entryIds: [] };
+  const draft = ev ? { ...ev } : { id: uid(), title: '', date: { ...(preset || W().calendar.current) }, desc: '', entryIds: [] };
   // the date can be given in any calendar (e.g. "on Kethia, 3rd of Ashmonth"); it is kept in the main one
   let inCal = allCalendars().some(c => c.id === draft.cal) ? draft.cal : (viewCalId && allCalendars().some(c => c.id === viewCalId) ? viewCalId : 'main');
   const shown = () => convertDate(draft.date, 'main', inCal);
@@ -293,7 +299,7 @@ function eventDialog(ev, main) {
         if (isNew) W().events.push(draft); else Object.assign(ev, draft);
         save();
       }
-      closeModal(); render(main);
+      closeModal(); if (done) done(); else render(main);
     });
   });
 }
@@ -455,4 +461,108 @@ function drawCosmosChart(main, list) {
   main.querySelector('#ct-fit').onclick = () => { fit(); draw(); };
   draw();
   return () => ro.disconnect();
+}
+
+
+// ---------- the day window: click a day in the month view ----------
+// notes are kept against the day itself (its number in the main calendar), so they stay put whichever calendar you view
+const keyOf = d => String(dayIndex(convertDate(d, vcal(), 'main'), 'main'));
+// days marked "every year" belong to the calendar they were marked in
+const yearlyFor = d => (W().yearly || []).filter(y => (y.cal || 'main') === vcal().id && +y.month === +d.month && +y.day === +d.day);
+let dayPop = null, dayPopFor = null;
+function closeDay() { dayPop?.remove(); dayPop = null; if (dayPopFor) { dayPopFor = null; document.querySelectorAll('.cal-day.picked').forEach(c => c.classList.remove('picked')); } }
+document.addEventListener('pointerdown', e => { if (dayPop && !dayPop.contains(e.target) && !e.target.closest('.cal-day, .modal-back, .modal, #modal-root, .ctx-menu, .mention-pop, #toast')) closeDay(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && dayPop && !document.querySelector('#modal-root')?.innerHTML) closeDay(); });
+window.addEventListener('hashchange', closeDay);
+
+function openDay(main, d) {
+  const w = W(), cal = vcal(), main0 = convertDate(d, cal, 'main'), key = keyOf(d);
+  dayPopFor = d;
+  const evs = items().filter(it => { const c = conv(it.date); return +c.year === +d.year && +c.month === +d.month && +c.day === +d.day; });
+  const note = w.dayNotes[key]?.text || '';
+  const yearly = yearlyFor(d);
+  const cur = conv(w.calendar.current), isToday = +cur.year === +d.year && +cur.month === +d.month && +cur.day === +d.day;
+  const season = seasonOf(d, cal);
+  const others = allCalendars().filter(c => c.id !== cal.id).map(c => `<div><span class="muted">${esc(calLabel(c))}:</span> ${esc(formatDate(convertDate(main0, 'main', c), true, c))}</div>`).join('');
+  if (!dayPop) { dayPop = document.createElement('div'); dayPop.className = 'day-pop card'; document.body.appendChild(dayPop); }
+  dayPop.innerHTML = `
+    <div class="dp-head"><div><b>${esc(formatDate(d, true, cal))}</b>
+      <div class="dp-tags">${season ? `<span class="tag">${esc(season)}</span>` : ''}${isToday ? '<span class="tag dp-today">Today in-world</span>' : ''}</div></div>
+      <button class="icon small shrink" data-dp="close" title="Close (Esc)">✕</button></div>
+    ${others ? `<div class="dp-others small">${others}</div>` : ''}
+    ${yearly.length ? `<div class="dp-sec"><h5>Every year</h5>${yearly.map(y => `<div class="dp-item" style="--tc:${y.color || 'var(--accent)'}"><div class="dp-main"><b>★ ${esc(y.title)}</b>${y.text ? `<div class="prose small">${md(y.text)}</div>` : ''}</div>
+      <button class="icon small shrink" data-dp="yedit" data-id="${y.id}" title="Edit">✎</button></div>`).join('')}</div>` : ''}
+    <div class="dp-sec"><h5>Events</h5>${evs.length ? evs.map(it => it.kind === 'session'
+      ? `<div class="dp-item" style="--tc:var(--accent)"><div class="dp-main"><a href="#/session/${it.s.id}"><b>🎲 Session ${it.s.number}: ${esc(it.s.title)}</b></a></div></div>`
+      : `<div class="dp-item" style="--tc:${(() => { const f = [...mentionsIn(it.ev.desc)].map(getEntry).find(Boolean); return f ? typeColor(f.type) : 'var(--muted)'; })()}"><div class="dp-main"><b>${esc(it.ev.title)}</b>${it.ev.desc ? `<div class="prose small">${md(it.ev.desc)}</div>` : ''}</div>
+        <button class="icon small shrink" data-dp="eedit" data-id="${it.ev.id}" title="Edit this event">✎</button></div>`).join('') : '<p class="muted small" style="margin:0">Nothing recorded on this day.</p>'}</div>
+    <div class="dp-sec"><h5>Notes</h5>${note ? `<div class="prose small dp-note">${md(note)}</div>` : '<p class="muted small" style="margin:0">No notes yet.</p>'}</div>
+    <div class="dp-actions">
+      <button class="small primary" data-dp="event">＋ Event</button>
+      <button class="small" data-dp="note">✎ ${note ? 'Edit notes' : 'Add notes'}</button>
+      <button class="small" data-dp="yearly" title="Mark this day every year: a holiday, festival, season change or anniversary">★ Every year…</button>
+      ${isToday ? '' : '<button class="small ghost" data-dp="today" title="Make this the in-world date for your campaign">⏱ Make today</button>'}
+    </div>`;
+  const again = () => { render(main); const fresh = main.querySelector(`.cal-day[data-d="${d.day}"]`); if (fresh && calZoom === 'month' && +calView.year === +d.year && +calView.month === +d.month) openDay(main, d); else closeDay(); };
+  dayPop.onclick = async e => {
+    const b = e.target.closest('[data-dp]'); if (!b) return;
+    const a = b.dataset.dp;
+    if (a === 'close') return closeDay();
+    if (a === 'event') return eventDialog(null, main, main0, again);
+    if (a === 'eedit') return eventDialog(w.events.find(x => x.id === b.dataset.id), main, null, again);
+    if (a === 'note') return noteDialog(d, again);
+    if (a === 'yearly') return yearlyDialog(null, d, again);
+    if (a === 'yedit') return yearlyDialog(w.yearly.find(x => x.id === b.dataset.id), d, again);
+    if (a === 'today') { w.calendar.current = { ...main0 }; save(); again(); }
+  };
+  document.querySelectorAll('.cal-day.picked').forEach(c => c.classList.remove('picked'));
+  const cell = main.querySelector(`.cal-day[data-d="${d.day}"]`); cell?.classList.add('picked');
+  // sit beside the day, on whichever side has room
+  const r = (cell || main).getBoundingClientRect(), pw = Math.min(360, innerWidth - 20);
+  dayPop.style.width = pw + 'px';
+  let left = r.left - pw - 12; if (left < 10) left = Math.min(innerWidth - pw - 10, r.right + 12);
+  dayPop.style.left = left + 'px';
+  dayPop.style.top = '0px';
+  const h = dayPop.offsetHeight; dayPop.style.top = Math.max(10, Math.min(innerHeight - h - 10, r.top - 20)) + 'px';
+}
+
+function noteDialog(d, done) {
+  const w = W(), key = keyOf(d);
+  let text = w.dayNotes[key]?.text || '';
+  openModal(`<h2>Notes · ${esc(formatDate(d, true, vcal()))}</h2>
+    ${editorHTML('dnote', text, 8, 'Anything about this day: weather, omens, who was where… type @ to link an entry.')}
+    <div class="modal-actions">${text ? '<button data-a="clear" class="danger" style="margin-right:auto">Clear notes</button>' : ''}<button data-a="no">Cancel</button><button class="primary" data-a="yes">Save</button></div>`, m => {
+    attachEditor(m.querySelector('#dnote'), v => text = v);
+    m.addEventListener('click', e => {
+      const a = e.target.dataset.a; if (!a) return;
+      if (a === 'yes' || a === 'clear') {
+        if (a === 'clear' || !text.trim()) delete w.dayNotes[key]; else w.dayNotes[key] = { text };
+        save();
+      }
+      closeModal(); done();
+    });
+  });
+}
+
+function yearlyDialog(y, d, done) {
+  const w = W(), isNew = !y, cal = vcal();
+  const draft = y ? { ...y } : { id: uid(), cal: cal.id, month: d.month, day: d.day, title: '', text: '', color: '#d4a24c' };
+  openModal(`<h2>${isNew ? 'Mark a day every year' : 'Edit yearly day'}</h2>
+    <p class="muted small" style="margin-top:0">${esc(draft.day)} ${esc(cal.months[draft.month]?.name || '')}, every year, in the ${esc(calLabel(cal))}. Holidays, festivals, the first frost, a king's birthday…</p>
+    <label>Name</label><input id="yt" value="${esc(draft.title)}" placeholder="e.g. Festival of Lanterns" autofocus>
+    <div class="row" style="gap:8px;align-items:end"><div style="flex:1"><label>Colour</label><input type="color" id="yc" value="${esc(draft.color)}"></div></div>
+    <label>About it</label>${editorHTML('ytext', draft.text, 5, 'What happens, who celebrates it… type @ to link an entry.')}
+    <div class="modal-actions">${isNew ? '' : '<button data-a="del" class="danger" style="margin-right:auto">Remove</button>'}<button data-a="no">Cancel</button><button class="primary" data-a="yes">Save</button></div>`, m => {
+    attachEditor(m.querySelector('#ytext'), v => draft.text = v);
+    m.addEventListener('click', e => {
+      const a = e.target.dataset.a; if (!a) return;
+      if (a === 'yes') {
+        draft.title = m.querySelector('#yt').value.trim() || 'Yearly day'; draft.color = m.querySelector('#yc').value;
+        if (isNew) w.yearly.push(draft); else Object.assign(y, draft);
+        save();
+      }
+      if (a === 'del') { w.yearly = w.yearly.filter(x => x.id !== y.id); save(); }
+      closeModal(); done();
+    });
+  });
 }

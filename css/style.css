@@ -1399,3 +1399,23 @@ body.sb-resizing.sb-snap #app { transition: grid-template-columns .18s ease; }
 .offline-ind { display: none; align-items: center; gap: 8px; font-size: .8em; color: var(--accent-2, var(--accent)); padding: 4px 10px; cursor: help; }
 body.is-offline .offline-ind { display: flex; }
 body.nav-collapsed .offline-ind { justify-content: center; padding: 4px 0; }
+/* the day window (Timeline month view) */
+.cal-grid div.cal-day { position: relative; cursor: pointer; transition: background .12s, box-shadow .12s; }
+.cal-grid div.cal-day:hover { box-shadow: inset 0 0 0 1px var(--accent); }
+.cal-grid div.cal-day.today { outline: 2px solid var(--accent); }
+.cal-grid div.cal-day.picked { box-shadow: inset 0 0 0 2px var(--text); }
+.cal-day .cd-note { position: absolute; top: 3px; right: 4px; width: 5px; height: 5px; border-radius: 50%; background: var(--text); opacity: .7; }
+.cal-day .cd-year { position: absolute; left: 4px; right: 4px; bottom: 2px; height: 2px; border-radius: 2px; background: var(--yc, var(--accent)); }
+.day-pop { position: fixed; z-index: 90; max-height: calc(100vh - 20px); overflow-y: auto; padding: 14px 16px; box-shadow: 0 16px 48px rgba(0,0,0,.5); background: var(--bg-2); border: 1px solid var(--line); border-radius: 12px; }
+.day-pop .dp-head { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; }
+.day-pop .dp-head b { font-family: var(--display); font-size: 1.15em; }
+.day-pop .dp-tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.day-pop .dp-today { background: var(--accent); color: var(--on-accent, #1a1408); }
+.day-pop .dp-others { margin-top: 8px; color: var(--text); opacity: .85; display: grid; gap: 2px; }
+.day-pop .dp-sec { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 8px; }
+.day-pop h5 { margin: 0 0 6px; font-size: .72em; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.day-pop .dp-item { display: flex; gap: 6px; align-items: flex-start; border-left: 3px solid var(--tc); padding: 2px 0 2px 8px; margin-bottom: 6px; }
+.day-pop .dp-main { flex: 1; min-width: 0; }
+.day-pop .dp-main .prose, .day-pop .dp-note { margin-top: 2px; }
+.day-pop .dp-main .prose p, .day-pop .dp-note p { margin: 0 0 4px; }
+.day-pop .dp-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }

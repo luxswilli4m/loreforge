@@ -114,6 +114,8 @@ export function normalizeWorld(w) {
   for (const k of ['entries', 'maps', 'relations', 'events', 'arcs', 'sessions', 'journals', 'quests', 'tables', 'library', 'party', 'assets']) {
     if (!Array.isArray(out[k])) out[k] = [];
   }
+  if (!out.dayNotes || typeof out.dayNotes !== 'object' || Array.isArray(out.dayNotes)) out.dayNotes = {};
+  if (!Array.isArray(out.yearly)) out.yearly = [];
   out.calendar = Object.assign(blankWorld('').calendar, w.calendar || {});
   if (!out.calendar.id) out.calendar.id = 'main';
   if (!Array.isArray(out.calendars)) out.calendars = [];
@@ -160,6 +162,8 @@ export function blankWorld(name) {
     id: uid(), name, description: '', created: Date.now(), updated: Date.now(),
     entries: [], maps: [], relations: [], events: [], arcs: [], sessions: [], journals: [], quests: [], tables: [], library: [], party: [], assets: [],
     combat: { round: 1, turn: 0, list: [] },
+    // notes on single days (keyed by the day's number in the main calendar) and days marked every year
+    dayNotes: {}, yearly: [],
     calendar: {
       months: [
         { name: 'Frostwane', days: 30 }, { name: 'Thawmoon', days: 30 }, { name: 'Seedtide', days: 30 },
