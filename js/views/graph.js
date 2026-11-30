@@ -152,6 +152,9 @@ export function render(main) {
   const modeBar = `<div class="seg small" id="wmode"><button data-wm="web" class="${opt.mode === 'web' ? 'on' : ''}">🕸️ Web</button><button data-wm="family" class="${opt.mode === 'family' ? 'on' : ''}">🌳 Family tree</button><button data-wm="tree" class="${opt.mode === 'tree' ? 'on' : ''}" title="Every place as a tree, from the cosmos down">🌌 Universe</button></div>`;
   // the Universe tree is its own page; switching to or from it redraws the whole view
   if (opt.mode === 'tree') return renderTree(main, { modeBar, onMode: (m, focus) => { opt.mode = m; savePrefs(); go(focus ? `#/graph?focus=${focus}` : '#/graph'); } });
+  // the filter panel is made of folding sections; which ones are open is remembered
+  opt.secs = opt.secs || { types: true, show: true, levels: true, rels: true, key: false };
+  const sec = (key, title, body) => `<details class="wp-sec" data-sec="${key}" ${opt.secs[key] !== false ? 'open' : ''}><summary>${title}</summary><div class="wp-body">${body}</div></details>`;
   const relOpts = [['all', 'All relationships'], ['none', 'None (just the tree)'], ...Object.entries(REL_KINDS).map(([k, v]) => [k, v.label])];
   main.innerHTML = `
     <div class="page-head"><h1>World Web</h1>
@@ -160,12 +163,22 @@ export function render(main) {
       <button id="relayout" title="Unpin everything and re-arrange">↺ Re-layout</button>
       <button class="primary" id="newnode">＋ New entry</button>
     </div>
-    <div class="filters web-filters">${Object.entries(TYPES).map(([k, t]) => `<button class="chip ${hidden.has(k) ? '' : 'on'}" style="--tc:${t.color}" data-type="${k}">${t.icon} ${t.plural}</button>`).join('')}</div>
-    <div class="filters web-opts" id="wopts"></div>
-    <div class="graph-stage" id="stage"><canvas id="cv"></canvas>
-      <div class="graph-legend" id="legend"></div>
-      <div class="graph-card hidden" id="card"></div>
-      <div class="graph-hint hidden" id="hint"></div>
+    <div class="web-body ${opt.panelPinned ? 'pinned' : ''}" id="wbody">
+      <aside class="web-panel" id="wpanel">
+        <div class="wp-head"><b>⚙️ Filters</b><span style="flex:1"></span>
+          <button class="icon small" id="wp-pin" title="${opt.panelPinned ? 'Fold the filters away (more room for the web)' : 'Keep the filters open beside the web'}">${opt.panelPinned ? '⇤' : '📌'}</button>
+          <button class="icon small" id="wp-close" title="Close">✕</button></div>
+        <div class="wp-scroll">
+          ${sec('types', 'Entry types', `<div class="wp-list">${Object.entries(TYPES).map(([k, t]) => `<button class="chip ${hidden.has(k) ? '' : 'on'}" style="--tc:${t.color}" data-type="${k}">${t.icon} ${t.plural}</button>`).join('')}</div>`)}
+          <div id="wopts"></div>
+          ${sec('key', 'Key & tips', '<div id="legend" class="wp-legend"></div>')}
+        </div>
+      </aside>
+      <div class="graph-stage" id="stage"><canvas id="cv"></canvas>
+        <button class="wp-open" id="wp-open" title="Filters: entry types, master nodes, levels, relationships">⚙️ Filters</button>
+        <div class="graph-card hidden" id="card"></div>
+        <div class="graph-hint hidden" id="hint"></div>
+      </div>
     </div>`;
 
   const cv = main.querySelector('#cv'), stage = main.querySelector('#stage');
@@ -181,21 +194,20 @@ export function render(main) {
   function drawOpts() {
     if (opt.mode === 'family') {
       const chars = famPeople();
-      wopts.innerHTML = `<label class="row shrink" style="margin:0;gap:6px">Show the family of
-        <select id="ffocus"><option value="">everyone</option>${chars.map(e => `<option value="${e.id}" ${opt.famFocus === e.id ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</select></label>
-        <span class="muted small">Built from relationships like <i>parent of</i>, <i>child of</i>, <i>married to</i> and <i>sibling of</i> between characters.</span>`;
+      wopts.innerHTML = sec('show', 'Family', `<label style="margin-top:0">Show the family of</label>
+        <select id="ffocus"><option value="">everyone</option>${chars.map(e => `<option value="${e.id}" ${opt.famFocus === e.id ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</select>
+        <p class="muted small" style="margin:6px 0 0">Built from relationships like <i>parent of</i>, <i>child of</i>, <i>married to</i> and <i>sibling of</i> between characters.</p>`);
       wopts.querySelector('#ffocus').onchange = e => { opt.famFocus = e.target.value; rebuild(); fitFamily(); };
       return;
     }
-    wopts.innerHTML = `
-      <button class="chip ${opt.masters ? 'on' : ''}" data-o="masters" title="A centre node for the world, a node for each entry type, and every entry hanging off its type">◎ Master nodes</button>
-      <button class="chip ${opt.nest ? 'on' : ''}" data-o="nest" title="Towns inside realms, realms inside planets… as sub-nodes">⤷ Places inside places</button>
-      <button class="chip ${showMentions ? 'on' : ''}" data-o="mentions">@ mentions</button>
-      <span class="depth-ctl" title="How many levels of sub-nodes to show (towns inside realms inside planets…)">Levels
-        <button class="icon small" id="dminus" title="Show one level less">−</button><b id="depthv"></b><button class="icon small" id="dplus" title="Show one level more">+</button>
-        <select id="djump" title="Jump straight to a level"></select></span>
-      <label class="row shrink" style="margin:0 0 0 6px;gap:6px">Relationships
-        <select id="relf">${relOpts.map(([k, l]) => `<option value="${k}" ${opt.rel === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
+    const tog = (k, on, label, tip) => `<button class="wp-toggle ${on ? 'on' : ''}" data-o="${k}" title="${tip}"><span class="wp-sw"></span>${label}</button>`;
+    wopts.innerHTML = sec('show', 'Show', `${tog('masters', opt.masters, '◎ Master nodes', 'A centre node for the world, a node for each entry type, and every entry hanging off its type')}
+        ${tog('nest', opt.nest, '⤷ Places inside places', 'Towns inside realms, realms inside planets… as sub-nodes')}
+        ${tog('mentions', showMentions, '@ Mentions', 'Dashed lines wherever one entry mentions another')}`)
+      + sec('levels', 'Levels', `<div class="depth-ctl" title="How many levels of sub-nodes to show (towns inside realms inside planets…)">
+        <button class="icon small" id="dminus" title="Show one level less">−</button><b id="depthv"></b><button class="icon small" id="dplus" title="Show one level more">+</button></div>
+        <select id="djump" title="Jump straight to a level" style="margin-top:6px"></select>`)
+      + sec('rels', 'Relationships', `<select id="relf">${relOpts.map(([k, l]) => `<option value="${k}" ${opt.rel === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`);
     wopts.querySelectorAll('[data-o]').forEach(b => b.onclick = () => {
       const k = b.dataset.o;
       if (k === 'mentions') showMentions = !showMentions; else opt[k] = !opt[k];
@@ -232,6 +244,15 @@ export function render(main) {
       <div class="muted legend-help"><b>Right-click</b> anything for options<br><b>Shift + drag</b> node → node to connect<br>Double-click a place to open its map<br>Double-click a master node to fold it</div>`;
   }
 
+  // the panel: pinned beside the web, or folded away behind the ⚙️ Filters button and opened over the web
+  const wbody = main.querySelector('#wbody'), wpanel = main.querySelector('#wpanel');
+  const setPanel = open => { wbody.classList.toggle('open', open); };
+  main.querySelector('#wp-open').onclick = () => setPanel(!wbody.classList.contains('open'));
+  main.querySelector('#wp-close').onclick = () => { if (opt.panelPinned) { opt.panelPinned = false; wbody.classList.remove('pinned'); savePrefs(); pinBtn(); } setPanel(false); };
+  const pinBtn = () => { const b = main.querySelector('#wp-pin'); b.textContent = opt.panelPinned ? '⇤' : '📌'; b.title = opt.panelPinned ? 'Fold the filters away (more room for the web)' : 'Keep the filters open beside the web'; };
+  main.querySelector('#wp-pin').onclick = () => { opt.panelPinned = !opt.panelPinned; wbody.classList.toggle('pinned', opt.panelPinned); setPanel(false); savePrefs(); pinBtn(); };
+  stage.addEventListener('pointerdown', () => { if (!opt.panelPinned) setPanel(false); });
+  wpanel.addEventListener('toggle', e => { const d = e.target.closest?.('.wp-sec'); if (d) { opt.secs[d.dataset.sec] = d.open; savePrefs(); } }, true);
   main.querySelectorAll('[data-type]').forEach(b => b.onclick = () => { hidden.has(b.dataset.type) ? hidden.delete(b.dataset.type) : hidden.add(b.dataset.type); b.classList.toggle('on'); rebuild(); alpha = Math.max(alpha, 0.6); });
   main.querySelectorAll('[data-wm]').forEach(b => b.onclick = () => {
     if (b.dataset.wm === 'tree') { opt.mode = 'tree'; savePrefs(); rerender(); return; }
