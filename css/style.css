@@ -1597,3 +1597,10 @@ body.nav-collapsed .offline-ind { justify-content: center; padding: 4px 0; }
 .cult-card { display: grid; gap: 4px; text-align: left; padding: 12px; border-radius: 12px; height: auto; white-space: normal; align-content: start; }
 .cult-card .cult-ic { font-size: 1.8em; }
 .new-cult-lib.hidden { display: none; }
+/* cosmos: measuring tape, distances */
+.cz-meas { position: absolute; left: 12px; bottom: 12px; width: 280px; max-width: calc(100% - 24px); background: rgba(14,18,32,.92); color: #e8ecff; border: 1px solid rgba(255,210,122,.5); border-radius: 10px; padding: 10px 12px; z-index: 5; }
+.cz-meas select, .cz-meas input { font-size: .85em; }
+.cz-drow { align-items: center; gap: 6px; margin-bottom: 6px; }
+.cz-drow select { flex: 1; }
+.cz-seen li { flex-wrap: wrap; }
+#cz-measure.on { outline: 2px solid #ffd27a; }

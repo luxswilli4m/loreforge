@@ -9,6 +9,8 @@ import { continentName, realmBase } from '../gen/names.js';
 import { rng } from '../gen/core.js';
 import { scienceDialog, hasScience, quickFacts } from '../science/panel.js';
 import { openMapGlobe, globeable } from './globe.js';
+import { truePos, lyBetween, solveDistances, seenFrom, magWords, lyForMag, brightestStar, SPEEDS, travelTime, KM_PER_LY, KM_PER_AU, isPlane } from '../science/space.js';
+import { isMoonBody, orbitParent } from '../science/panel.js';
 
 // what a celestial body can be (the label is also its Kind in the Cosmos Encyclopaedia)
 const KINDS = { star: ['☀️', 'Star'], planet: ['🪐', 'Planet'], gasgiant: ['🟠', 'Gas giant'], dwarf: ['🌑', 'Dwarf planet'], moon: ['🌙', 'Moon'], asteroids: ['☄️', 'Asteroid belt'], comet: ['💫', 'Comet'],
@@ -37,7 +39,18 @@ export function render(main) {
   const vis = () => cz.bodies.filter(inView);
   // where a body sits in the current view (systems are spread out across the universe view)
   const U = 0.42;
-  const P = b => { if (cur !== 'all') return [b.x, b.y, b.z]; const sy = sysOf(b.systemId) || { x: 0, y: 0, z: 0 }; return [sy.x + b.x * U, sy.y + b.y * U, sy.z + b.z * U]; };
+  // the whole-cosmos view: systems where you placed them (Artistic) or at their true distances (Science), shrunk to fit
+  // Science layout keeps the star systems' true shape, centred and sized to where you drew them, so the planes stay around them
+  const sciK = () => {
+    const ss = cz.systems.filter(x => !isPlane(x)); if (!ss.length) return { k: 1, t: [0, 0, 0], a: [0, 0, 0] };
+    const mean = f => [0, 1, 2].map(i => ss.reduce((s, x) => s + f(x)[i], 0) / ss.length);
+    const t = mean(x => truePos(cz, x)), a = mean(x => [x.x || 0, x.y || 0, x.z || 0]);
+    const tr = Math.max(1e-6, ...ss.map(x => Math.hypot(...truePos(cz, x).map((v, i) => v - t[i])))), ar = Math.max(260, 0.45 * Math.max(0, ...cz.systems.map(x => Math.hypot((x.x || 0) - a[0], (x.y || 0) - a[1], (x.z || 0) - a[2]))), ...ss.map(x => Math.hypot((x.x || 0) - a[0], (x.y || 0) - a[1], (x.z || 0) - a[2])));
+    return { k: ar / tr, t, a };
+  };
+  let kNow = { k: 1, t: [0, 0, 0], a: [0, 0, 0] };
+  const SY = sy => cz.layout === 'sci' && sy && !isPlane(sy) ? truePos(cz, sy).map((v, i) => kNow.a[i] + (v - kNow.t[i]) * kNow.k) : [sy?.x || 0, sy?.y || 0, sy?.z || 0];
+  const P = b => { if (cur !== 'all') return [b.x, b.y, b.z]; const [sx, sy_, sz] = SY(sysOf(b.systemId)); return [sx + b.x * U, sy_ + b.y * U, sz + b.z * U]; };
   const byName = () => [...cz.systems].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
   const sysBar = () => `<div class="cz-systems" id="sysbar">
       <button data-sys="all" class="${cur === 'all' ? 'on' : ''}" title="Every star system and plane at once">🌌 Whole cosmos</button>
@@ -46,6 +59,9 @@ export function render(main) {
       <button id="cz-addsys" title="A new star system, with its own star and worlds">＋ Star system</button><button id="cz-addplane" title="A plane or dimension of its own: the Feywild, the Shadowfell, a demiplane…">＋ Plane</button></div>`;
   main.innerHTML = `
     <div class="page-head"><h1>Cosmos</h1>${sysBar()}<span style="flex:1"></span>
+      ${cur === 'all' ? `<div class="seg small shrink" style="width:auto" title="Where the star systems sit"><button data-lay="art" class="${cz.layout !== 'sci' ? 'on' : ''}" title="Where you placed them">🎨 Artistic</button><button data-lay="sci" class="${cz.layout === 'sci' ? 'on' : ''}" title="At their true distances in light-years">🔬 True distances</button></div>
+        <label class="row shrink" style="margin:0;gap:4px;font-weight:400" title="Dashed lines with the light-years between nearby systems"><input type="checkbox" id="cz-ly" ${cz.showLy ? 'checked' : ''} style="width:auto"> ly</label><button id="cz-dist" title="Set the distances between star systems">📐 Distances</button>` : ''}
+      <button id="cz-measure" title="Click two things to measure between them">📏 Measure</button>
       <button id="cz-spin">${cam.spin ? '⏸ Pause' : '▶ Spin'}</button><button id="cz-link">＋ Connection</button><button class="primary" id="cz-add" title="A star, planet, moon, comet, station… in the system on screen">＋ Celestial body</button></div>
     <div class="cosmos-shell">
       <div class="cosmos-stage" id="stage"><canvas></canvas><div class="tl-tip hidden" id="tip"></div>
@@ -100,23 +116,41 @@ export function render(main) {
     }
     c.globalAlpha = 1;
 
+    kNow = sciK();
     proj = new Map();
     for (const b of vis()) { const [bx, by, bz] = P(b), p = project(bx, by, bz, Wd, Hd); if (p) proj.set(b.id, { ...p, r: Math.max(2, bodyR(b) * p.s * (cur === 'all' ? 1.6 : 1)), b }); }
     // in the universe view, name each solar system under its cluster
     if (cur === 'all') for (const sy of cz.systems) {
-      const p = project(sy.x, sy.y - 70, sy.z, Wd, Hd); if (!p) continue;
+      const [SX, SYy, SZ] = SY(sy), p = project(SX, SYy - 70, SZ, Wd, Hd); if (!p) continue;
       if (isPlaneSys(sy)) {
         // a plane is a world apart: a glowing veil instead of a dotted orbit
-        const q = project(sy.x, sy.y, sy.z, Wd, Hd);
+        const q = project(SX, SYy, SZ, Wd, Hd);
         if (q) { const R = 120 * q.s, g = c.createRadialGradient(q.x, q.y, 0, q.x, q.y, R); g.addColorStop(0, (sy.color || '#c77dff') + '30'); g.addColorStop(0.7, (sy.color || '#c77dff') + '14'); g.addColorStop(1, (sy.color || '#c77dff') + '00'); c.fillStyle = g; c.beginPath(); c.arc(q.x, q.y, R, 0, Math.PI * 2); c.fill();
           c.strokeStyle = sy.color || '#c77dff'; c.globalAlpha = 0.35; c.lineWidth = 1.2; c.setLineDash([12, 6]); c.lineDashOffset = -time * 8; c.beginPath(); c.arc(q.x, q.y, R * 0.8, 0, Math.PI * 2); c.stroke(); c.setLineDash([]); }
       } else {
-        const ring = []; for (let k = 0; k <= 60; k++) { const a = k / 60 * Math.PI * 2, q = project(sy.x + Math.cos(a) * 95, sy.y, sy.z + Math.sin(a) * 95, Wd, Hd); if (q) ring.push(q); }
+        const ring = []; for (let k = 0; k <= 60; k++) { const a = k / 60 * Math.PI * 2, q = project(SX + Math.cos(a) * 95, SYy, SZ + Math.sin(a) * 95, Wd, Hd); if (q) ring.push(q); }
         c.beginPath(); ring.forEach((q, k) => k ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y)); c.strokeStyle = sy.color || '#f4b740'; c.globalAlpha = 0.25; c.lineWidth = 1; c.setLineDash([3, 6]); c.stroke(); c.setLineDash([]);
       }
       c.globalAlpha = 0.9; c.font = '700 14px "Cormorant Garamond", Georgia, serif'; c.textAlign = 'center'; c.fillStyle = '#e8ecff'; c.strokeStyle = 'rgba(0,0,0,.7)'; c.lineWidth = 3;
       const lab = (isPlaneSys(sy) ? '🌀 ' : '') + sy.name.toUpperCase(); c.strokeText(lab, p.x, p.y + 30); c.fillText(lab, p.x, p.y + 30); c.globalAlpha = 1;
     }
+    // true distances between nearby systems
+    if (cur === 'all' && cz.showLy) {
+      const ss = cz.systems.filter(x => !isPlane(x)), done = new Set();
+      c.font = '600 11px Inter, sans-serif'; c.textAlign = 'center';
+      for (const a of ss) {
+        const near = ss.filter(o => o !== a).map(o => ({ o, d: lyBetween(cz, a, o) })).sort((x, y) => x.d - y.d).slice(0, 2);
+        for (const { o, d } of near) {
+          const key = [a.id, o.id].sort().join(); if (done.has(key)) continue; done.add(key);
+          const [ax, ay, az] = SY(a), [bx, by, bz] = SY(o), pa = project(ax, ay, az, Wd, Hd), pb = project(bx, by, bz, Wd, Hd); if (!pa || !pb) continue;
+          c.strokeStyle = '#9fd0ff'; c.globalAlpha = 0.5; c.lineWidth = 1; c.setLineDash([5, 5]); c.beginPath(); c.moveTo(pa.x, pa.y); c.lineTo(pb.x, pb.y); c.stroke(); c.setLineDash([]);
+          c.globalAlpha = 0.95; c.fillStyle = '#cfe6ff'; c.strokeStyle = 'rgba(0,0,0,.7)'; c.lineWidth = 3; const t = `${d < 10 ? d.toFixed(2) : d.toFixed(1)} ly`;
+          c.strokeText(t, (pa.x + pb.x) / 2, (pa.y + pb.y) / 2 - 4); c.fillText(t, (pa.x + pb.x) / 2, (pa.y + pb.y) / 2 - 4); c.globalAlpha = 1;
+        }
+      }
+    }
+    // the measuring tape
+    if (measure?.a && measure.b) { const A1 = proj.get(measure.a.id), B1 = proj.get(measure.b.id); if (A1 && B1) { c.strokeStyle = '#ffd27a'; c.lineWidth = 2; c.setLineDash([8, 4]); c.beginPath(); c.moveTo(A1.x, A1.y); c.lineTo(B1.x, B1.y); c.stroke(); c.setLineDash([]); } }
     // connections
     linkProj = [];
     for (const l of cz.links) {
@@ -242,7 +276,7 @@ export function render(main) {
 
   // Spinning: the cosmos (and its twinkling, turning bodies) animates at about 30 frames a second.
   // Paused: time stands still and it only redraws when you move the camera, hover or click.
-  let animT = 0, lastNow = 0, lastDraw = 0, lastKey = '', poke = 0;
+  let animT = 0, lastNow = 0, lastDraw = 0, lastKey = '', poke = 0, measure = null;
   ['pointermove', 'pointerdown', 'pointerup', 'wheel', 'dblclick', 'contextmenu'].forEach(ev => stage.addEventListener(ev, () => { poke++; }, { passive: true }));
   window.addEventListener('keyup', () => { poke++; });
   function loop(now) {
@@ -321,6 +355,7 @@ export function render(main) {
     if (d?.body) { save(); drawSide(); return; }
     if (d?.moved) return;
     const r = cv.getBoundingClientRect(), h = pick(e.clientX - r.left, e.clientY - r.top);
+    if (measure && h?.body) { if (!measure.a || measure.b) measure = { a: h.body, b: null }; else measure.b = h.body; poke++; drawMeasure(); return; }
     selected = h?.body ? { kind: 'body', id: h.body.id } : h?.link ? { kind: 'link', id: h.link.id } : null;
     drawSide();
   });
@@ -439,6 +474,7 @@ export function render(main) {
           <h2 style="margin:0 0 6px;font-family:var(--display)"><span class="cz-dot" style="background:${esc(sy?.color || '#f4b740')}"></span>${esc(sy?.name || 'This system')}</h2>
           ${ent ? `<p class="small">📖 <a class="mention" style="--tc:${typeColor(ent.type)}" href="#/entry/${ent.id}">${esc(ent.name)}</a></p>` : sy ? `<p class="small muted" style="margin:0 0 6px">Not in the Cosmos Encyclopaedia yet. <button class="small" id="sys-entry">＋ Add it</button></p>` : ''}
           ${list.length ? `<ul class="link-list">${list.map(b => `<li><a href="#" data-sel-body="${b.id}"><span class="cz-dot" style="background:${esc(b.color)}"></span>${kindOf(b)[0]} ${esc(b.name)}</a>${b.mapIds?.length ? ` <span class="muted small">· ${b.mapIds.length} map${b.mapIds.length > 1 ? 's' : ''}</span>` : ''}</li>`).join('')}</ul>` : '<p class="small muted">Nothing charted in this system yet — use ＋ World or plane.</p>'}
+          ${sy && !isPlaneSys(sy) && cz.systems.filter(x => !isPlaneSys(x)).length > 1 ? seenHTML(sy) : ''}
           ${sy ? `<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px"><button class="small" id="sys-edit">✎ Rename / colour</button>${cz.systems.length > 1 ? '<button class="small danger" id="sys-del">Delete system</button>' : ''}</div>` : ''}
           <label>Key</label>
           <p class="small" style="margin:0">${Object.values(LINKS).map(([i, n, c]) => `<span style="color:${c}">━</span> ${i} ${n}`).join(' &nbsp; ')}</p>
@@ -641,9 +677,87 @@ export function render(main) {
     render(main);
   }
 
+  // ---------- true distances ----------
+  function seenHTML(sy) {
+    const list = seenFrom(cz, sy);
+    return `<label>Seen from here <span class="muted small" style="font-weight:400">· the other suns in this system's night sky</span></label>
+      <ul class="link-list cz-seen">${list.map(o => `<li title="${o.star ? `Its light left ${o.ly < 1 ? Math.round(o.ly * 365.25) + ' days' : o.ly.toFixed(1) + ' years'} ago — what you see is ${o.sy.name} as it was then.` : 'No star in it yet'}"><a href="#" data-go-sys="${o.sy.id}">${o.visible ? '✦' : '·'} ${esc(o.sy.name)}</a>
+        <span class="small muted">${o.ly < 10 ? o.ly.toFixed(2) : o.ly.toFixed(1)} ly · ${o.mag == null ? 'no star' : `mag ${o.mag.toFixed(1)}, ${magWords(o.mag)}`}</span></li>`).join('')}</ul>
+      <p class="small muted" style="margin:2px 0 0">Magnitude: smaller is brighter; the naked eye sees down to about 6. Light from each takes as many years to arrive as it is light-years away, so the sky shows the past.</p>`;
+  }
+  function distancesDialog() {
+    const stars = cz.systems.filter(x => !isPlaneSys(x));
+    if (stars.length < 2) return toast('Add a second star system first');
+    cz.distances = cz.distances || [];
+    const opt = sel => stars.map(x => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
+    const rows = () => cz.distances.map((d, i) => `<div class="row cz-drow" data-i="${i}"><select data-k="a">${opt(d.a)}</select><span>↔</span><select data-k="b">${opt(d.b)}</select>
+      <input type="number" data-k="ly" min="0.01" step="0.1" value="${d.ly}" style="max-width:90px"><span class="small">ly</span><button class="small" data-del="${i}" title="Remove">✕</button></div>`).join('');
+    const nearest = (sy) => { const b = brightestStar(cz, sy); return b ? `${esc(sy.name)}: its brightest star would drop below naked-eye view beyond ${lyForMag(b.lum, 6).toFixed(0)} ly` : ''; };
+    openModal(`<h2>📐 Distances between star systems</h2>
+      <p class="muted small">Give the light-years between any pairs you know. Loreforge places the systems in 3D to fit them as closely as space allows, and warns when they can't all be true. Systems you don't give stay where you drew them, at the scale below.</p>
+      <div id="dl">${rows()}</div>
+      <button class="small" id="dadd">＋ Distance</button>
+      <label>Scale for unmeasured systems <span class="val" id="dsv">${(+cz.lyPerUnit || 0.04)}</span> ly per map unit</label>
+      <input type="range" id="ds" min="0.005" max="0.5" step="0.005" value="${+cz.lyPerUnit || 0.04}">
+      <div id="dwarn"></div>
+      <details class="small"><summary>How far can each sun be seen?</summary><p class="small muted">${stars.map(nearest).filter(Boolean).join('<br>') || 'Add stars to see.'}</p></details>
+      <div class="modal-actions"><button data-a="reset" title="Forget the solved positions; go back to the artistic map">Reset</button><button data-a="no">Close</button><button class="primary" data-a="yes">Fit positions</button></div>`, m => {
+      const dl = m.querySelector('#dl'), warnEl = m.querySelector('#dwarn');
+      const redraw = () => { dl.innerHTML = rows(); };
+      m.querySelector('#dadd').onclick = () => { const [a, b] = stars; cz.distances.push({ a: a.id, b: b.id, ly: +lyBetween(cz, a, b).toFixed(2) || 4 }); redraw(); };
+      dl.addEventListener('change', e => { const r = e.target.closest('[data-i]'); if (!r) return; const d = cz.distances[+r.dataset.i]; d[e.target.dataset.k] = e.target.dataset.k === 'ly' ? +e.target.value : e.target.value; });
+      dl.addEventListener('click', e => { const x = e.target.closest('[data-del]'); if (x) { cz.distances.splice(+x.dataset.del, 1); redraw(); } });
+      m.querySelector('#ds').oninput = e => { cz.lyPerUnit = +e.target.value; m.querySelector('#dsv').textContent = e.target.value; poke++; };
+      m.querySelector('[data-a=no]').onclick = () => { save(); closeModal(); drawSide(); };
+      m.querySelector('[data-a=reset]').onclick = () => { for (const x of cz.systems) delete x.ly; save(); poke++; warnEl.innerHTML = '<p class="small muted">Back to the artistic positions.</p>'; };
+      m.querySelector('[data-a=yes]').onclick = () => {
+        const r = solveDistances(cz); save(); poke++; kNow = sciK();
+        warnEl.innerHTML = r.warn.length ? `<div class="sci-warn">${r.warn.map(x => `<p class="small">⚠ ${esc(x)}</p>`).join('')}</div>` : `<p class="small">✓ Fitted ${r.fitted} systems — every distance fits.</p>`;
+        if (cz.layout !== 'sci') warnEl.insertAdjacentHTML('beforeend', '<p class="small muted">Switch to 🔬 True distances to see them laid out.</p>');
+      };
+    });
+  }
+  // the measuring tape: how far between two bodies, and how long it takes to cross
+  function auOf(b) { // distance from its sun, in AU, if known
+    if (b.kind === 'star') return 0;
+    const v = b.sci?.v || {};
+    if (isMoonBody(b)) { const p = orbitParent(b); return +(p?.sci?.v?.aAU) || null; }
+    return +v.aAU || null;
+  }
+  function drawMeasure() {
+    let box = stage.querySelector('#cz-meas');
+    if (!measure) { box?.remove(); return; }
+    if (!box) { box = document.createElement('div'); box.id = 'cz-meas'; box.className = 'cz-meas'; stage.appendChild(box); }
+    const { a, b } = measure; let body = '';
+    if (!a) body = '<p class="small">Click the first thing to measure from.</p>';
+    else if (!b) body = `<p class="small">From <b>${esc(a.name)}</b> — now click the second.</p>`;
+    else {
+      const sa = sysOf(a.systemId), sb = sysOf(b.systemId);
+      let km = null, text = '';
+      if (isPlaneSys(sa) || isPlaneSys(sb)) text = 'Planes sit outside ordinary space — there is no distance to measure, only the way through.';
+      else if (sa !== sb) { const ly = lyBetween(cz, sa, sb); km = ly * KM_PER_LY; text = `<b>${ly < 10 ? ly.toFixed(2) : ly.toFixed(1)} light-years</b> (${sa.name} → ${sb.name})`; }
+      else {
+        const x = auOf(a), y = auOf(b);
+        if (a === b) text = 'That is the same body twice.';
+        else if (isMoonBody(b) && orbitParent(b) === a || isMoonBody(a) && orbitParent(a) === b) { const mn = isMoonBody(a) ? a : b, d = +mn.sci?.v?.distKm; if (d) { km = d; text = `<b>${Math.round(d).toLocaleString()} km</b> (${(d / KM_PER_AU).toFixed(4)} AU)`; } else text = 'Open 🔭 Science on the moon to give it an orbit first.'; }
+        else if (x != null && y != null) { const lo = Math.abs(x - y), hi = x + y; km = lo * KM_PER_AU; text = `<b>${lo.toFixed(2)}–${hi.toFixed(2)} AU</b> — closest when they line up on the same side of the sun, farthest on opposite sides<br><span class="muted">${Math.round(lo * KM_PER_AU / 1e6).toLocaleString()}–${Math.round(hi * KM_PER_AU / 1e6).toLocaleString()} million km</span>`; }
+        else text = 'Give both an orbit in 🔭 Science to measure between them.';
+      }
+      const speed = SPEEDS.find(s => s[0] === (cz.speed || 'light')) || SPEEDS[0];
+      body = `<p class="small" style="margin:0 0 6px">${esc(a.name)} ↔ ${esc(b.name)}</p><p class="small" style="margin:0 0 6px">${text}</p>
+        ${km ? `<label class="small" style="margin:0">Travelling as</label><select id="msp">${SPEEDS.map(s => `<option value="${s[0]}" ${s === speed ? 'selected' : ''}>${s[1]}</option>`).join('')}<option value="custom" ${cz.speed === 'custom' ? 'selected' : ''}>Custom (× light speed)</option></select>
+          ${cz.speed === 'custom' ? `<input type="number" id="mcs" step="any" min="0.0000001" value="${+cz.speedC || 0.5}" style="margin-top:4px">` : ''}
+          <p class="small" style="margin:6px 0 0">⏱ <b>${travelTime(km, cz.speed === 'custom' ? +cz.speedC || 0.5 : speed[2])}</b>${sa !== sb ? ` · light takes ${travelTime(km, 1)}` : ''}</p>` : ''}`;
+    }
+    box.innerHTML = `<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:4px"><b>📏 Measure</b><button class="small shrink" id="mx">✕</button></div>${body}`;
+    box.querySelector('#mx').onclick = () => { measure = null; main.querySelector('#cz-measure').classList.remove('on'); drawMeasure(); poke++; };
+    box.querySelector('#msp')?.addEventListener('change', e => { cz.speed = e.target.value; save(); drawMeasure(); });
+    box.querySelector('#mcs')?.addEventListener('change', e => { cz.speedC = +e.target.value; save(); drawMeasure(); });
+  }
+
   function switchTo(id) {
     cz.current = id; save();
-    if (id === 'all') { const far = Math.max(300, ...cz.systems.map(x => Math.hypot(x.x || 0, x.y || 0, x.z || 0))); cam.focus = [0, 0, 0]; cam.dist = Math.min(4000, far * 1.9 + 300); }
+    if (id === 'all') { kNow = sciK(); const far = Math.max(300, ...cz.systems.map(x => Math.hypot(...SY(x)))); cam.focus = [0, 0, 0]; cam.dist = Math.min(4000, far * 1.9 + 300); }
     else { cam.focus = [0, 0, 0]; cam.dist = 420; }
     cam.tx = cam.ty = cam.tz = 0;
     selected = null; render(main);
@@ -700,6 +814,10 @@ export function render(main) {
   main.querySelector('#cz-link').onclick = () => linkDialog(null, selected?.kind === 'body' ? selected.id : null);
   main.querySelector('#cz-spin').onclick = e => { cam.spin = !cam.spin; e.target.textContent = cam.spin ? '⏸ Pause' : '▶ Spin'; };
   main.querySelector('#cz-example')?.addEventListener('click', example);
+  main.querySelectorAll('[data-lay]').forEach(b => b.onclick = () => { cz.layout = b.dataset.lay; save(); switchTo('all'); });
+  main.querySelector('#cz-ly')?.addEventListener('change', e => { cz.showLy = e.target.checked; save(); poke++; });
+  main.querySelector('#cz-dist')?.addEventListener('click', () => distancesDialog());
+  main.querySelector('#cz-measure').onclick = e => { measure = measure ? null : { a: null, b: null }; e.target.classList.toggle('on', !!measure); poke++; drawMeasure(); };
   main.querySelector('#cz-add2')?.addEventListener('click', () => bodyDialog(null));
   drawSide();
   raf = requestAnimationFrame(loop);
