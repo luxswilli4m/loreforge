@@ -188,7 +188,9 @@ export function readHTML(e, compact = false) {
       ${outs.length ? `<div class="card side-box"><h4>Links to</h4><ul class="link-list">${outs.map(id => `<li><span class="type-dot" style="--tc:${typeColor(getEntry(id).type)}"></span>${mentionLink(id)}</li>`).join('')}</ul></div>` : ''}
       ${back.length ? `<div class="card side-box"><h4>Mentioned in</h4><ul class="link-list">${back.map(b => `<li><a href="${kindHref[b.kind](b.item)}">${esc(kindName[b.kind](b.item))}</a><span class="muted small">${b.kind}</span></li>`).join('')}</ul></div>` : ''}
       ${(() => { const kids = childrenOf(e.id).sort((a, b) => a.name.localeCompare(b.name)); return kids.length ? `<div class="card side-box"><h4>Places inside (${kids.length})</h4><ul class="link-list">${kids.slice(0, 40).map(k => `<li><span class="type-dot" style="--tc:${typeColor(k.type)}"></span><a href="#/entry/${k.id}">${esc(k.name)}</a>${childrenOf(k.id).length ? `<span class="muted small">${childrenOf(k.id).length} inside</span>` : ''}</li>`).join('')}</ul>${kids.length > 40 ? `<p class="small muted">…and ${kids.length - 40} more</p>` : ''}</div>` : ''; })()}
-      ${(() => { const own = mapsFor(e).own.map(id => W().maps.find(m => m.id === id)).filter(Boolean); return own.length ? `<div class="card side-box"><h4>Maps of ${esc(e.name)}</h4><ul class="link-list">${own.map(m => `<li><a href="#/map/${m.id}">🗺️ ${esc(m.name)}</a></li>`).join('')}</ul></div>` : ''; })()}
+      ${(() => { const own = [...new Set(mapsFor(e).own)].map(id => W().maps.find(m => m.id === id)).filter(m => m && !m.layerOf); const placey = e.type === 'location' || e.type === 'faction';
+        return own.length || placey || e.image ? `<div class="card side-box"><h4>Maps of ${esc(e.name)}</h4>${own.length ? `<ul class="link-list">${own.map(m => `<li><a href="#/map/${m.id}">🗺️ ${esc(m.name)}</a>${m.layers?.fill ? '<span class="muted small">traced</span>' : ''}</li>`).join('')}</ul>` : '<p class="small muted" style="margin:0 0 6px">No maps yet. Upload one to pin places on it, or trace it into a map you can edit.</p>'}
+          <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px"><button class="small" id="e-upmap">⬆ Upload a map</button>${e.image ? '<button class="small" id="e-picmap" title="Open this entry’s picture on the map page, where you can pin it and trace it">🗺️ Use the picture as a map</button>' : ''}</div></div>` : ''; })()}
       ${pins.length ? `<div class="card side-box"><h4>On maps</h4><ul class="link-list">${pins.map(({ m, p }) => `<li><a href="#/map/${m.id}?pin=${p.id}">📍 ${esc(m.name)}</a></li>`).join('')}</ul></div>` : ''}
     </div>
   </div>`;
@@ -212,6 +214,18 @@ export function renderView(main, id) {
     if (await confirmDialog(`Delete “${e.name}”? Links to it elsewhere will show as broken.`)) { deleteEntry(e.id); go(`#/entries/${e.type}`); }
   };
   main.querySelector('#addrel').onclick = () => relationDialog(e);
+  // maps of this place: upload one, or turn the entry's own picture into one (then pin it, trace it…)
+  const upMap = main.querySelector('#e-upmap');
+  if (upMap) upMap.onclick = async () => { const { newMapDialog } = await import('./maps.js'); const m = await newMapDialog('', null, e.name); if (!m) return; m.placeId = e.id; save(); go(`#/map/${m.id}`); };
+  const picMap = main.querySelector('#e-picmap');
+  if (picMap) picMap.onclick = async () => {
+    const src = await A.url(e.image); if (!src) return toast('Couldn’t read the picture');
+    const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; }).catch(() => null);
+    if (!im) return toast('Couldn’t read the picture');
+    const ref = A.isAsset(e.image) ? e.image : (await A.storeImage(src, { maxDim: 4096, quality: 0.9 })).ref;
+    const m = { id: uid(), name: e.name, image: ref, w: im.naturalWidth, h: im.naturalHeight, parentId: '', placeId: e.id, scale: { pxPerUnit: 0, unit: (W().settings?.units || 'metric') === 'metric' ? 'km' : 'miles' }, pins: [] };
+    W().maps.push(m); save(); toast('Map made from the picture — pin places on it, or trace it'); go(`#/map/${m.id}`);
+  };
   main.querySelector('#fav').onclick = () => { e.fav = !e.fav; save(); rerender(); };
   main.querySelectorAll('[data-delrel]').forEach(b => b.onclick = () => {
     W().relations = W().relations.filter(r => r.id !== b.dataset.delrel); save(); rerender();
