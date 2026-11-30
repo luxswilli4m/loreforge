@@ -283,7 +283,7 @@ label.check { display: flex; align-items: center; gap: 7px; color: var(--text); 
 .gen-actions button { flex: 1; justify-content: center; }
 @media (max-width: 900px) { .gen-shell { grid-template-columns: 1fr; } .gen-controls { position: static; } }
 
-/* Context menu & World Web */
+/* Context menu & Cosmos Web */
 .ctx-menu { position: fixed; z-index: 300; min-width: 230px; background: var(--bg-2); border: 1px solid var(--line); border-radius: 10px; padding: 5px; box-shadow: 0 14px 40px rgba(0,0,0,.5); animation: pop .12s ease-out; }
 @keyframes pop { from { opacity: 0; transform: scale(.97); } }
 .ctx-menu button { display: flex; width: 100%; border: 0; background: transparent; padding: 7px 10px; border-radius: 7px; gap: 10px; text-align: left; justify-content: flex-start; font-weight: 500; }
@@ -1144,7 +1144,7 @@ body.player-view #main-wrap { grid-column: 1 / -1; }
 .rs-list input[type=radio] { width: auto; flex: none; margin: 0; }
 .rs-list .rs-custom input[type=number] { width: 90px !important; flex: none; padding: 4px 8px; }
 
-/* ---------- World Bible: categories editor and the tag bar ---------- */
+/* ---------- Cosmos Encyclopaedia: categories editor and the tag bar ---------- */
 .cat-list { display: flex; flex-direction: column; gap: 6px; max-height: 55vh; overflow-y: auto; padding-right: 4px; }
 .cat-row { display: grid; grid-template-columns: 26px 46px 1fr 1fr 40px 1.6fr 74px 30px; gap: 6px; align-items: center; }
 .cat-row input { margin: 0; padding: 6px 8px; }
@@ -1203,7 +1203,7 @@ body.player-view #main-wrap { grid-column: 1 / -1; }
 .depth-ctl b { min-width: 58px; text-align: center; }
 .depth-ctl select { width: auto; margin: 0; padding: 4px 8px; font-size: .95em; }
 
-/* ---------- World Web → Universe: the place tree, top-down ---------- */
+/* ---------- Cosmos Web → Universe: the place tree, top-down ---------- */
 .ptree-stage { position: relative; height: calc(100vh - 250px); min-height: 420px; overflow: auto; border: 1px solid var(--line); border-radius: 12px; background: rgba(0,0,0,.18); cursor: grab; }
 .ptree-stage.panning { cursor: grabbing; user-select: none; }
 .ptree-wrap { display: inline-block; min-width: 100%; padding: 30px 40px 60px; transform-origin: top left; }
@@ -1289,7 +1289,7 @@ body.player-view #main-wrap { grid-column: 1 / -1; }
 @media (max-width: 900px) { .trace-dlg { grid-template-columns: 1fr; } }
 .gen-ref { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; display: none; }
 .ref-box { margin: 4px 0 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
-/* World Web: the filter panel floats over the web — full, shrunk to icons, or hidden; drag its edge to resize */
+/* Cosmos Web: the filter panel floats over the web — full, shrunk to icons, or hidden; drag its edge to resize */
 .web-body { position: relative; height: calc(100vh - 150px); min-height: 460px; }
 .web-body .graph-stage { height: 100%; min-height: 0; }
 .graph-card { left: var(--wp-off, 12px); }
@@ -1376,3 +1376,7 @@ body.player-view #main-wrap { grid-column: 1 / -1; }
 .ctx-hic .ic-img { width: 1em; height: 1em; }
 
 .wp-sep{display:block;height:1px;background:var(--line,rgba(255,255,255,.12));margin:6px 4px}
+/* dragging sidebar tabs into your own order */
+#nav a.dragging { opacity: .4; }
+#nav a.drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+#nav a.drop-after { box-shadow: inset 0 -2px 0 var(--accent); }

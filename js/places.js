@@ -89,10 +89,10 @@ export function migrateCosmos(w) {
 }
 
 // Put places that aren't inside anything where they most likely belong:
-// every star system and plane in the chart gets a World Bible entry (so its worlds sit inside it),
+// every star system and plane in the chart gets a Cosmos Encyclopaedia entry (so its worlds sit inside it),
 // and realms, cities and the like that float at the top go onto the world they're drawn on
 // (the only planet, or the one planet with maps).
-// every star system and plane in the star chart gets a World Bible entry, so the worlds drawn in it sit inside it
+// every star system and plane in the star chart gets a Cosmos Encyclopaedia entry, so the worlds drawn in it sit inside it
 export function ensureSystemEntries(w) {
   const cz = w.cosmos || {}, systems = cz.systems || [];
   if (!systems.length && !(cz.bodies || []).length) return 0;

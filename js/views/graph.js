@@ -1,4 +1,4 @@
-// World Web: an interactive relationship map of every entry, with right-click tools.
+// Cosmos Web: an interactive relationship map of every entry, with right-click tools.
 import { W, TYPES, recordKinds, mentionsIn, getEntry, getMap, newEntry, deleteEntry, save, uid } from '../store.js';
 import { esc, query, go, rerender, toast, openModal, closeModal, confirmDialog, promptDialog, contextMenu, closeContextMenu, editorHTML, attachEditor, REL_SUGGESTIONS, typeColor, sliderHTML, bindSlider, pct } from '../util.js';
 import { renderTree } from './placetree.js';
@@ -8,7 +8,7 @@ import { REL_KINDS, relKind, relColor, familyLink, parentOf, mapHref, relKindPic
 const hidden = new Set();
 let showMentions = true;
 // web settings kept between visits
-const opt = { records: true, masters: true, nest: true, rel: 'all', mode: 'web', famFocus: '', depth: 99 };
+const opt = { records: false, masters: true, nest: true, rel: 'all', mode: 'web', famFocus: '', depth: 99 };
 let maxLvl = 1; // the deepest level of sub-nodes in the current web
 // level 1 is the world and its master nodes; level 2 the entries on them; level 3 what sits inside those, and so on
 const lvlOff = () => opt.masters && opt.mode !== 'family' ? 1 : 0;
@@ -189,7 +189,7 @@ export function render(main) {
   const sec = (key, title, body) => `<details class="wp-sec" data-sec="${key}" ${opt.secs[key] !== false ? 'open' : ''}><summary>${title}</summary><div class="wp-body">${body}</div></details>`;
   const relOpts = [['all', 'All relationships'], ['none', 'None (just the tree)'], ...Object.entries(REL_KINDS).map(([k, v]) => [k, v.label])];
   main.innerHTML = `
-    <div class="page-head"><h1>World Web</h1>
+    <div class="page-head"><h1>Cosmos Web</h1>
       ${modeBar}
       <input id="find" placeholder="Find a node…" style="max-width:200px">
       <button id="freeze" title="${opt.frozen ? 'Let the web settle itself again' : 'Hold everything where it is: unfolding only places the new nodes, dragging moves a node and its branch'}">${opt.frozen ? '▶ Unfreeze' : '⏸ Freeze'}</button>
@@ -204,7 +204,7 @@ export function render(main) {
             <button class="icon small" id="wp-mini" title="${opt.panel === 'mini' ? 'Expand the filters' : 'Shrink to icons'}">${opt.panel === 'mini' ? '⇥' : '⇤'}</button>
             <button class="icon small wp-lab" id="wp-close" title="Hide the filters">✕</button></div>
           <div class="wp-scroll">
-            ${sec('types', 'Entry types', `<div class="wp-list">${[...Object.entries(TYPES), ...Object.entries(RK()).map(([k, t]) => [k, t, true])].map(([k, t, rec], i, all) => `${rec && !all[i - 1]?.[2] ? '<span class="wp-sep" title="Other records — show when “Other records” is on"></span>' : ''}<button class="chip ${hidden.has(k) ? '' : 'on'}" style="--tc:${t.color}" data-type="${k}" title="${t.plural} — click to show or hide, right-click for more"><span class="wp-ic">${t.ih}</span><span class="wp-lab">${t.plural}</span></button>`).join('')}
+            ${sec('types', 'Entry types', `<div class="wp-list">${[...Object.entries(TYPES), ...Object.entries(RK()).map(([k, t]) => [k, t, true])].map(([k, t, rec], i, all) => `${rec && !all[i - 1]?.[2] ? '<span class="wp-sep" title="Other records — these show when “Other records” is switched on under Show"></span>' : ''}<button class="chip ${hidden.has(k) ? '' : 'on'}" style="--tc:${t.color}" data-type="${k}" title="${t.plural} — click to show or hide, right-click for more"><span class="wp-ic">${t.ih}</span><span class="wp-lab">${t.plural}</span></button>`).join('')}
               <button class="wp-edit" id="wp-cats" title="Edit the categories: rename, change icons and colours, add or remove types"><span class="wp-ic">✏️</span><span class="wp-lab">Edit categories…</span></button></div>`)}
             <div id="wopts"></div>
             ${sec('key', 'Key & tips', '<div id="legend" class="wp-legend"></div>')}
@@ -240,7 +240,7 @@ export function render(main) {
     wopts.innerHTML = sec('show', 'Show', `${tog('masters', opt.masters, '◎ Master nodes', 'A centre node for the world, a node for each entry type, and every entry hanging off its type')}
         ${tog('nest', opt.nest, '⤷ Places inside places', 'Towns inside realms, realms inside planets… as sub-nodes')}
         ${tog('mentions', showMentions, '@ Mentions', 'Dashed lines wherever one entry mentions another')}
-        ${tog('records', opt.records !== false, '🗂️ Other records', 'Journals, quests, sessions, maps, timeline events and library documents, each linked to the entries it mentions')}`)
+        ${tog('records', !!opt.records, '🗂️ Other records', 'Journals, quests, sessions, maps, timeline events and library documents, each linked to the entries it mentions')}`)
       + sec('levels', 'Levels', `<div class="depth-ctl" title="How many levels of sub-nodes to show (towns inside realms inside planets…)">
         <button class="icon small" id="dminus" title="Show one level less">−</button><b id="depthv"></b><button class="icon small" id="dplus" title="Show one level more">+</button></div>
         <select id="djump" title="Jump straight to a level" style="margin-top:6px"></select>`)
@@ -254,7 +254,7 @@ export function render(main) {
       + sec('rels', 'Relationships', `<button class="icon small wp-expand wp-mini-only" title="Relationships — open the filters to choose">🔗</button><select id="relf">${relOpts.map(([k, l]) => `<option value="${k}" ${opt.rel === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`);
     wopts.querySelectorAll('[data-o]').forEach(b => b.onclick = () => {
       const k = b.dataset.o;
-      if (k === 'mentions') showMentions = !showMentions; else if (k === 'slices') opt.slices = opt.slices === false; else if (k === 'records') opt.records = opt.records === false; else opt[k] = !opt[k];
+      if (k === 'mentions') showMentions = !showMentions; else if (k === 'slices') opt.slices = opt.slices === false; else opt[k] = !opt[k];
       drawOpts(); rebuild(); alpha = 1;
     });
     wopts.querySelector('#relf').onchange = e => { opt.rel = e.target.value; rebuild(); alpha = 1; };
@@ -370,7 +370,7 @@ export function render(main) {
     savePrefs();
     if (opt.mode === 'family') { buildFamily(); drawLegend(); drawCard(); return; }
     RKc = null;
-    const recs = opt.records !== false ? recordItems().filter(r => !hidden.has(r.type)) : [];
+    const recs = opt.records ? recordItems().filter(r => !hidden.has(r.type)) : [];
     const recKinds = new Set(recs.map(r => r.type));
     const ents = [...W().entries.filter(e => !hidden.has(e.type)), ...recs];
     const vis = new Set(ents.map(e => e.id));
@@ -386,7 +386,7 @@ export function render(main) {
       else if (opt.masters) parent[e.id] = TN(e.type);
     }
     // every category gets its master node, even before it has entries (right-click it to add the first)
-    // record kinds only get a master node when they have something in them (like the World Bible's bar)
+    // record kinds only get a master node when they have something in them (like the Cosmos Encyclopaedia's bar)
     const types = [...Object.keys(TYPES), ...Object.keys(RK()).filter(k => recKinds.has(k))].filter(t => !hidden.has(t));
     if (opt.masters) for (const t of types) parent[TN(t)] = ROOT;
     kidsOf = {};
@@ -942,7 +942,7 @@ export function render(main) {
       { header: t.plural, headIcon: t.ih },
       ...(node ? [{ icon: collapsed.has(node.id) ? '⊕' : '⊖', label: collapsed.has(node.id) ? 'Unfold' : 'Fold away its entries', action: () => toggleFold(node.id) }] : []),
       ...(node?.vk ? [{ icon: '↔', label: `Spread of its ${node.vk} entries…`, action: () => nodeSpreadPop(node, x, y) }] : []),
-      { icon: '📚', label: `Open ${t.plural} in the World Bible`, action: () => go(`#/entries/${type}`) },
+      { icon: '📚', label: `Open ${t.plural} in the Cosmos Encyclopaedia`, action: () => go(`#/entries/${type}`) },
       rec ? { icon: '↗', label: `Go to ${t.plural}`, action: () => go(t.href) }
         : { icon: '＋', label: `New ${t.label.toLowerCase()}…`, action: () => { if (off) { hidden.delete(type); syncChips(); } newHere(at || centre(), type); } },
       off ? { icon: '👁️', label: `Show ${t.plural}`, action: () => { hidden.delete(type); syncChips(); savePrefs(); rebuild(); alpha = Math.max(alpha, 0.6); } }

@@ -1,4 +1,4 @@
-// Character sheets for World Bible characters and creatures: a gear screen (equipment slots around the figure and a bag
+// Character sheets for Cosmos Encyclopaedia characters and creatures: a gear screen (equipment slots around the figure and a bag
 // grid, like an action RPG), every D&D 5e stat, and its own themes. Everything is edited right on the sheet.
 // The combat tracker reads these stats (combatStats) and writes hit points back (writeBack).
 import { W, save, uid, getEntry } from '../store.js';
@@ -316,7 +316,7 @@ function portraitDialog(e, onDone) {
   const sh = e.sheet, cur = sh.portrait || {};
   const card = (k, v) => `<button class="cs-artcard ${cur.art === k ? 'on' : ''}" data-art="${k}" title="${v.label}"><img src="${artURL(k)}" alt="${v.label}"></button>`;
   openModal(`<h2>Character picture</h2>
-    <div class="row" style="gap:8px;flex-wrap:wrap"><button class="primary" data-a="upload">⬆ Upload your own</button>${e.image ? '<button data-a="entry">Use the World Bible picture</button>' : ''}<button data-a="none">No picture</button></div>
+    <div class="row" style="gap:8px;flex-wrap:wrap"><button class="primary" data-a="upload">⬆ Upload your own</button>${e.image ? '<button data-a="entry">Use the Cosmos Encyclopaedia picture</button>' : ''}<button data-a="none">No picture</button></div>
     <label style="margin-top:12px">Classes</label><div class="cs-artgrid">${Object.entries(CLASS_ART).filter(([, v]) => !v.creature).map(([k, v]) => card(k, v)).join('')}</div>
     <label>Creatures</label><div class="cs-artgrid">${Object.entries(CLASS_ART).filter(([, v]) => v.creature).map(([k, v]) => card(k, v)).join('')}</div>
     <div class="modal-actions"><button data-a="close">Close</button></div>`, m => m.addEventListener('click', async ev => {
@@ -433,7 +433,7 @@ function itemDialog(e, item, onDone) {
     <div class="row"><div><label>Icon</label><div class="i-iconpick"><button type="button" class="i-iconbtn" id="i-iconbtn" title="Choose an icon"></button><span class="small muted" id="i-iconnote"></span></div>
         <div class="i-icongrid" id="i-icongrid" hidden><button type="button" class="i-auto" data-ic="">↺ Match the kind</button>${ICONS.map(ic => `<button type="button" data-ic="${ic}">${ic}</button>`).join('')}<input id="i-iconown" placeholder="or paste any emoji" maxlength="4"></div></div>
       <div><label>Picture</label><div class="row" style="gap:6px"><button class="small" id="i-img">${item.img ? 'Replace' : '⬆ Upload'}</button>${item.img ? '<button class="small danger" id="i-noimg">Remove</button>' : ''}</div></div>
-      <div style="flex:2"><label>World Bible item</label>${comboHTML('i-entry', bibleOpts, item.entryId || '', { placeholder: 'Search the World Bible…' })}</div></div>
+      <div style="flex:2"><label>Cosmos Encyclopaedia item</label>${comboHTML('i-entry', bibleOpts, item.entryId || '', { placeholder: 'Search the Cosmos Encyclopaedia…' })}</div></div>
     <fieldset class="i-grp" data-for="weapon"><legend>Weapon</legend>
       <label style="margin-top:0">Damage <span class="small muted">— click a die to add it, right-click to take one away</span></label>
       <div class="i-dice">${DMG_DICE.map(n => `<button type="button" class="i-die" data-die="${n}">d${n}<b data-dc="${n}"></b></button>`).join('')}<span class="i-expr" id="i-expr"></span><button type="button" class="small" id="i-dclear">Clear</button></div>

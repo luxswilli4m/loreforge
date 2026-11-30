@@ -1,6 +1,6 @@
-// World Web → 🌌 Universe: every place as a top-down tree, from the cosmos to a single room.
-// It edits the same World Bible as everything else: adding, renaming, moving or deleting a place here
-// changes it everywhere (the web, maps, the Cosmos, the World Bible).
+// Cosmos Web → 🌌 Universe: every place as a top-down tree, from the cosmos to a single room.
+// It edits the same Cosmos Encyclopaedia as everything else: adding, renaming, moving or deleting a place here
+// changes it everywhere (the web, maps, the Cosmos, the Cosmos Encyclopaedia).
 import { W, save, getEntry, getMap, newEntry, deleteEntry } from '../store.js';
 import { parentOf, isDescendant } from '../hierarchy.js';
 import { PLACE_KINDS, kindOf, kindIcon, tidyPlaces } from '../places.js';
@@ -15,7 +15,7 @@ export function renderTree(main, { modeBar, onMode }) {
   let sel = null, q = '', maxLvl = 1;
   const keep = () => { try { localStorage.setItem(prefKey(), JSON.stringify({ depth: st.depth, open: [...open], closed: [...closed], zoom: st.zoom })); } catch { /* private mode */ } };
   main.innerHTML = `
-    <div class="page-head"><h1>World Web</h1>${modeBar}
+    <div class="page-head"><h1>Cosmos Web</h1>${modeBar}
       <input id="tq" placeholder="Find a place…" style="max-width:200px">
       <button class="primary" id="tnew">＋ New place</button></div>
     <div class="filters web-opts">
@@ -85,7 +85,7 @@ export function renderTree(main, { modeBar, onMode }) {
     keep(); draw();
   }
 
-  // ---------- editing: every change goes straight into the World Bible ----------
+  // ---------- editing: every change goes straight into the Cosmos Encyclopaedia ----------
   function kindSelect(v = '') { return `<input id="pk" list="pkinds" value="${esc(v)}" placeholder="e.g. Planet, Realm, City"><datalist id="pkinds">${PLACE_KINDS.map(([n, i]) => `<option value="${n}">${i} ${n}</option>`).join('')}</datalist>`; }
   function addPlace(parentId) {
     const par = getEntry(parentId);
@@ -147,7 +147,7 @@ export function renderTree(main, { modeBar, onMode }) {
       '-',
       { icon: '🗑', label: 'Delete…', danger: true, action: async () => {
         const kidsOf = places().filter(p => parentOf(p) === id);
-        if (!(await confirmDialog(`Delete “${e.name}” from the World Bible?${kidsOf.length ? ` The ${kidsOf.length} place${kidsOf.length > 1 ? 's' : ''} inside it move up a level.` : ''}`))) return;
+        if (!(await confirmDialog(`Delete “${e.name}” from the Cosmos Encyclopaedia?${kidsOf.length ? ` The ${kidsOf.length} place${kidsOf.length > 1 ? 's' : ''} inside it move up a level.` : ''}`))) return;
         const up = parentOf(e) || '__top';
         for (const c of kidsOf) c.parentId = up;
         deleteEntry(id); sel = null; draw();

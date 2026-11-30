@@ -20,7 +20,7 @@ export function renderCards(main, type) {
   const tagCount = {}; for (const e of w.entries) for (const t of e.tags) tagCount[t] = (tagCount[t] || 0) + 1;
   const allTags = Object.keys(tagCount).sort();
   main.innerHTML = `
-    <div class="page-head"><h1>World Bible</h1>
+    <div class="page-head"><h1>Cosmos Encyclopaedia</h1>
       ${codexViewSeg('cards')}
       <input id="q" placeholder="Filter…" value="${esc(listFilter.q)}" style="max-width:220px">
       <button class="primary" id="new">＋ New entry</button></div>
@@ -61,7 +61,7 @@ export function renderCards(main, type) {
   bindCategoryBar(main, () => renderList(main, type));
 }
 
-// ---------- the categories themselves (the master nodes of the World Web) ----------
+// ---------- the categories themselves (the master nodes of the Cosmos Web) ----------
 // a grid of icons that suit a fantasy world, plus room to paste or type any other emoji
 const CAT_ICONS = ['🧙', '🧝', '🧛', '🧟', '🤴', '👸', '🥷', '🧚', '🏰', '🏯', '🏛️', '⛪', '🏘️', '🏙️', '🗺️', '🌍', '🪐', '🌌', '⭐', '🌙', '⚜️', '🛡️', '⚔️', '🗡️', '🏹', '🪓', '🔱', '👑', '💍', '💎', '📿', '🔮', '🪄', '🧪', '📜', '📖', '📚', '🕯️', '🗝️', '⚱️',
   '🐉', '🐲', '🦄', '🐺', '🦅', '🐍', '🕷️', '🦇', '🐙', '🦂', '🌲', '🌋', '⛰️', '🏔️', '🌊', '🔥', '⚡', '❄️', '☠️', '💀', '👁️', '🎭', '⚖️', '💰', '⚓', '⛵', '🐎', '🍺', '🎲', '🏷️', '🧭', '⏳', '🧩', '🌿', '🍄', '🌹', '🕸️', '🪦', '🗿', '🧿'];
@@ -113,12 +113,12 @@ export function categoriesDialog(onDone, { add = false, focus = '' } = {}) {
     </div>`;
   };
   openModal(`<h2>Categories</h2>
-    <p class="muted small">These are the World Bible's categories and the master nodes of the World Web — a new one shows up as a master node straight away. Click an icon to change it, rename them, recolour or reorder them, or add your own. Renaming never breaks links: entries keep their place in the web.</p>
-    <div class="cat-row cat-head"><span></span><span>Icon</span><span>Name for one</span><span title="The plural, used for groups: World Bible tabs, filters and master nodes">Name for many (plural)</span><span>Colour</span><span title="See the note below">Starting fields</span><span></span><span></span></div>
+    <p class="muted small">These are the Cosmos Encyclopaedia's categories and the master nodes of the Cosmos Web — a new one shows up as a master node straight away. Click an icon to change it, rename them, recolour or reorder them, or add your own. Renaming never breaks links: entries keep their place in the web.</p>
+    <div class="cat-row cat-head"><span></span><span>Icon</span><span>Name for one</span><span title="The plural, used for groups: Cosmos Encyclopaedia tabs, filters and master nodes">Name for many (plural)</span><span>Colour</span><span title="See the note below">Starting fields</span><span></span><span></span></div>
     <div id="cat-list" class="cat-list"></div>
-    <p class="muted small cat-note"><b>Name for one / many:</b> “Character” is used for a single entry (“New character”, the type on an entry), “Characters” for groups (World Bible tabs, the Filters panel, master nodes). <b>Starting fields:</b> the details a new entry of this category comes with, ready to fill in — e.g. every new Character starts with Race, Role, Age… You can still add or remove fields on any entry. Mostly they’re for your notes, but a few names are read by the app: a Location’s <i>Kind</i> places it in the Universe tree and on maps (Planet, Continent, Realm, Town…), and the Story Forge fills in <i>Race, Role, Age, Alignment, Status</i>. Changing this list only affects new entries.</p>
+    <p class="muted small cat-note"><b>Name for one / many:</b> “Character” is used for a single entry (“New character”, the type on an entry), “Characters” for groups (Cosmos Encyclopaedia tabs, the Filters panel, master nodes). <b>Starting fields:</b> the details a new entry of this category comes with, ready to fill in — e.g. every new Character starts with Race, Role, Age… You can still add or remove fields on any entry. Mostly they’re for your notes, but a few names are read by the app: a Location’s <i>Kind</i> places it in the Universe tree and on maps (Planet, Continent, Realm, Town…), and the Story Forge fills in <i>Race, Role, Age, Alignment, Status</i>. Changing this list only affects new entries.</p>
     <div class="row" style="gap:8px;margin-top:10px"><button id="cat-add">＋ Add a category</button><span style="flex:1"></span></div>
-    <h4 style="margin:16px 0 4px">Other records <span class="muted small" style="font-weight:400">— also listed in the World Bible. Rename them or change their icons and colours; they can’t be removed.</span></h4>
+    <h4 style="margin:16px 0 4px">Other records <span class="muted small" style="font-weight:400">— also listed in the Cosmos Encyclopaedia. Rename them or change their icons and colours; they can’t be removed.</span></h4>
     <div id="rec-list" class="cat-list"></div>
     <div class="row" style="gap:8px;margin-top:10px"><button id="cat-reset" class="ghost">↺ Back to the defaults</button></div>
     <div class="modal-actions"><button data-a="no">Cancel</button><button class="primary" data-a="save">Save</button></div>`, m => {
@@ -257,10 +257,10 @@ export function readHTML(e, compact = false) {
 
 export function renderView(main, id) {
   const e = getEntry(id);
-  if (!e) { main.innerHTML = `<div class="empty"><div class="big">❓</div>Entry not found. <a href="#/entries">Back to World Bible</a></div>`; return; }
+  if (!e) { main.innerHTML = `<div class="empty"><div class="big">❓</div>Entry not found. <a href="#/entries">Back to Cosmos Encyclopaedia</a></div>`; return; }
   const hasSheet = e.type === 'character' || e.type === 'creature';
   main.innerHTML = `
-    <div class="page-head"><div class="breadcrumbs" style="flex:1"><a href="#/entries">World Bible</a> › <a href="#/entries/${e.type}">${TYPES[e.type]?.plural}</a></div>
+    <div class="page-head"><div class="breadcrumbs" style="flex:1"><a href="#/entries">Cosmos Encyclopaedia</a> › <a href="#/entries/${e.type}">${TYPES[e.type]?.plural}</a></div>
       <button id="fav" title="${e.fav ? 'Unpin from sidebar' : 'Pin to sidebar'}" class="${e.fav ? 'active' : ''}">${e.fav ? '⭐ Pinned' : '☆ Pin'}</button>
       ${e.type === 'location' ? `<a class="btn" href="#/forge?loc=${e.id}&kind=bounty" title="Generate a bounty, quest or rumours set here">🔮 Forge a story here</a>` : ''}
       ${hasSheet ? `<a class="btn" href="#/combat?add=${e.id}">⚔️ Add to combat</a>` : ''}
@@ -300,7 +300,7 @@ export function relationDialog(e, onDone) {
     <div class="row"><div><label>${esc(e.name)} is…</label><input id="lab" list="rel-sugg" placeholder="e.g. ally of, rules, sister of" autofocus>
       <datalist id="rel-sugg">${['ally of', 'enemy of', 'member of', 'leader of', 'rules', 'lives in', 'parent of', 'child of', 'sibling of', 'married to', 'in love with', 'hunts', 'rival of', 'owns', 'serves', 'worships', 'created'].map(s => `<option value="${s}">`).join('')}</datalist></div>
     <div><label>…this entry</label><select id="to">${others.map(o => `<option value="${o.id}">${esc(o.name)} (${TYPES[o.type]?.label})</option>`).join('')}</select></div></div>
-    <label>Kind (sets its colour in the World Web)</label>${relKindPicker('')}
+    <label>Kind (sets its colour in the Cosmos Web)</label>${relKindPicker('')}
     <div class="modal-actions"><button data-a="no">Cancel</button><button class="primary" data-a="yes">Add</button></div>`, m => {
     let kind = '';
     wireRelKindPicker(m, k => kind = k);
@@ -336,7 +336,7 @@ export function renderEdit(main, id) {
         </div>
         <div class="card side-box">
           <h4>Part of</h4>
-          <p class="small muted" style="margin:0 0 6px">The place (or planet, realm…) this sits inside. It becomes a sub-node of it in the World Web.</p>
+          <p class="small muted" style="margin:0 0 6px">The place (or planet, realm…) this sits inside. It becomes a sub-node of it in the Cosmos Web.</p>
           <select id="parent"><option value="">— nothing —</option>${Object.entries(TYPES).filter(([k]) => k !== 'character').map(([k, t]) => {
             const opts = W().entries.filter(x => x.type === k && x.id !== e.id && !isDescendant(x.id, e.id)).sort((a, b) => a.name.localeCompare(b.name));
             return opts.length ? `<optgroup label="${t.plural}">${opts.map(x => `<option value="${x.id}" ${x.id === e.parentId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</optgroup>` : '';
@@ -399,7 +399,7 @@ function setCategory(key, patch) {
   Object.assign(c, patch); for (const k of Object.keys(patch)) if (patch[k] == null) delete c[k];
   w.categories = cats; applyCategories(w); save();
 }
-// the edit part of a category's menu, shared by every place a category can be right-clicked (World Bible, Overview, World Web)
+// the edit part of a category's menu, shared by every place a category can be right-clicked (Cosmos Encyclopaedia, Overview, Cosmos Web)
 export function categoryEditItems(key, x, y, anchor, onDone, promptDialog) {
   const rec = DEFAULT_RECORDS[key] ? recordKinds()[key] : null, t = rec || TYPES[key]; if (!t) return [];
   return [

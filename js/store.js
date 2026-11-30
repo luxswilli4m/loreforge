@@ -2,7 +2,7 @@ import { dbAll, dbPut, dbDel, assetGet, assetPut } from './db.js';
 import { migrateRealms } from './realms.js';
 import { migrateCosmos, tidyPlaces } from './places.js';
 
-// The built-in categories (the World Web's master nodes). Each world can rename, recolour, reorder and add to them (world.categories).
+// The built-in categories (the Cosmos Web's master nodes). Each world can rename, recolour, reorder and add to them (world.categories).
 export const DEFAULT_TYPES = {
   character: { label: 'Character', plural: 'Characters', icon: '🧙', color: 'var(--c-character)', hex: '#e07a5f',
     fields: ['Race', 'Role', 'Age', 'Alignment', 'Status'] },
@@ -41,7 +41,7 @@ export function applyCategories(w = state.world) {
 }
 applyCategories(null);
 
-// the World Bible also lists your other records; their names, icons and colours can be changed too (not removed)
+// the Cosmos Encyclopaedia also lists your other records; their names, icons and colours can be changed too (not removed)
 export const DEFAULT_RECORDS = {
   journal: { label: 'Journal', plural: 'Journals', icon: '✒️', hex: '#9a9488', href: '#/journals' },
   quest: { label: 'Quest', plural: 'Quests', icon: '🧭', hex: '#d4a24c', href: '#/quests' },
@@ -138,7 +138,7 @@ export function normalizeWorld(w) {
 }
 
 // One-time upgrade: places linked by "part of" / "located in" become real sub-places (entry.parentId),
-// and every place remembers the map it sits on (entry.mapId), so the World Web can nest them.
+// and every place remembers the map it sits on (entry.mapId), so the Cosmos Web can nest them.
 function migrateHierarchy(w) {
   const byId = Object.fromEntries(w.entries.map(e => [e.id, e]));
   const PART = new Set(['part of', 'located in', 'lies in', 'inside', 'within', 'district of', 'province of', 'town in', 'city in', 'region of']);

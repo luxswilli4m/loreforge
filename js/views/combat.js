@@ -1,5 +1,5 @@
 // Combat tracker: initiative, hit points, conditions and turns, built from the best bits of the popular 5e trackers.
-// Search the World Bible to add someone and their stats fill in from their character sheet (HP, AC, initiative,
+// Search the Cosmos Encyclopaedia to add someone and their stats fill in from their character sheet (HP, AC, initiative,
 // CR or level); anyone else you type in by hand. Characters' hit points are written back to their sheets.
 // A separate Player view window shows the order and how everyone's doing, without the numbers.
 import { W, save, uid, getEntry, newEntry, TYPES } from '../store.js';
@@ -133,13 +133,13 @@ export function render(main) {
     <div class="cb-shell">
       <aside class="card side-box cb-add">
         <h4>Add to the fight</h4>
-        <div class="cb-search"><input id="cb-q" placeholder="Search the World Bible, or type a new name…" autocomplete="off"><div class="cb-found" id="cb-found"></div></div>
+        <div class="cb-search"><input id="cb-q" placeholder="Search the Cosmos Encyclopaedia, or type a new name…" autocomplete="off"><div class="cb-found" id="cb-found"></div></div>
         <div class="cb-quick">
           <div class="row" style="gap:6px"><div><label>Init bonus</label><input id="qa-bonus" type="number" placeholder="+0"></div><div><label>HP</label><input id="qa-hp" placeholder="12 or 2d8+2"></div><div><label>AC</label><input id="qa-ac" placeholder="13"></div></div>
           <div class="row" style="gap:6px;align-items:flex-end"><div><label>How many</label><input id="qa-n" type="number" min="1" max="30" value="1"></div>
             <div><label>Side</label><select id="qa-side"><option value="enemy">Enemy</option><option value="ally">Ally / player</option><option value="neutral">Neutral</option></select></div></div>
           <button class="primary" id="qa-add" style="width:100%;margin-top:8px">＋ Add</button>
-          <p class="small muted" style="margin:6px 0 0">Picking someone from the World Bible fills in their hit points, AC and initiative from their sheet. Anyone else starts blank for you to fill in.</p>
+          <p class="small muted" style="margin:6px 0 0">Picking someone from the Cosmos Encyclopaedia fills in their hit points, AC and initiative from their sheet. Anyone else starts blank for you to fill in.</p>
         </div>
         <div class="cb-more">
           <button class="small" id="cb-party">🛡️ Whole party</button>
@@ -288,7 +288,7 @@ export function render(main) {
       <div class="cb-init"><input data-f="init" value="${x.init === '' ? '' : x.init}" placeholder="—" title="Initiative (bonus ${sgn(x.bonus)})"><button class="icon small" data-act="rollinit" title="Roll d20${sgn(x.bonus)}">🎲</button></div>
       <div class="cb-pic">${pic}</div>
       <div class="cb-who">
-        <div class="cb-name">${isTurn ? '<span class="cb-arrow">▶</span>' : ''}<input data-f="name" value="${esc(x.name)}">${e ? `<a href="#/entry/${e.id}" class="cb-link" title="Open ${esc(e.name)} in the World Bible" style="color:${typeColor(e.type)}">↗</a>` : ''}
+        <div class="cb-name">${isTurn ? '<span class="cb-arrow">▶</span>' : ''}<input data-f="name" value="${esc(x.name)}">${e ? `<a href="#/entry/${e.id}" class="cb-link" title="Open ${esc(e.name)} in the Cosmos Encyclopaedia" style="color:${typeColor(e.type)}">↗</a>` : ''}
           ${x.conc ? '<span class="cb-badge conc" title="Concentrating">◎ Conc.</span>' : ''}${x.hidden ? '<span class="cb-badge" title="Hidden from the player view">🙈 hidden</span>' : ''}${x.reaction ? '<span class="cb-badge" title="Reaction used this round">⟲ used</span>' : ''}
           ${x.leg?.max ? `<span class="cb-leg" title="Legendary actions — click to use one">${Array.from({ length: x.leg.max }, (_, i) => `<button class="cb-legpip ${i < x.leg.used ? 'on' : ''}" data-act="leg" data-n="${i + 1}"></button>`).join('')}</span>` : ''}</div>
         ${econHTML(x)}
@@ -307,7 +307,7 @@ export function render(main) {
   }
   function drawList() {
     $('#cb-list').innerHTML = c.list.length ? `<div class="cb-head"><span></span><span></span><span>Init</span><span></span><span>Name</span><span>Hit points</span><span>Damage / heal</span><span>AC</span><span></span></div>${c.list.map(rowHTML).join('')}`
-      : `<div class="empty"><div class="big">⚔️</div>No one in the fight yet. Search the World Bible on the left, type a name, or bring in the whole party.</div>`;
+      : `<div class="empty"><div class="big">⚔️</div>No one in the fight yet. Search the Cosmos Encyclopaedia on the left, type a name, or bring in the whole party.</div>`;
   }
   function drawGroup() {
     const sel = c.list.filter(x => x.sel);
@@ -336,8 +336,8 @@ export function render(main) {
     const e = getEntry(x.entryId);
     el.innerHTML = `<div class="cb-dhead">${e?.image ? `<img ${A.src(e.image)} alt="">` : ''}<div><h3>${esc(x.name)}</h3>
         <div class="seg small cb-side">${['ally', 'neutral', 'enemy'].map(s => `<button data-side="${s}" class="${x.side === s ? 'on' : ''}">${{ ally: 'Ally', neutral: 'Neutral', enemy: 'Enemy' }[s]}</button>`).join('')}</div></div></div>
-      ${e ? `<a class="btn small" href="#/entry/${e.id}">${e.sheet ? '🛡️ Open their sheet' : '📖 Open in the World Bible'}</a>${x.sync ? '<p class="small muted" style="margin:4px 0 0">Hit points save to their sheet as the fight goes.</p>' : ''}`
-        : `<button class="small" data-act="tobible">📚 Save to the World Bible</button>`}
+      ${e ? `<a class="btn small" href="#/entry/${e.id}">${e.sheet ? '🛡️ Open their sheet' : '📖 Open in the Cosmos Encyclopaedia'}</a>${x.sync ? '<p class="small muted" style="margin:4px 0 0">Hit points save to their sheet as the fight goes.</p>' : ''}`
+        : `<button class="small" data-act="tobible">📚 Save to the Cosmos Encyclopaedia</button>`}
       <div class="cb-kv" style="margin-top:8px"><span>Init bonus</span><input data-df="bonus" value="${x.bonus}" class="cb-mini"><span>Temp HP</span><input data-df="temp" value="${x.temp || ''}" class="cb-mini" placeholder="0">
         <span>${x.side === 'ally' ? 'Level' : 'CR'}</span><input data-df="${x.side === 'ally' ? 'level' : 'cr'}" value="${esc(x.side === 'ally' ? (x.level || '') : (x.cr || ''))}" class="cb-mini" placeholder="—">
         <span>Legendary</span><input data-df="legmax" value="${x.leg?.max || ''}" class="cb-mini" placeholder="0">
@@ -516,7 +516,7 @@ export function render(main) {
       const e = newEntry(x.side === 'ally' || x.side === 'neutral' ? 'character' : 'creature', x.name.replace(/ \d+$/, ''));
       const sh = ensureSheet(e); sh.hpMax = x.maxHp || ''; sh.acOverride = parseInt(x.ac) || ''; sh.cr = x.cr || ''; if (x.level) sh.level = x.level; sh.initBonus = x.bonus || '';
       save(); for (const y of c.list) if (y.name.replace(/ \d+$/, '') === e.name && !y.entryId) y.entryId = e.id;
-      toast(`${e.name} is now in the World Bible, with a sheet`);
+      toast(`${e.name} is now in the Cosmos Encyclopaedia, with a sheet`);
     }
     draw();
   });

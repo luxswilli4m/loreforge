@@ -269,7 +269,7 @@ export function renderMap(main, id) {
     view.k = Math.max(view.k, Math.min(r.width / m.w, r.height / m.h) * 2);
     view.x = r.width / 2 - x * view.k; view.y = r.height / 2 - y * view.k; apply();
   };
-  // ---------- map view: fly to a region (worked out from the World Web) or a single pin ----------
+  // ---------- map view: fly to a region (worked out from the Cosmos Web) or a single pin ----------
   let animT = 0, viewLabel = '';
   const setLabel = t => { viewLabel = t; const sp = main.querySelector('#mv-open span'); if (sp) sp.textContent = t || '🌍 Whole map'; };
   function flyTo(x0, y0, x1, y1) {
@@ -293,7 +293,7 @@ export function renderMap(main, id) {
     c.setAttribute('r', 22 / view.k); c.setAttribute('stroke-width', 3 / view.k); vp.append(c); setTimeout(() => c.remove(), 2400);
   }
   const SETTLE = /town|city|village|capital|port|hamlet|settlement|fort|keep|citadel/i;
-  // regions come from the World Web: everything a pinned place sits inside, below the place this map shows
+  // regions come from the Cosmos Web: everything a pinned place sits inside, below the place this map shows
   function regionTree() {
     const root = placeOfMap(m.id), nodes = new Map(), tops = [], leaves = [];
     const nodeOf = e => { if (!nodes.has(e.id)) nodes.set(e.id, { e, kids: [], pins: [], own: null }); return nodes.get(e.id); };
@@ -475,7 +475,7 @@ export function renderMap(main, id) {
           const opts = W().entries.filter(x => x.type === k).sort((a, b) => a.name.localeCompare(b.name));
           return opts.length ? `<optgroup label="${t.plural}">${opts.map(x => `<option value="${x.id}" ${x.id === m.placeId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</optgroup>` : '';
         }).join('')}</select>
-        <p class="small muted" style="margin:4px 0 0">${(() => { const pid = placeOfMap(m.id); return pid ? `Places pinned here become sub-places of <b>${esc(getEntry(pid).name)}</b> in the World Web.` : 'Pick the country, planet or town this map is of, and everything pinned on it nests under it in the World Web.'; })()}</p>
+        <p class="small muted" style="margin:4px 0 0">${(() => { const pid = placeOfMap(m.id); return pid ? `Places pinned here become sub-places of <b>${esc(getEntry(pid).name)}</b> in the Cosmos Web.` : 'Pick the country, planet or town this map is of, and everything pinned on it nests under it in the Cosmos Web.'; })()}</p>
         ${m.gen?.edit ? `<button class="primary" id="m-edit" style="margin-top:12px;width:100%">✏️ Edit terrain, towns &amp; style</button>` : ''}
         ${m.gen?.kind === 'world' ? (() => { const cs = W().entries.filter(e => e.type === 'location' && e.mapId === m.id && /continent|island/i.test((e.fields.find(f => /^kind$/i.test(f.k)) || {}).v || ''));
           return cs.length ? `<h4 style="margin-top:14px">Continents</h4><ul class="link-list">${cs.map(c => { const sub = m.pins.find(p => p.entryId === c.id && p.submapId && getMap(p.submapId)); return `<li><a href="#/entry/${c.id}">${esc(c.name)}</a> ${sub ? `<a class="btn small" href="#/map/${sub.submapId}">🗺️ Open its map</a>` : `<a class="btn small" href="#/generate?continent=${c.id}&from=${m.id}" title="A closer map cut from this one, with the same coastline">🔍 Make a detailed map</a>`}</li>`; }).join('')}</ul>` : ''; })() : ''}

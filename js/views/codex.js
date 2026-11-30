@@ -10,11 +10,11 @@ import * as library from './library.js';
 
 const state = { mode: 'az', q: '', kind: '', collapsed: new Set() };
 
-// the World Bible's two views: a reading list (this) or cards; the list is the default
+// the Cosmos Encyclopaedia's two views: a reading list (this) or cards; the list is the default
 const VIEW_KEY = 'loreforge:bible-view';
 export const bibleView = () => { try { return localStorage.getItem(VIEW_KEY) || 'list'; } catch { return 'list'; } };
 export const setBibleView = v => { try { localStorage.setItem(VIEW_KEY, v); } catch { /* storage unavailable */ } };
-export const viewSeg = v => `<div class="seg shrink bible-view" style="width:auto" title="How to show the World Bible"><button data-view="list" class="${v === 'list' ? 'on' : ''}" title="A–Z index with a reading pane">☰ List</button><button data-view="cards" class="${v === 'cards' ? 'on' : ''}" title="Cards with summaries">▦ Cards</button></div>`;
+export const viewSeg = v => `<div class="seg shrink bible-view" style="width:auto" title="How to show the Cosmos Encyclopaedia"><button data-view="list" class="${v === 'list' ? 'on' : ''}" title="A–Z index with a reading pane">☰ List</button><button data-view="cards" class="${v === 'cards' ? 'on' : ''}" title="Cards with summaries">▦ Cards</button></div>`;
 
 let KINDS = [], kindInfo = {};
 const kindsNow = () => {
@@ -85,7 +85,7 @@ export function render(main, type = '') {
   if (type !== undefined) state.kind = kindInfo[type] ? type : '';
   const w = W(), items0 = allItems(), cnt = k => items0.filter(it => it.kind === k).length;
   main.innerHTML = `
-    <div class="page-head"><h1>World Bible</h1>
+    <div class="page-head"><h1>Cosmos Encyclopaedia</h1>
       ${viewSeg('list')}
       <div class="seg shrink" id="mode" style="width:auto">
         <button data-m="az">A–Z</button><button data-m="category">By category</button><button data-m="tag">By tag</button>
@@ -150,10 +150,10 @@ export function render(main, type = '') {
       const w = W();
       const counts = KINDS.map(k => ({ k, n: allItems().filter(x => x.kind === k.k).length })).filter(c => c.n);
       art.innerHTML = `<div class="codex-welcome">
-        <div class="big">📜</div><h1>The ${esc(w.name)} World Bible</h1>
+        <div class="big">📜</div><h1>${esc(w.name)}</h1><p class="tag" style="margin:-4px 0 10px">Cosmos Encyclopaedia</p>
         <p class="muted">Everything in your world in one place. Pick an article on the left, search, or browse by category.</p>
         <div class="stats">${counts.map(c => `<button class="card stat" data-cat="${c.k.k}" title="Right-click to rename it, change its icon or colour"><b style="color:${c.k.color}">${c.n}</b>${c.k.icon} ${c.k.label}</button>`).join('')}
-          <button class="card stat stat-add" data-addcat title="Add a category to the World Bible and the World Web"><b>＋</b>Add category</button></div>
+          <button class="card stat stat-add" data-addcat title="Add a category to the Cosmos Encyclopaedia and the Cosmos Web"><b>＋</b>Add category</button></div>
       </div>`;
       return;
     }

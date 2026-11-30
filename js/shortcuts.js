@@ -1,5 +1,5 @@
 // Keyboard shortcuts: one list of actions, each with a default key you can change on the Shortcuts page.
-// app.js registers what each action does; pages (like the World Web) pick up their own through the 'lf-shortcut' event.
+// app.js registers what each action does; pages (like the Cosmos Web) pick up their own through the 'lf-shortcut' event.
 
 const KEY = 'loreforge:shortcuts';
 
@@ -16,22 +16,22 @@ export const ACTIONS = [
   ['forward', 'General', 'Forward', 'Alt+ArrowRight'],
   ['dice', 'General', 'Open or close the dice tray', 'D'],
 
-  ['new-entry', 'Create', 'New World Bible entry', 'N'],
+  ['new-entry', 'Create', 'New Cosmos Encyclopaedia entry', 'N'],
   ['new-quest', 'Create', 'New quest', 'Shift+Q'],
   ['new-journal', 'Create', 'New journal entry', 'Shift+J'],
   ['new-session', 'Create', 'New session', 'Shift+S'],
   ['new-map', 'Create', 'Generate a new map', 'Shift+M'],
 
   ['go-home', 'Go to', 'Overview', 'Alt+1'],
-  ['go-entries', 'Go to', 'World Bible', 'Alt+2'],
-  ['go-maps', 'Go to', 'Maps', 'Alt+3'],
-  ['go-graph', 'Go to', 'World Web', 'Alt+4'],
-  ['go-generate', 'Go to', 'Map generator', 'Alt+5'],
-  ['go-cosmos', 'Go to', 'Cosmos', 'Alt+6'],
-  ['go-timeline', 'Go to', 'Timeline', 'Alt+7'],
-  ['go-quests', 'Go to', 'Quests', 'Alt+8'],
-  ['go-journals', 'Go to', 'Journals', 'Alt+9'],
-  ['go-campaign', 'Go to', 'Campaign', 'Alt+0'],
+  ['go-entries', 'Go to', 'Cosmos Encyclopaedia', 'Alt+2'],
+  ['go-graph', 'Go to', 'Cosmos Web', 'Alt+3'],
+  ['go-cosmos', 'Go to', 'Cosmos', 'Alt+4'],
+  ['go-maps', 'Go to', 'Maps', 'Alt+5'],
+  ['go-generate', 'Go to', 'Map generator', 'Alt+6'],
+  ['go-campaign', 'Go to', 'Campaign', 'Alt+7'],
+  ['go-timeline', 'Go to', 'Timeline', 'Alt+8'],
+  ['go-quests', 'Go to', 'Quests', 'Alt+9'],
+  ['go-journals', 'Go to', 'Journals', 'Alt+0'],
   ['go-gm', 'Go to', 'GM Screen', ''],
   ['go-combat', 'Go to', 'Combat tracker', ''],
   ['go-battle', 'Go to', 'Battle map', ''],
@@ -45,15 +45,15 @@ export const ACTIONS = [
   ['go-settings', 'Go to', 'World settings', ''],
   ['go-appearance', 'Go to', 'Appearance', ''],
 
-  ['web-freeze', 'World Web', 'Freeze or unfreeze', 'F', 'graph'],
-  ['web-arrange', 'World Web', 'Arrange (centre and spread)', 'A', 'graph'],
-  ['web-relayout', 'World Web', 'Re-layout', 'R', 'graph'],
-  ['web-fit', 'World Web', 'Fit everything in view', 'Shift+F', 'graph'],
-  ['web-find', 'World Web', 'Find a node', '/', 'graph'],
-  ['web-filters', 'World Web', 'Show or hide the filters', 'Shift+B', 'graph'],
-  ['web-rename', 'World Web', 'Rename the selected node', 'F2', 'graph'],
-  ['web-open', 'World Web', 'Open the selected node', 'Enter', 'graph'],
-  ['web-delete', 'World Web', 'Delete the selected node', 'Delete', 'graph'],
+  ['web-freeze', 'Cosmos Web', 'Freeze or unfreeze', 'F', 'graph'],
+  ['web-arrange', 'Cosmos Web', 'Arrange (centre and spread)', 'A', 'graph'],
+  ['web-relayout', 'Cosmos Web', 'Re-layout', 'R', 'graph'],
+  ['web-fit', 'Cosmos Web', 'Fit everything in view', 'Shift+F', 'graph'],
+  ['web-find', 'Cosmos Web', 'Find a node', '/', 'graph'],
+  ['web-filters', 'Cosmos Web', 'Show or hide the filters', 'Shift+B', 'graph'],
+  ['web-rename', 'Cosmos Web', 'Rename the selected node', 'F2', 'graph'],
+  ['web-open', 'Cosmos Web', 'Open the selected node', 'Enter', 'graph'],
+  ['web-delete', 'Cosmos Web', 'Delete the selected node', 'Delete', 'graph'],
 ];
 export const GO = { home: '#/', entries: '#/entries', maps: '#/maps', graph: '#/graph', generate: '#/generate', cosmos: '#/cosmos', timeline: '#/timeline', quests: '#/quests', journals: '#/journals', campaign: '#/campaign',
   gm: '#/gm', combat: '#/combat', battle: '#/battle', bestiary: '#/bestiary', builder: '#/builder', forge: '#/forge', art: '#/art', assets: '#/assets', dice: '#/dice', library: '#/library', settings: '#/settings', appearance: '#/appearance' };

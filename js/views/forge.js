@@ -42,7 +42,7 @@ export function render(main) {
         <select id="floc"><option value="">— anywhere (invent a place) —</option>${locs.map(l => `<option value="${l.id}" ${req.location === l.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select>
         ${ctx.loc ? `<p class="small muted ctx-note">Knows about: ${[ctx.ruler && `ruler ${esc(ctx.ruler.name)}`, ctx.places.length && `${ctx.places.length} districts/landmarks`, ctx.people.length && `${ctx.people.length} locals`, ctx.factions.length && `${ctx.factions.length} factions`].filter(Boolean).join(' · ') || 'just the place itself — add links to it for richer stories'}</p>` : ''}
         <label>Tie it into <span class="muted">(factions, religions, lore)</span></label>
-        <div class="filters tie-list">${tieCands.length ? tieCands.map(e => `<button class="chip ${req.ties.includes(e.id) ? 'on' : ''}" style="--tc:${typeColor(e.type)}" data-tie="${e.id}">${TYPES[e.type].ih} ${esc(e.name)}</button>`).join('') : '<span class="muted small">Add factions or lore (e.g. a religion) to your World Bible to tie them in.</span>'}</div>
+        <div class="filters tie-list">${tieCands.length ? tieCands.map(e => `<button class="chip ${req.ties.includes(e.id) ? 'on' : ''}" style="--tc:${typeColor(e.type)}" data-tie="${e.id}">${TYPES[e.type].ih} ${esc(e.name)}</button>`).join('') : '<span class="muted small">Add factions or lore (e.g. a religion) to your Cosmos Encyclopaedia to tie them in.</span>'}</div>
         <div class="row">
           <div><label>Tone</label><select id="ftone">${TONES.map(t => `<option ${req.tone === t ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
           <div class="shrink" style="width:110px"><label>Party level</label><input id="flvl" type="number" min="1" max="20" value="${req.level}"></div>
@@ -149,7 +149,7 @@ export function render(main) {
         ${r.newEntries?.length ? `<h4>Suggested new entries</h4><p class="small muted">${r.newEntries.map(n => `${TYPES[n.type]?.ih} ${esc(n.name)}`).join(' · ')} — created when you save.</p>` : ''}
         <div class="forge-actions">
           ${['bounty', 'quest', 'encounter', 'custom'].includes(r.kind) ? '<button class="primary" data-act="quest">💾 Save as quest</button>' : ''}
-          ${r.kind === 'npc' ? `<button class="primary" data-act="npc">💾 Save to World Bible</button>${(() => { const pm = pinMapFor(getEntry(r.location)); return pm ? `<label class="check" style="margin:0"><input type="checkbox" id="fpin" checked> 📍 Pin on ${esc(pm.map.name)}</label>` : ''; })()}` : ''}
+          ${r.kind === 'npc' ? `<button class="primary" data-act="npc">💾 Save to Cosmos Encyclopaedia</button>${(() => { const pm = pinMapFor(getEntry(r.location)); return pm ? `<label class="check" style="margin:0"><input type="checkbox" id="fpin" checked> 📍 Pin on ${esc(pm.map.name)}</label>` : ''; })()}` : ''}
           ${r.kind === 'rumours' ? '<button class="primary" data-act="rumours">💾 Save as journal</button>' : ''}
           ${r.kind === 'bounty' ? '<button data-act="poster">📜 Save poster as player handout</button>' : ''}
           <button data-act="again">🔁 Forge another</button>

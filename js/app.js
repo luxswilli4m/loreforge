@@ -1,5 +1,5 @@
 import { state, loadWorlds, openWorld, saveNow, save, uid, W, TYPES, applyCategories, recordKinds, getEntry, getSession, getJournal, getMap, getQuest, getDoc } from './store.js';
-import { $, esc, query, go, openModal, closeModal, typeColor, plain, toast } from './util.js';
+import { $, esc, query, go, openModal, closeModal, typeColor, plain, toast, contextMenu } from './util.js';
 import * as home from './views/home.js';
 import * as entries from './views/entries.js';
 import * as maps from './views/maps.js';
@@ -37,12 +37,12 @@ import { newEntryDialog } from './views/entries.js';
 
 const NAV = [
   { href: '#/', icon: '🏠', label: 'Overview', match: /^$/ },
-  { href: '#/entries', icon: '📚', label: 'World Bible', match: /^(entries|entry|codex)/ },
+  { href: '#/entries', icon: '📚', label: 'Cosmos Encyclopaedia', match: /^(entries|entry|codex)/ },
+  { href: '#/graph', icon: '🕸️', label: 'Cosmos Web', match: /^graph/ },
+  { href: '#/cosmos', icon: '🌌', label: 'Cosmos', match: /^cosmos/ },
   { href: '#/maps', icon: '🗺️', label: 'Maps', match: /^(maps|map)(\/|$)/ },
   { href: '#/generate', icon: '✨', label: 'Map generator', match: /^generate/ },
   { href: '#/art', icon: '🖼️', label: 'Scene art', match: /^art(\?|$)/ },
-  { href: '#/graph', icon: '🕸️', label: 'World Web', match: /^graph/ },
-  { href: '#/cosmos', icon: '🌌', label: 'Cosmos', match: /^cosmos/ },
   { href: '#/assets', icon: '🛠️', label: 'Asset Forge', match: /^assets/ },
   null,
   { href: '#/campaign', icon: '🎲', label: 'Campaign', match: /^(campaign|session)/ },
@@ -69,6 +69,50 @@ const NAV = [
 let cleanup = null;
 let lastWorldId = null;
 
+// ---------- your own tab order: drag tabs in the sidebar; remembered in this browser ----------
+const NAV_ORDER = 'loreforge:nav-order';
+const navSaved = () => { try { const v = JSON.parse(localStorage.getItem(NAV_ORDER) || 'null'); return Array.isArray(v) ? v : null; } catch { return null; } };
+const navFlat = list => list.map(n => n ? n.href : '|');
+// the sidebar as you arranged it ('|' marks a gap between groups); tabs added in later versions land where they are by default
+function navOrdered() {
+  const saved = navSaved(); if (!saved) return NAV;
+  const by = Object.fromEntries(NAV.filter(Boolean).map(n => [n.href, n]));
+  const out = saved.filter(h => h === '|' || by[h]).map(h => h === '|' ? null : by[h]);
+  const have = new Set(saved);
+  NAV.forEach((n, i) => {
+    if (!n || have.has(n.href)) return;
+    // put it after the tab that comes before it by default
+    const prev = NAV.slice(0, i).reverse().find(x => x && have.has(x.href));
+    const at = prev ? out.indexOf(prev) + 1 : 0; out.splice(at, 0, n); have.add(n.href);
+  });
+  return out;
+}
+function bindNavDrag(nav) {
+  let dragged = null;
+  const clear = () => nav.querySelectorAll('.drop-before,.drop-after').forEach(x => x.classList.remove('drop-before', 'drop-after'));
+  nav.addEventListener('dragstart', e => { const a = e.target.closest?.('a[data-nav]'); if (!a) return; dragged = a.dataset.nav; a.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', a.title); });
+  nav.addEventListener('dragover', e => {
+    if (!dragged) return; const a = e.target.closest?.('a[data-nav]'); if (!a || a.dataset.nav === dragged) { clear(); return; }
+    e.preventDefault(); const r = a.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2;
+    clear(); a.classList.add(after ? 'drop-after' : 'drop-before');
+  });
+  nav.addEventListener('dragleave', e => { if (!nav.contains(e.relatedTarget)) clear(); });
+  nav.addEventListener('drop', e => {
+    const a = e.target.closest?.('a[data-nav]'); if (!dragged || !a || a.dataset.nav === dragged) return;
+    e.preventDefault();
+    const after = a.classList.contains('drop-after'), list = navFlat(navOrdered()).filter(h => h !== dragged);
+    list.splice(list.indexOf(a.dataset.nav) + (after ? 1 : 0), 0, dragged);
+    try { localStorage.setItem(NAV_ORDER, JSON.stringify(list)); } catch { /* storage unavailable */ }
+    clear(); dragged = null; renderNav(location.hash.replace(/^#\/?/, '').split('?')[0]);
+  });
+  nav.addEventListener('dragend', () => { clear(); nav.querySelectorAll('.dragging').forEach(x => x.classList.remove('dragging')); dragged = null; });
+  nav.addEventListener('contextmenu', e => {
+    if (!e.target.closest('a[data-nav]') || !navSaved()) return;
+    e.preventDefault();
+    contextMenu(e.clientX, e.clientY, [{ header: 'Sidebar tabs' }, { icon: '↺', label: 'Put the tabs back in their usual order', action: () => { try { localStorage.removeItem(NAV_ORDER); } catch { /* storage unavailable */ } renderNav(location.hash.replace(/^#\/?/, '').split('?')[0]); } }]);
+  });
+}
+
 function renderNav(path) {
   const nav = $('#nav');
   if (!W()) {
@@ -87,7 +131,7 @@ function renderNav(path) {
   // pages for record kinds use the icon you gave that kind (an emoji or your own picture)
   const RK = recordKinds(), navRec = { '#/journals': 'journal', '#/quests': 'quest', '#/maps': 'map', '#/campaign': 'session', '#/timeline': 'event', '#/library': 'doc' };
   const navIcon = n => { const k = navRec[n.href], r = k && W().recordKinds?.[k]; return r && (r.img || r.icon) ? RK[k].ih : n.icon; };
-  nav.innerHTML = NAV.map(n => n ? `<a href="${n.href}" class="${n.match.test(path) ? 'active' : ''}" title="${n.label}"><span>${navIcon(n)}</span><span class="nl">${n.label}</span></a>` : '<div class="nav-sep"></div>').join('')
+  nav.innerHTML = navOrdered().map(n => n ? `<a href="${n.href}" draggable="true" data-nav="${n.href}" class="${n.match.test(path) ? 'active' : ''}" title="${n.label} — drag to move this tab"><span>${navIcon(n)}</span><span class="nl">${n.label}</span></a>` : '<div class="nav-sep"></div>').join('')
     + (favs.length ? `<div class="nav-sep"></div><div class="nav-pins-head"><span>⭐</span><span class="nl"> Pinned</span></div>${favs.map(e => `<a href="#/entry/${e.id}" class="nav-pin ${path === 'entry/' + e.id ? 'active' : ''}" title="${esc(e.name)}"><span class="type-dot" style="--tc:${typeColor(e.type)}"></span><span class="nl">${esc(e.name)}</span></a>`).join('')}` : '');
 }
 
@@ -277,7 +321,7 @@ const tray = initTray();
 function shortcutsHelp() {
   const groups = {}; for (const [id, g, label, , scope] of SC.ACTIONS) { const k = SC.keyOf(id); if (k) (groups[g] = groups[g] || []).push([k, label]); }
   openModal(`<h2>Keyboard shortcuts</h2><div class="sc-help">${Object.entries(groups).map(([g, rows]) => `<div><h4>${g}</h4><table class="fields-table">${rows.map(([k, v]) => `<tr><td>${SC.pretty(k)}</td><td>${v}</td></tr>`).join('')}</table></div>`).join('')}
-      <div><h4>Mouse</h4><table class="fields-table">${[['Ctrl + click a link', 'Open it in the side panel'], ['@ while typing', 'Link an entry'], ['Right-click', 'Options for whatever is under the cursor'], ['Shift + drag (World Web)', 'Connect two nodes']].map(([k, v]) => `<tr><td><kbd>${k}</kbd></td><td>${v}</td></tr>`).join('')}</table></div></div>
+      <div><h4>Mouse</h4><table class="fields-table">${[['Ctrl + click a link', 'Open it in the side panel'], ['@ while typing', 'Link an entry'], ['Right-click', 'Options for whatever is under the cursor'], ['Shift + drag (Cosmos Web)', 'Connect two nodes']].map(([k, v]) => `<tr><td><kbd>${k}</kbd></td><td>${v}</td></tr>`).join('')}</table></div></div>
     <div class="modal-actions"><a class="btn" href="#/shortcuts" onclick="document.getElementById('modal-root').innerHTML=''">⌨️ Change shortcuts…</a><button class="primary" onclick="document.getElementById('modal-root').innerHTML=''">Got it</button></div>`, m => m.classList.add('modal-wide'));
 }
 // what each shortcut does (keys are set on the Shortcuts page)
@@ -298,6 +342,7 @@ SC.on('new-journal', () => { if (!W()) return; const j = { id: uid(), title: 'Un
 SC.on('new-session', () => { if (W()) go(`#/session/${campaign.newSession(W().arcs?.at(-1)?.id || '').id}`); });
 SC.on('new-map', () => { if (W()) goNav('#/generate'); });
 for (const [k, h] of Object.entries(SC.GO)) SC.on('go-' + k, () => { if (W() || k === 'appearance') goNav(h); });
+bindNavDrag($('#nav'));
 SC.initShortcuts({
   isTyping: () => /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) || !!document.activeElement?.isContentEditable,
   modalOpen: () => !!$('#modal-root').innerHTML,

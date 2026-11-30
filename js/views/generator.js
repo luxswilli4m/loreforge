@@ -555,7 +555,7 @@ export function render(main) {
   pv.addEventListener('pointerup', endPan); pv.addEventListener('pointercancel', () => endPan());
   pv.addEventListener('contextmenu', ev => ev.preventDefault());
 
-  // Names that already exist in the World Bible take the place of made-up ones:
+  // Names that already exist in the Cosmos Encyclopaedia take the place of made-up ones:
   // the planet's continents and islands (biggest landmass first), and, for a continent's own map,
   // the continent itself and the realms the world map put on it (each matched to the nearest capital).
   function applyKnownNames(gen) {
@@ -1609,13 +1609,13 @@ export function render(main) {
       <label>Map name</label><input id="sn" value="${esc(existing?.name || o.name || (isWorld ? 'World map' : 'City map'))}">
       ${memo.traceFrom && isWorld ? `<p class="small muted" style="margin:6px 0">Saved as the map layer of <b>${esc(getMap(memo.traceFrom.mapId)?.name || 'your picture')}</b>, lined up with its pins.</p>` : ''}
       <label class="check"><input type="checkbox" id="spins" ${memo.traceFrom ? '' : 'checked'}> Add pins for ${isWorld ? 'every town and capital' : 'landmarks and districts'}</label>
-      <label class="check"><input type="checkbox" id="sent" ${isWorld && !memo.traceFrom ? 'checked' : ''}> Create World Bible entries ${isWorld ? '(realms and towns as Locations, towns inside their realm)' : '(landmarks & districts as Locations)'}</label>
+      <label class="check"><input type="checkbox" id="sent" ${isWorld && !memo.traceFrom ? 'checked' : ''}> Create Cosmos Encyclopaedia entries ${isWorld ? '(realms and towns as Locations, towns inside their realm)' : '(landmarks & districts as Locations)'}</label>
       ${isWorld ? `<label>This map is of</label>
       <select id="splace"><option value="">— not set —</option><option value="__new">＋ A new planet entry (named after the map)</option>${[['Planets, moons & planes', x => isCelestial(x)], ['Other places', x => !isCelestial(x)]].map(([lab, test]) => {
         const list = W().entries.filter(x => x.type === 'location' && test(x)).sort((a, b) => a.name.localeCompare(b.name));
         return list.length ? `<optgroup label="${lab}">${list.map(x => `<option value="${x.id}" ${x.id === (existing?.placeId || memo.planet) ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</optgroup>` : '';
       }).join('')}</select>
-      <p class="small muted" style="margin:4px 0 0">Its realms become sub-places of this in the World Web, with their towns inside them.</p>` : ''}
+      <p class="small muted" style="margin:4px 0 0">Its realms become sub-places of this in the Cosmos Web, with their towns inside them.</p>` : ''}
       <label>Opens from a pin on</label>
       <select id="sparent"><option value="">— nothing (top-level map) —</option>${maps.map(m => `<option value="${m.id}" ${link?.parent === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select>
       <div id="spinwrap"></div>
@@ -1684,7 +1684,7 @@ export function render(main) {
       map.scale = { pxPerUnit: res.pxPerUnit, unit: res.unit || (isWorld ? 'miles' : 'feet') };
       // move pins that match a town, add pins for new towns, leave everything else alone
       const pinName = p => (p.label || getEntry(p.entryId)?.name || '').toLowerCase();
-      // realms (countries) become places in the World Bible; towns sit inside their realm
+      // realms (countries) become places in the Cosmos Encyclopaedia; towns sit inside their realm
       const realmEnt = {};
       // continents and islands sit on the planet; realms sit on their continent
       const contEnt = {};
