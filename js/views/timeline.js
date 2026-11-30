@@ -1,6 +1,6 @@
 import { isCelestial, kindOf as kindOfPlace } from '../places.js';
-import { W, uid, save, formatDate, dateKey, eraFor, dayIndex, yearLength, getEntry, mentionsIn, allCalendars, calOf, convertDate, epochFor, TYPES } from '../store.js';
-import { esc, md, openModal, closeModal, confirmDialog, editorHTML, attachEditor, typeColor } from '../util.js';
+import { W, uid, save, formatDate, dateKey, eraFor, dayIndex, fromDayIndex, relabelDates, calendarShapeChanged, yearLength, getEntry, mentionsIn, allCalendars, calOf, convertDate, epochFor, TYPES } from '../store.js';
+import { esc, md, openModal, closeModal, confirmDialog, editorHTML, attachEditor, typeColor, toast } from '../util.js';
 
 export function datePickerHTML(id, d, calendar) {
   const cal = calendar ? calOf(calendar) : W().calendar;
@@ -311,6 +311,7 @@ function calendarDialog(main) {
   let sel = Math.max(0, cals.findIndex(c => c.id === viewCalId));
   const planets = w.entries.filter(e => e.type === 'location' && isCelestial(e) && !/universe|system/i.test(kindOfPlace(e))).sort((a, b) => a.name.localeCompare(b.name));
   const mainCal = () => cals[0];
+  let keepMoment = true, curTouched = false;
   // year 1, day 1 of a planet's calendar, as a main-calendar date
   const startOf = c => { const hpd = +mainCal().hoursPerDay > 0 ? +mainCal().hoursPerDay : 24; const n = Math.floor((+c.epoch || 0) / hpd); const yl = mainCal().months.reduce((a, m) => a + (+m.days || 0), 0) || 1; const year = Math.floor(n / yl) + 1; let r = n - (year - 1) * yl, month = 0; while (month < mainCal().months.length - 1 && r >= +mainCal().months[month].days) { r -= +mainCal().months[month].days; month++; } return { year, month, day: r + 1 }; };
   const draw = m => {
@@ -326,6 +327,9 @@ function calendarDialog(main) {
         <label>Months (name · days)</label>
         <div id="months">${d.months.map((x, i) => `<div class="field-row"><input data-mn="${i}" value="${esc(x.name)}"><input data-md="${i}" type="number" min="1" value="${x.days}"><button class="icon" data-mdel="${i}">✕</button></div>`).join('')}</div>
         <button class="small" id="addm">＋ Month</button> <span class="muted small">${d.months.reduce((a, x) => a + (+x.days || 0), 0)} days a year</span>
+        ${isMain && calendarShapeChanged(w.calendar, d) ? `<div class="cal-keep"><b>Your months have changed.</b> What should happen to events, sessions and today’s date?
+          <label class="row" style="gap:6px;margin:4px 0 0;font-weight:400"><input type="radio" name="keepm" value="moment" ${keepMoment ? 'checked' : ''}> Keep them on the same day — their dates are relabelled to fit the new months <span class="muted">(recommended)</span></label>
+          <label class="row" style="gap:6px;margin:2px 0 0;font-weight:400"><input type="radio" name="keepm" value="label" ${keepMoment ? '' : 'checked'}> Keep their dates exactly as written</label></div>` : ''}
         <label>Weekdays (comma separated)</label><input id="wds" value="${esc(d.weekdays.join(', '))}">
         <label>Seasons (comma separated, in order from the first month)</label><input id="csea" value="${esc((d.seasons || []).join(', '))}" placeholder="e.g. Winter, Spring, Summer, Autumn (leave empty for none)">
         <label>Eras (name · abbreviation · starts in year)</label>
@@ -352,12 +356,13 @@ function calendarDialog(main) {
       if (e.target.id === 'cname') d.name = e.target.value;
       if (e.target.id === 'cplanet') d.planetId = e.target.value;
       if (e.target.id === 'chours') d.hoursPerDay = Math.max(0.5, +e.target.value || 24);
-      if (e.target.closest('#cur')) d.current = readDatePicker(m, 'cur') || d.current;
+      if (e.target.closest('#cur')) { d.current = readDatePicker(m, 'cur') || d.current; curTouched = true; }
+      if (e.target.name === 'keepm') keepMoment = e.target.value === 'moment';
       if (e.target.closest('#start')) { const st = readDatePicker(m, 'start'); if (st) d.epoch = dayIndexIn(st, mainCal()) * (+mainCal().hoursPerDay || 24); }
       if (e.target.id === 'wds') d.weekdays = e.target.value.split(',').map(x => x.trim()).filter(Boolean);
       if (e.target.id === 'csea') d.seasons = e.target.value.split(',').map(x => x.trim()).filter(Boolean);
     });
-    m.addEventListener('change', e => { if (e.target.id === 'cplanet') { const d = cals[sel]; if (!d.name && e.target.value) d.name = (getEntry(e.target.value)?.name || '') + ' calendar'; draw(m); } });
+    m.addEventListener('change', e => { if (e.target.dataset.md && sel === 0) { draw(m); return; } if (e.target.id === 'cplanet') { const d = cals[sel]; if (!d.name && e.target.value) d.name = (getEntry(e.target.value)?.name || '') + ' calendar'; draw(m); } });
     m.addEventListener('click', e => {
       const d = cals[sel], t = e.target.dataset;
       if (t.tab) { sel = +t.tab; draw(m); return; }
@@ -369,7 +374,13 @@ function calendarDialog(main) {
       if (e.target.id === 'adde') { d.eras.push({ name: 'New era', abbr: 'NE', start: (d.eras.at(-1)?.start || 0) + 100 }); draw(m); }
       if (t.a === 'yes') {
         for (const c of cals) if (!c.weekdays.length) c.weekdays = ['Day'];
+        const before = JSON.parse(JSON.stringify(w.calendar)), shapeChanged = calendarShapeChanged(before, cals[0]);
         Object.assign(w.calendar, cals[0]); w.calendars = cals.slice(1);
+        if (shapeChanged && keepMoment) {
+          const n = relabelDates(before, w.calendar);
+          if (!curTouched) w.calendar.current = fromDayIndex(dayIndex(before.current, before), w.calendar);
+          if (n) toast(`${n} date${n === 1 ? '' : 's'} relabelled so ${n === 1 ? 'it stays' : 'they stay'} on the same day`);
+        }
         if (!allCalendars().some(c => c.id === viewCalId)) viewCalId = 'main';
         save(); calView = null; closeModal(); render(main);
       }

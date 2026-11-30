@@ -363,3 +363,19 @@ export function bindSlider(root, id, { fmt = v => v, onInput, onChange } = {}) {
   return el;
 }
 export const pct = v => Math.round(v * 100) + '%';
+
+// ---------- first-time tips (tutorial pop-ups) ----------
+// A tip shows until it's dismissed; a "?" button can bring it back. Dismissals are remembered in this browser.
+const TIPS_KEY = 'loreforge:tips-seen';
+const tipsSeen = () => { try { return new Set(JSON.parse(localStorage.getItem(TIPS_KEY) || '[]')); } catch { return new Set(); } };
+export function tipHTML(id, title, body) {
+  return `<div class="lf-tip ${tipsSeen().has(id) ? 'hidden' : ''}" data-tip="${id}"><div class="lf-tip-body"><b>💡 ${title}</b>${body}</div><button class="small" data-tip-ok>Got it</button></div>`;
+}
+export function bindTips(root) {
+  root.querySelectorAll('[data-tip-ok]').forEach(b => b.onclick = () => {
+    const t = b.closest('[data-tip]'); t.classList.add('hidden');
+    const s = tipsSeen(); s.add(t.dataset.tip); try { localStorage.setItem(TIPS_KEY, JSON.stringify([...s])); } catch { /* storage unavailable */ }
+  });
+  root.querySelectorAll('[data-tip-show]').forEach(b => b.onclick = () => root.querySelector(`[data-tip="${b.dataset.tipShow}"]`)?.classList.toggle('hidden'));
+}
+export const resetTips = () => { try { localStorage.removeItem(TIPS_KEY); } catch { /* storage unavailable */ } };

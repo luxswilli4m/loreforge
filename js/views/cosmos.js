@@ -7,6 +7,7 @@ import { ensureCosmosRoots, ensureSystemEntries, separatePlanes, makePlace, link
 import { parentOf } from '../hierarchy.js';
 import { continentName, realmBase } from '../gen/names.js';
 import { rng } from '../gen/core.js';
+import { scienceDialog, hasScience, quickFacts } from '../science/panel.js';
 
 // what a celestial body can be (the label is also its Kind in the Cosmos Encyclopaedia)
 const KINDS = { star: ['☀️', 'Star'], planet: ['🪐', 'Planet'], gasgiant: ['🟠', 'Gas giant'], dwarf: ['🌑', 'Dwarf planet'], moon: ['🌙', 'Moon'], asteroids: ['☄️', 'Asteroid belt'], comet: ['💫', 'Comet'],
@@ -126,7 +127,9 @@ export function render(main) {
       const isSel = selected?.kind === 'link' && selected.id === l.id, isHov = hover?.link === l;
       c.save();
       if (l.kind === 'orbit') {
-        // a ring around the first body through the second
+        // a ring around the first body through the second; a world circling both stars of a pair rings their shared centre
+        const pr = sysOf(A0.systemId)?.pair, mate = pr && B0.sci?.v?.around === 'pair' && [pr.a, pr.b].includes(A0.id) ? cz.bodies.find(x => x.id === (pr.a === A0.id ? pr.b : pr.a)) : null;
+        if (mate) { const [mx, my, mz] = P(mate); A_.x = (A_.x + mx) / 2; A_.y = (A_.y + my) / 2; A_.z = (A_.z + mz) / 2; }
         const rad = Math.hypot(B_.x - A_.x, B_.y - A_.y, B_.z - A_.z), ring = [];
         for (let k = 0; k <= 72; k++) { const a = k / 72 * Math.PI * 2; const p = project(A_.x + Math.cos(a) * rad, A_.y + Math.sin(a) * rad * 0.08, A_.z + Math.sin(a) * rad, Wd, Hd); if (p) ring.push(p); }
         c.beginPath(); ring.forEach((p, k) => k ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y));
@@ -148,6 +151,15 @@ export function render(main) {
         linkProj.push({ l, pts });
       }
       c.restore();
+    }
+    // a pair of stars at a system's heart: a small ring through both, around their shared centre
+    for (const sy of cz.systems) {
+      const pr = sy.pair; if (!pr) continue;
+      const A1 = cz.bodies.find(x => x.id === pr.a), B1 = cz.bodies.find(x => x.id === pr.b);
+      if (!A1 || !B1 || !inView(A1) || !inView(B1)) continue;
+      const [ax, ay, az] = P(A1), [bx, by, bz] = P(B1), cx0 = (ax + bx) / 2, cy0 = (ay + by) / 2, cz0 = (az + bz) / 2, rr = Math.hypot(ax - cx0, ay - cy0, az - cz0), ring = [];
+      for (let k = 0; k <= 48; k++) { const a = k / 48 * Math.PI * 2, q = project(cx0 + Math.cos(a) * rr, cy0, cz0 + Math.sin(a) * rr, Wd, Hd); if (q) ring.push(q); }
+      c.beginPath(); ring.forEach((q, k) => k ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y)); c.strokeStyle = '#ffd27a'; c.globalAlpha = 0.45; c.lineWidth = 1; c.setLineDash([4, 4]); c.stroke(); c.setLineDash([]); c.globalAlpha = 1;
     }
     // bodies, far to near
     const order = [...proj.values()].sort((a, b) => a.depth - b.depth);
@@ -356,6 +368,7 @@ export function render(main) {
     contextMenu(x, y, [
       { header: b.name },
       { icon: '✎', label: 'Edit…', action: () => bodyDialog(b) },
+      ...(hasScience(b) ? [{ icon: '🔭', label: 'Science…', hint: 'size, orbit, moons', action: () => scienceDialog(b, () => { drawSide(); poke++; }) }] : []),
       { icon: '🌙', label: 'Add a moon', action: () => addSatellite(b, 'moon') },
       ...(b.kind === 'star' ? [{ icon: '🪐', label: 'Add a world orbiting it', action: () => addSatellite(b, 'planet') }] : []),
       { icon: '🔗', label: 'Connect to…', hint: 'portal, route, orbit', action: () => linkDialog(null, b.id) },
@@ -385,14 +398,16 @@ export function render(main) {
       side.innerHTML = `<h4>${k[0]} ${esc(k[1])}</h4>
         <h2 style="margin:0 0 6px;font-family:var(--display)"><span class="cz-dot" style="background:${esc(sel.color)}"></span>${esc(sel.name)}</h2>
         ${sel.desc ? `<div class="prose small">${md(sel.desc)}</div>` : ''}
+        ${hasScience(sel) && quickFacts(sel) ? `<p class="small cz-sci-facts">🔭 ${esc(quickFacts(sel))}</p>` : ''}
         ${ent ? `<p class="small">📖 <a class="mention" style="--tc:${typeColor(ent.type)}" href="#/entry/${ent.id}">${esc(ent.name)}</a></p>` : ''}
         <label>Maps</label>
         ${maps.length ? `<div class="cz-maps">${maps.map(m => `<a class="cz-map" href="#/map/${m.id}"><img ${A.src(m.image)} alt=""><span>${esc(m.name)}</span></a>`).join('')}</div>` : '<p class="small muted" style="margin:0">No maps linked yet — use Edit to attach some.</p>'}
         <label>Connections</label>
         ${conns.length ? `<ul class="link-list">${conns.map(l => { const o = cz.bodies.find(b => b.id === (l.a === sel.id ? l.b : l.a)); const kk = LINKS[l.kind] || LINKS.route;
           return `<li><a href="#" data-sel-body="${o?.id || ''}">${kk[0]} ${esc(l.label || kk[1])} → ${esc(o?.name || '?')}</a></li>`; }).join('')}</ul>` : '<p class="small muted" style="margin:0">None yet.</p>'}
-        <div class="row" style="margin-top:12px;gap:6px;flex-wrap:wrap"><button id="b-edit">✎ Edit</button><button id="b-link">＋ Connect</button><button id="b-focus">🎯 Focus</button><button class="danger" id="b-del">Delete</button></div>`;
+        <div class="row" style="margin-top:12px;gap:6px;flex-wrap:wrap"><button id="b-edit">✎ Edit</button>${hasScience(sel) ? '<button id="b-sci">🔭 Science</button>' : ''}<button id="b-link">＋ Connect</button><button id="b-focus">🎯 Focus</button><button class="danger" id="b-del">Delete</button></div>`;
       side.querySelector('#b-edit').onclick = () => bodyDialog(sel);
+      side.querySelector('#b-sci')?.addEventListener('click', () => scienceDialog(sel, () => { drawSide(); poke++; }));
       side.querySelector('#b-link').onclick = () => linkDialog(null, sel.id);
       side.querySelector('#b-focus').onclick = () => { if (cur === 'all') switchTo(sel.systemId); cam.focus = [sel.x, sel.y, sel.z]; cam.dist = Math.max(120, Math.min(cam.dist, 260)); };
       side.querySelector('#b-del').onclick = async () => {

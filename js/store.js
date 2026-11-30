@@ -321,6 +321,19 @@ export function convertDate(d, from, to) {
   const hours = dayIndex(d, from) * hoursOf(from) + (+from.epoch || 0);
   return fromDayIndex(Math.floor((hours - (+to.epoch || 0)) / hoursOf(to)), to);
 }
+// The day-count spine: every date is really "day N since the start of year 1". When the main calendar's months change,
+// relabel stored dates so each thing stays on the same day (unless you choose to keep dates as written).
+export function relabelDates(oldCal, newCal) {
+  const w = W(); let n = 0;
+  const move = d => { if (!d || d.year === '' || d.year == null) return d; n++; return fromDayIndex(dayIndex(d, oldCal), newCal); };
+  for (const ev of w.events) if (ev.date) ev.date = move(ev.date);
+  for (const s of w.sessions) if (s.date) s.date = move(s.date);
+  // days marked every year keep their month; a day past the month's new end moves to its last day
+  for (const y of w.yearly || []) if ((y.cal || 'main') === 'main') { if (+y.month >= newCal.months.length) y.month = newCal.months.length - 1; y.day = Math.min(+y.day, +newCal.months[+y.month]?.days || 1); }
+  return n; // day notes are kept by day number already, so they never move
+}
+const sameShape = (a, b) => a.months.length === b.months.length && a.months.every((m, i) => +m.days === +b.months[i].days);
+export const calendarShapeChanged = (oldCal, newCal) => !sameShape(oldCal, newCal);
 // the hours offset that makes year 1, day 1 of a calendar fall on a given main-calendar date
 export const epochFor = mainDate => dayIndex(mainDate, W().calendar) * hoursOf(W().calendar);
 

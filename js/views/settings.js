@@ -36,6 +36,11 @@ export function render(main) {
         <div class="seg"><button data-units="metric" class="${(w.settings.units || 'metric') === 'metric' ? 'on' : ''}">📏 Metric (m, kg)</button><button data-units="imperial" class="${w.settings.units === 'imperial' ? 'on' : ''}">📐 Imperial (ft, lb)</button></div>
       </div>
       <div class="card">
+        <h3>🔭 Science</h3>
+        <p class="muted small" style="margin:0 0 8px">How much real physics shapes your planets, stars and moons. Each world can still choose its own in its 🔭 Science panel in the Cosmos.</p>
+        <div class="seg"><button data-sci="science" class="${w.settings.science === 'science' ? 'on' : ''}" title="Everything follows physics: change one value and the others update">🔬 Science</button><button data-sci="guided" class="${(w.settings.science || 'guided') === 'guided' ? 'on' : ''}" title="Physics suggests the numbers; you can override any of them">🧭 Guided</button><button data-sci="free" class="${w.settings.science === 'free' ? 'on' : ''}" title="No physics: disc worlds, impossible spins, whatever the story needs">✨ Free</button></div>
+      </div>
+      <div class="card">
         <h3>Look & feel</h3>
         <p class="muted small">Themes, torn-paper edges, backgrounds, text size and the easy-read font live on the Appearance page.</p>
         <a class="btn" href="#/appearance">🎨 Open Appearance</a>
@@ -61,6 +66,7 @@ export function render(main) {
       </div>
     </div>`;
   const $m = s => main.querySelector(s);
+  main.querySelectorAll('[data-sci]').forEach(b => b.onclick = () => { w.settings.science = b.dataset.sci; save(); main.querySelectorAll('[data-sci]').forEach(x => x.classList.toggle('on', x === b)); });
   main.querySelectorAll('[data-units]').forEach(b => b.onclick = () => { w.settings.units = b.dataset.units; save(); main.querySelectorAll('[data-units]').forEach(x => x.classList.toggle('on', x === b)); toast(b.dataset.units === 'metric' ? 'Now using metres and kilograms' : 'Now using feet and pounds'); });
   $m('#wn').oninput = e => { w.name = e.target.value || 'Untitled world'; document.querySelector('#world-name').textContent = w.name; save(); };
   $m('#wd').oninput = e => { w.description = e.target.value; save(); };
