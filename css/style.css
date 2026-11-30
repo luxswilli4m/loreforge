@@ -1386,3 +1386,12 @@ body.player-view #main-wrap { grid-column: 1 / -1; }
 #sb-grip:hover, body.sb-resizing #sb-grip { background: linear-gradient(90deg, transparent 4px, var(--accent) 4px, var(--accent) 6px, transparent 6px); opacity: .7; }
 body.sb-resizing { cursor: col-resize; user-select: none; }
 @media (max-width: 900px) { #sb-grip { display: none; } }
+/* smooth folding: sidebar and web filters glide between sizes, follow the cursor directly while dragged, and glide again when they snap */
+#app { transition: grid-template-columns .2s ease; }
+body.sb-resizing #app { transition: none; }
+body.sb-resizing.sb-snap #app { transition: grid-template-columns .18s ease; }
+#nav a .nl, .sidebar-foot .nl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.web-panel { transition: width .2s ease; }
+.web-panel.dragging { transition: none; }
+.web-panel.dragging.snap { transition: width .18s ease; }
+.web-panel .wp-lab { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }

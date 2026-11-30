@@ -309,15 +309,21 @@ const setNavW = w => document.documentElement.style.setProperty('--sbw', w + 'px
   g.addEventListener('pointerdown', e => {
     e.preventDefault(); g.setPointerCapture(e.pointerId); document.body.classList.add('sb-resizing');
     const left = $('#sidebar-wrap').getBoundingClientRect().left;
+    const ICONS = 74, SNAP = 12, cur = () => parseInt(getComputedStyle(document.documentElement).getPropertyValue('--sbw')) || 236;
+    const w0 = document.body.classList.contains('nav-collapsed') ? 0 : cur();
+    // the sidebar follows the cursor the whole way; it only snaps to icons in the last few pixels
+    const snap = () => { document.body.classList.add('sb-snap'); clearTimeout(snap.t); snap.t = setTimeout(() => document.body.classList.remove('sb-snap'), 220); };
     const mv = ev => {
       const want = ev.clientX - left, folded = document.body.classList.contains('nav-collapsed');
-      if (folded) { if (want > 150) { setCollapsed(false); setNavW(Math.max(190, Math.min(420, want))); } return; }
-      if (want < 130) { setCollapsed(true); return; }
-      setNavW(Math.max(190, Math.min(420, want)));
+      if (folded) { if (want > ICONS + SNAP) { setNavW(Math.min(420, want)); snap(); setCollapsed(false); } return; }
+      if (want <= ICONS + SNAP) { snap(); setCollapsed(true); return; }
+      setNavW(Math.min(420, want));
     };
     const up = () => {
       g.removeEventListener('pointermove', mv); g.removeEventListener('pointerup', up); document.body.classList.remove('sb-resizing');
-      const v = getComputedStyle(document.documentElement).getPropertyValue('--sbw'); if (v) try { localStorage.setItem(NAVW, parseInt(v)); } catch { /* storage unavailable */ }
+      // folded away: the ⇥ button opens it at the width it had before
+      if (document.body.classList.contains('nav-collapsed') && w0) setNavW(w0);
+      try { localStorage.setItem(NAVW, cur()); } catch { /* storage unavailable */ }
       window.dispatchEvent(new Event('resize'));
     };
     g.addEventListener('pointermove', mv); g.addEventListener('pointerup', up);

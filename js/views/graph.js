@@ -185,7 +185,7 @@ export function render(main) {
   if (opt.secs.layout == null) opt.secs.layout = true;
   // the filter panel floats over the web: full, shrunk to icons, or hidden behind a button; its width is yours to drag
   if (!['full', 'mini', 'closed'].includes(opt.panel)) opt.panel = opt.panelPinned === false ? 'closed' : 'full';
-  opt.panelW = Math.max(170, Math.min(440, opt.panelW || 212));
+  opt.panelW = Math.max(70, Math.min(440, opt.panelW || 212));
   const sec = (key, title, body) => `<details class="wp-sec" data-sec="${key}" ${opt.secs[key] !== false ? 'open' : ''}><summary>${title}</summary><div class="wp-body">${body}</div></details>`;
   const relOpts = [['all', 'All relationships'], ['none', 'None (just the tree)'], ...Object.entries(REL_KINDS).map(([k, v]) => [k, v.label])];
   main.innerHTML = `
@@ -336,14 +336,23 @@ export function render(main) {
   main.querySelector('#wp-resize').addEventListener('pointerdown', e => {
     e.preventDefault(); const h = e.currentTarget; h.setPointerCapture(e.pointerId);
     // measured from the panel's left edge: drag it narrow and it folds to the icon strip; drag the strip out and it opens again
-    const left = wpanel.getBoundingClientRect().left;
+    const left = wpanel.getBoundingClientRect().left, w0 = opt.panel === 'mini' ? 0 : opt.panelW;
+    // the panel follows the cursor the whole way; it only snaps to the icon strip in the last few pixels
+    const STRIP = 58, SNAP = 12, maxW = Math.min(440, stage.clientWidth - 120);
+    const snap = () => { wpanel.classList.add('snap'); clearTimeout(wpanel._snapT); wpanel._snapT = setTimeout(() => wpanel.classList.remove('snap'), 220); };
+    wpanel.classList.add('dragging');
     const mv = ev => {
       const want = ev.clientX - left;
-      if (opt.panel === 'mini') { if (want < 140) return; setPanel('full'); }
-      else if (want < 110) { setPanel('mini'); return; }
-      opt.panelW = Math.max(170, Math.min(Math.min(440, stage.clientWidth - 120), want)); wpanel.style.setProperty('--wpw', opt.panelW + 'px'); placeCard();
+      if (opt.panel === 'mini') { if (want <= STRIP + SNAP) return; snap(); setPanel('full'); }
+      else if (want <= STRIP + SNAP) { snap(); setPanel('mini'); return; }
+      opt.panelW = Math.max(STRIP + SNAP, Math.min(maxW, want)); wpanel.style.setProperty('--wpw', opt.panelW + 'px'); placeCard();
     };
-    const up = () => { h.removeEventListener('pointermove', mv); h.removeEventListener('pointerup', up); savePrefs(); };
+    const up = () => {
+      h.removeEventListener('pointermove', mv); h.removeEventListener('pointerup', up); wpanel.classList.remove('dragging');
+      // folded away: next time it opens at the width it had before
+      if (opt.panel === 'mini' && w0) { opt.panelW = w0; wpanel.style.setProperty('--wpw', w0 + 'px'); }
+      savePrefs();
+    };
     h.addEventListener('pointermove', mv); h.addEventListener('pointerup', up);
   });
   placeCard();
