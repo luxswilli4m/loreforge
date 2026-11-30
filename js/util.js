@@ -317,3 +317,31 @@ export function attachEditor(ta, onChange) {
     if (d) { e.preventDefault(); choose(+d.dataset.i); }
   });
 }
+
+// A cascading menu under a button: hover (or tap) an entry with ▸ to open its list beside it, click one to act.
+// items: [{ icon, label, note, act(), sub: () => items } | { sep: 'Heading' }]. Returns a function that closes it.
+export function cascadeMenu(btn, items) {
+  const levels = [];
+  const outside = e => { if (!levels.some(l => l.contains(e.target)) && !btn.contains(e.target)) close(); };
+  const onKey = e => { if (e.key === 'Escape') close(); };
+  function close() { levels.forEach(l => l.remove()); levels.length = 0; document.removeEventListener('pointerdown', outside, true); window.removeEventListener('keydown', onKey, true); }
+  const show = (list, depth, anchor, side) => {
+    levels.splice(depth).forEach(l => l.remove());
+    const m = document.createElement('div'); m.className = 'view-menu';
+    m.innerHTML = list.map((it, i) => it.sep ? `<div class="vm-sep">${esc(it.sep)}</div>` : `<button class="vm-item" data-i="${i}"><span class="vm-ic">${it.icon || ''}</span><span class="vm-l">${esc(it.label)}</span>${it.note ? `<span class="vm-n">${esc(it.note)}</span>` : ''}${it.sub ? '<span class="vm-arrow">▸</span>' : ''}</button>`).join('') || '<div class="vm-sep">Nothing here yet</div>';
+    document.body.append(m); levels[depth] = m;
+    const a = anchor.getBoundingClientRect(), mw = m.offsetWidth, mh = Math.min(m.scrollHeight, innerHeight - 20);
+    let left = side ? a.right - 2 : a.left, top = side ? a.top - 6 : a.bottom + 4;
+    if (side && left + mw > innerWidth - 8) left = a.left - mw + 2;
+    if (!side && left + mw > innerWidth - 8) left = innerWidth - 8 - mw;
+    if (top + mh > innerHeight - 10) top = Math.max(10, innerHeight - 10 - mh);
+    Object.assign(m.style, { left: Math.max(8, left) + 'px', top: top + 'px', maxHeight: (innerHeight - 20) + 'px' });
+    let hoverT = 0;
+    const openSub = el => { const it = list[+el.dataset.i]; m.querySelectorAll('.vm-item.open').forEach(x => x.classList.remove('open')); levels.splice(depth + 1).forEach(l => l.remove()); if (it?.sub) { el.classList.add('open'); show(it.sub(), depth + 1, el, true); } };
+    m.addEventListener('pointerover', e => { const el = e.target.closest('.vm-item'); if (!el || el.classList.contains('open')) return; clearTimeout(hoverT); hoverT = setTimeout(() => openSub(el), 110); });
+    m.addEventListener('click', e => { const el = e.target.closest('.vm-item'); if (!el) return; const it = list[+el.dataset.i]; if (it.act) { close(); it.act(); } else if (it.sub) openSub(el); });
+  };
+  show(items, 0, btn, false);
+  setTimeout(() => { document.addEventListener('pointerdown', outside, true); window.addEventListener('keydown', onKey, true); });
+  return close;
+}

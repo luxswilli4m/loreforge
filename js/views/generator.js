@@ -2,7 +2,7 @@ import { W, uid, save, getMap, getEntry, newEntry, TYPES } from '../store.js';
 import { ensureGovernment } from '../realms.js';
 import { isCelestial, ensureCosmosRoots, linkBodyMaps, kindOf as placeKind } from '../places.js';
 import { parentOf } from '../hierarchy.js';
-import { esc, query, go, toast, openModal, closeModal, promptDialog, pickFile, contextMenu, closeContextMenu } from '../util.js';
+import { esc, query, go, toast, openModal, closeModal, promptDialog, pickFile, contextMenu, closeContextMenu, cascadeMenu } from '../util.js';
 import { openGlobe } from './globe.js';
 import { randomSeed, ensureFonts, drawFrame, drawCompass, drawScaleBar, drawCartouche, chaikin } from '../gen/core.js';
 import { generateWorld, renderWorld, WORLD_DEFAULTS, WORLD_SIZES, worldUnits, worldFrameStyle, makeEditState, completeEdit, SHAPES, shapePreview, heightsFromImage, LAYERS, cloneEdit, applyBrush, drawEditPreview,
@@ -505,36 +505,8 @@ export function render(main) {
       ...(allTowns.length ? [allTowns.length === 1 ? allTowns[0] : { icon: '🏘️', label: 'Towns & cities', note: String(allTowns.length), sub: () => allTowns }] : []),
     ];
   }
-  // a cascading menu: hover (or tap) an entry with ▸ to open its list beside it; click a name to fly there
-  function openViewMenu(btn) {
-    closeViewMenu();
-    const levels = [];
-    const close = () => { levels.forEach(l => l.remove()); levels.length = 0; document.removeEventListener('pointerdown', outside, true); window.removeEventListener('keydown', esc2, true); };
-    const outside = e => { if (!levels.some(l => l.contains(e.target)) && e.target !== btn && !btn.contains(e.target)) close(); };
-    const esc2 = e => { if (e.key === 'Escape') close(); };
-    closeViewMenu.fn = close;
-    const show = (items, depth, anchor, side) => {
-      levels.splice(depth).forEach(l => l.remove());
-      const m = document.createElement('div'); m.className = 'view-menu';
-      m.innerHTML = items.map((it, i) => it.sep ? `<div class="vm-sep">${esc(it.sep)}</div>` : `<button class="vm-item" data-i="${i}"><span class="vm-ic">${it.icon || ''}</span><span class="vm-l">${esc(it.label)}</span>${it.note ? `<span class="vm-n">${esc(it.note)}</span>` : ''}${it.sub ? '<span class="vm-arrow">▸</span>' : ''}</button>`).join('');
-      document.body.append(m); levels[depth] = m;
-      const a = anchor.getBoundingClientRect(), mw = m.offsetWidth, mh = Math.min(m.scrollHeight, innerHeight - 20);
-      let left = side ? a.right - 2 : a.left, top = side ? a.top - 6 : a.bottom + 4;
-      if (side && left + mw > innerWidth - 8) left = a.left - mw + 2;
-      if (top + mh > innerHeight - 10) top = Math.max(10, innerHeight - 10 - mh);
-      Object.assign(m.style, { left: Math.max(8, left) + 'px', top: top + 'px', maxHeight: (innerHeight - 20) + 'px' });
-      let hoverT = 0;
-      const openSub = el => { const it = items[+el.dataset.i]; m.querySelectorAll('.vm-item.open').forEach(x => x.classList.remove('open')); levels.splice(depth + 1).forEach(l => l.remove()); if (it?.sub) { el.classList.add('open'); show(it.sub(), depth + 1, el, true); } };
-      m.addEventListener('pointerover', e => { const el = e.target.closest('.vm-item'); if (!el || el.classList.contains('open')) return; clearTimeout(hoverT); hoverT = setTimeout(() => openSub(el), 110); });
-      m.addEventListener('click', e => {
-        const el = e.target.closest('.vm-item'); if (!el) return; const it = items[+el.dataset.i];
-        if (it.act) { close(); it.act(); } else if (it.sub) openSub(el);
-      });
-    };
-    show(viewMenuItems(), 0, btn, false);
-    setTimeout(() => { document.addEventListener('pointerdown', outside, true); window.addEventListener('keydown', esc2, true); });
-  }
-  function closeViewMenu() { closeViewMenu.fn?.(); closeViewMenu.fn = null; }
+  function openViewMenu(btn) { closeViewMenu(); closeViewMenu.fn = cascadeMenu(btn, viewMenuItems()); }
+  function closeViewMenu() { const f = closeViewMenu.fn; closeViewMenu.fn = null; f?.(); }
   const viewHTML = () => memo.mode !== 'world' ? '' : `<label>Map view <span class="muted small">— jump the preview to a place</span></label>
       <div class="row" style="gap:6px"><button class="view-pick" id="vw-open" title="Whole world, a continent, a realm or a town — hover a name with ▸ for what's inside it"><span>${esc(memo.viewLabel || '🌍 Whole world')}</span><span class="muted">▾</span></button>
       <button class="shrink" id="vw-world" title="Show the whole world">🌍</button></div>`;

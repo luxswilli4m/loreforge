@@ -1,9 +1,10 @@
 import { createArtTool, artSVG, STAMP_DEFS } from './mapart.js';
 import { W, getMap, getEntry, uid, save, TYPES } from '../store.js';
-import { esc, openModal, closeModal, confirmDialog, pickFile, imageToDataURL, toast, go, query, typeColor, promptDialog, contextMenu, closeContextMenu } from '../util.js';
+import { esc, openModal, closeModal, confirmDialog, pickFile, imageToDataURL, toast, go, query, typeColor, promptDialog, contextMenu, closeContextMenu, cascadeMenu } from '../util.js';
 import { newEntryDialog } from './entries.js';
 import * as A from '../assets.js';
-import { placeOfMap } from '../hierarchy.js';
+import { placeOfMap, ancestorsOf } from '../hierarchy.js';
+import { kindOf, kindIcon, isCelestial } from '../places.js';
 
 const SVGNS = 'http://www.w3.org/2000/svg';
 const PIN_COLORS = ['#d4a24c', '#e07a5f', '#5fa8d3', '#c77dff', '#81b29a', '#e9c46a', '#ffffff'];
@@ -84,6 +85,7 @@ export function renderMap(main, id) {
           <button data-mode="calibrate" title="Set the map scale">📐 Set scale</button>
           <button data-mode="draw" title="Draw, write and place symbols on the map">🖌️ Draw</button>
           <button id="fit" title="Fit map to view">⤢</button>
+          <button id="mv-open" class="view-pick map-view-pick" title="Jump to a continent, realm, town or any pinned place — hover a name with ▸ for what's inside it"><span>🌍 Whole map</span><span class="muted">▾</span></button>
         </div>
         <svg id="svg">${STAMP_DEFS}<g id="vp"><image ${A.href(m.image)} width="${m.w}" height="${m.h}"/><g id="art">${artSVG(m)}</g><g id="overlay"></g><g id="pins"></g></g></svg>
         <div class="map-info hidden" id="info"></div>
@@ -115,6 +117,89 @@ export function renderMap(main, id) {
     view.k = Math.max(view.k, Math.min(r.width / m.w, r.height / m.h) * 2);
     view.x = r.width / 2 - x * view.k; view.y = r.height / 2 - y * view.k; apply();
   };
+  // ---------- map view: fly to a region (worked out from the World Web) or a single pin ----------
+  let animT = 0, viewLabel = '';
+  const setLabel = t => { viewLabel = t; const sp = main.querySelector('#mv-open span'); if (sp) sp.textContent = t || '🌍 Whole map'; };
+  function flyTo(x0, y0, x1, y1) {
+    const r = stage.getBoundingClientRect(), minW = m.w / 6, minH = m.h / 6;
+    if (x1 - x0 < minW) { const c = (x0 + x1) / 2; x0 = c - minW / 2; x1 = c + minW / 2; }
+    if (y1 - y0 < minH) { const c = (y0 + y1) / 2; y0 = c - minH / 2; y1 = c + minH / 2; }
+    const px = (x1 - x0) * 0.12, py = (y1 - y0) * 0.12; x0 -= px; x1 += px; y0 -= py; y1 += py;
+    const k = Math.min(r.width / (x1 - x0), r.height / (y1 - y0));
+    const to = { k, x: r.width / 2 - (x0 + x1) / 2 * k, y: r.height / 2 - (y0 + y1) / 2 * k }, from = { ...view }, t0 = performance.now();
+    cancelAnimationFrame(animT);
+    const step = now => { const t = Math.min(1, (now - t0) / 420), e = 1 - (1 - t) ** 3;
+      // zoom in log space so it doesn't lurch
+      view.k = Math.exp(Math.log(from.k) + (Math.log(to.k) - Math.log(from.k)) * e);
+      const cx = (r.width / 2 - from.x) / from.k + ((r.width / 2 - to.x) / to.k - (r.width / 2 - from.x) / from.k) * e, cy = (r.height / 2 - from.y) / from.k + ((r.height / 2 - to.y) / to.k - (r.height / 2 - from.y) / from.k) * e;
+      view.x = r.width / 2 - cx * view.k; view.y = r.height / 2 - cy * view.k; apply();
+      if (t < 1) animT = requestAnimationFrame(step); };
+    animT = requestAnimationFrame(step);
+  }
+  function pulse(x, y) {
+    const c = document.createElementNS(SVGNS, 'circle'); c.setAttribute('class', 'map-pulse'); c.setAttribute('cx', x); c.setAttribute('cy', y);
+    c.setAttribute('r', 22 / view.k); c.setAttribute('stroke-width', 3 / view.k); vp.append(c); setTimeout(() => c.remove(), 2400);
+  }
+  const SETTLE = /town|city|village|capital|port|hamlet|settlement|fort|keep|citadel/i;
+  // regions come from the World Web: everything a pinned place sits inside, below the place this map shows
+  function regionTree() {
+    const root = placeOfMap(m.id), nodes = new Map(), tops = [], leaves = [];
+    const nodeOf = e => { if (!nodes.has(e.id)) nodes.set(e.id, { e, kids: [], pins: [], own: null }); return nodes.get(e.id); };
+    for (const p of m.pins) {
+      const ent = getEntry(p.entryId);
+      leaves.push({ p, ent, name: p.label || ent?.name || 'Pin' });
+      if (!ent) continue;
+      let chainE = ancestorsOf(ent);
+      const ri = root ? chainE.findIndex(a => a.id === root) : -1;
+      chainE = (ri >= 0 ? chainE.slice(ri + 1) : chainE).filter(a => !isCelestial(a) && a.type === 'location');
+      let parent = null;
+      for (const a of chainE) {
+        const n = nodeOf(a);
+        if (parent) { if (!parent.kids.includes(n)) parent.kids.push(n); } else if (!tops.includes(n)) tops.push(n);
+        parent = n;
+      }
+      if (nodes.has(ent.id)) nodes.get(ent.id).own = p;
+      else if (parent) parent.pins.push({ p, ent });
+    }
+    // a pinned place that turned out to be a region (a realm with its own pin) keeps its spot
+    for (const n of nodes.values()) if (!n.own) n.own = m.pins.find(p => p.entryId === n.e.id) || null;
+    const box = n => { const pts = []; const walk = k => { if (k.own) pts.push(k.own); k.pins.forEach(q => pts.push(q.p)); k.kids.forEach(walk); }; walk(n);
+      return pts.length ? [Math.min(...pts.map(q => q.x)), Math.min(...pts.map(q => q.y)), Math.max(...pts.map(q => q.x)), Math.max(...pts.map(q => q.y))] : null; };
+    return { tops, leaves, box };
+  }
+  function viewItems() {
+    const { tops, leaves, box } = regionTree();
+    const pinItem = ({ p, ent, name }) => ({ icon: ent ? (ent.type === 'location' ? kindIcon(ent) : TYPES[ent.type]?.icon || '📍') : '📍', label: name || p.label || ent?.name || 'Pin', note: ent && ent.type === 'location' ? kindOf(ent) : ent ? TYPES[ent.type]?.label : '',
+      act: () => { flyTo(p.x, p.y, p.x, p.y); setLabel(`${kindIcon(ent || {})} ${name || ent?.name || p.label}`); setTimeout(() => pulse(p.x, p.y), 430); } });
+    const sortPins = arr => arr.sort((a, b) => (SETTLE.test(kindOf(b.ent)) - SETTLE.test(kindOf(a.ent))) || (/capital/i.test(kindOf(b.ent)) - /capital/i.test(kindOf(a.ent))) || (a.name || a.ent?.name || '').localeCompare(b.name || b.ent?.name || ''));
+    const plural = k => !k ? 'Places' : /y$/i.test(k) ? k.slice(0, -1) + 'ies' : /s$/i.test(k) ? k : k + 's';
+    const grouped = list => { // group regions by kind, e.g. Continents, Realms
+      const by = new Map(); for (const n of list) { const k0 = kindOf(n.e) || 'Region', k = /continent|island/i.test(k0) ? 'Continents & islands' : k0; if (!by.has(k)) by.set(k, []); by.get(k).push(n); }
+      return by;
+    };
+    const regionItem = n => {
+      const b = box(n); if (!b) return null;
+      const allPins = []; const walk = k => { k.pins.forEach(q => allPins.push({ ...q, name: q.p.label || q.ent?.name })); k.kids.forEach(kk => { if (kk.own) allPins.push({ p: kk.own, ent: kk.e, name: kk.e.name }); walk(kk); }); }; walk(n);
+      const kidsBy = grouped(n.kids.filter(k => box(k)));
+      return { icon: kindIcon(n.e), label: n.e.name, note: kindOf(n.e), act: () => { flyTo(...b); setLabel(`${kindIcon(n.e)} ${n.e.name}`); },
+        sub: () => [{ icon: kindIcon(n.e), label: `All of ${n.e.name}`, act: () => { flyTo(...b); setLabel(`${kindIcon(n.e)} ${n.e.name}`); } },
+          ...[...kidsBy].flatMap(([k, ns]) => [{ sep: plural(k) }, ...ns.map(regionItem).filter(Boolean)]),
+          ...(allPins.length ? [{ sep: allPins.some(q => SETTLE.test(kindOf(q.ent))) ? 'Towns, cities & places' : 'Places' }, ...sortPins(allPins).map(pinItem)] : [])] };
+    };
+    const topBy = grouped(tops.filter(n => box(n)));
+    const settlements = sortPins(leaves.filter(l => SETTLE.test(kindOf(l.ent))));
+    const others = sortPins(leaves.filter(l => !SETTLE.test(kindOf(l.ent))));
+    const groupItem = (icon, label, arr) => arr.length === 1 ? arr[0] : { icon, label, note: String(arr.length), sub: () => arr };
+    return [
+      { icon: '🌍', label: 'Whole map', act: () => { fit(); setLabel(''); } },
+      ...[...topBy].map(([k, ns]) => { const items = ns.map(regionItem).filter(Boolean); return items.length === 1 ? items[0] : { icon: kindIcon(ns[0].e), label: plural(k), note: String(items.length), sub: () => items }; }),
+      ...(settlements.length ? [groupItem('🏘️', 'Towns & cities', settlements.map(pinItem))] : []),
+      ...(others.length ? [groupItem('📍', settlements.length ? 'Other pins' : 'Pins', others.map(pinItem))] : []),
+    ];
+  }
+  let closeMenu = null;
+  main.querySelector('#mv-open').onclick = e => { closeMenu?.(); closeMenu = cascadeMenu(e.currentTarget, viewItems()); };
+
   const toMap = ev => {
     const r = svg.getBoundingClientRect();
     return { x: (ev.clientX - r.left - view.x) / view.k, y: (ev.clientY - r.top - view.y) / view.k };
@@ -307,7 +392,7 @@ export function renderMap(main, id) {
     if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
     if (!drag.moved) return;
     if (drag.pin) { const pt = toMap(ev); drag.pin.x = pt.x; drag.pin.y = pt.y; drawPins(); }
-    else { stage.classList.add('dragging'); view.x = drag.vx + dx; view.y = drag.vy + dy; apply(); }
+    else { stage.classList.add('dragging'); view.x = drag.vx + dx; view.y = drag.vy + dy; apply(); if (viewLabel !== '🔍 Custom view') setLabel('🔍 Custom view'); }
   });
   svg.addEventListener('pointerup', ev => {
     if (drawing) { drawing = false; getArt().up(ev); return; }
@@ -410,11 +495,11 @@ export function renderMap(main, id) {
     const nk = Math.min(20, Math.max(0.05, view.k * f));
     view.x = mx - (mx - view.x) * (nk / view.k);
     view.y = my - (my - view.y) * (nk / view.k);
-    view.k = nk; apply();
+    view.k = nk; apply(); if (viewLabel !== '🔍 Custom view') setLabel('🔍 Custom view');
   }, { passive: false });
 
   main.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => setMode(mode === b.dataset.mode ? 'pan' : b.dataset.mode));
-  main.querySelector('#fit').onclick = fit;
+  main.querySelector('#fit').onclick = () => { fit(); setLabel(''); };
   const typing = () => /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
   const onKeyUp = e => { if (e.code === 'Space') { spaceDown = false; stage.classList.remove('space-pan'); } };
   const onKey = e => {

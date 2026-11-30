@@ -1246,3 +1246,6 @@ body.player-view #main-wrap { grid-column: 1 / -1; }
 .view-menu .vm-sep:first-child { border-top: 0; margin-top: 0; }
 .view-pulse { position: absolute; border: 3px solid #e0533c; border-radius: 50%; pointer-events: none; animation: viewPulse 1.2s ease-out 2; box-sizing: border-box; z-index: 6; }
 @keyframes viewPulse { 0% { transform: scale(.4); opacity: 1; } 100% { transform: scale(1.8); opacity: 0; } }
+.map-view-pick { max-width: 260px; gap: 8px; }
+.map-pulse { fill: none; stroke: #e0533c; animation: mapPulse 1.2s ease-out 2; transform-box: fill-box; transform-origin: center; pointer-events: none; }
+@keyframes mapPulse { 0% { transform: scale(.4); opacity: 1; } 100% { transform: scale(1.8); opacity: 0; } }
