@@ -1374,3 +1374,5 @@ body.player-view #main-wrap { grid-column: 1 / -1; }
 .sc-help { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 6px 18px; max-height: 64vh; overflow-y: auto; }
 .sc-help h4 { margin: 8px 0 4px; }
 .ctx-hic .ic-img { width: 1em; height: 1em; }
+
+.wp-sep{display:block;height:1px;background:var(--line,rgba(255,255,255,.12));margin:6px 4px}

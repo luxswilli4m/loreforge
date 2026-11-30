@@ -1,5 +1,5 @@
 // World Web: an interactive relationship map of every entry, with right-click tools.
-import { W, TYPES, mentionsIn, getEntry, getMap, newEntry, deleteEntry, save, uid } from '../store.js';
+import { W, TYPES, recordKinds, mentionsIn, getEntry, getMap, newEntry, deleteEntry, save, uid } from '../store.js';
 import { esc, query, go, rerender, toast, openModal, closeModal, confirmDialog, promptDialog, contextMenu, closeContextMenu, editorHTML, attachEditor, REL_SUGGESTIONS, typeColor, sliderHTML, bindSlider, pct } from '../util.js';
 import { renderTree } from './placetree.js';
 import { categoryEditItems } from './entries.js';
@@ -8,7 +8,7 @@ import { REL_KINDS, relKind, relColor, familyLink, parentOf, mapHref, relKindPic
 const hidden = new Set();
 let showMentions = true;
 // web settings kept between visits
-const opt = { masters: true, nest: true, rel: 'all', mode: 'web', famFocus: '', depth: 99 };
+const opt = { records: true, masters: true, nest: true, rel: 'all', mode: 'web', famFocus: '', depth: 99 };
 let maxLvl = 1; // the deepest level of sub-nodes in the current web
 // level 1 is the world and its master nodes; level 2 the entries on them; level 3 what sits inside those, and so on
 const lvlOff = () => opt.masters && opt.mode !== 'family' ? 1 : 0;
@@ -147,12 +147,32 @@ export function addNoteDialog(ent, onDone) {
 
 // ---------- the web ----------
 const ROOT = '__root', TN = t => '__t:' + t;
+// the other records (journals, quests, sessions, maps, timeline events, library) sit in the web like categories too
+let RKc = null;
+const RK = () => RKc || (RKc = recordKinds());
+const CAT = t => TYPES[t] || RK()[t];
+const isRec = t => !TYPES[t] && !!RK()[t];
+function recordItems() {
+  const w = W(), out = [];
+  const add = (kind, id, name, href, text, extra = []) => {
+    const refs = new Set([...mentionsIn(text || ''), ...extra].filter(x => x && getEntry(x)));
+    out.push({ id: `r:${kind}:${id}`, type: kind, name: name || 'Untitled', rec: true, href, refs, body: '', summary: '' });
+  };
+  for (const j of w.journals || []) add('journal', j.id, j.title, `#/journal/${j.id}`, j.body);
+  for (const q of w.quests || []) add('quest', q.id, q.title, `#/quest/${q.id}`, [q.giver, q.summary, q.desc, ...(q.objectives || []).map(o => o.text)].join(' '));
+  for (const x of w.sessions || []) add('session', x.id, `Session ${x.number}: ${x.title}`, `#/session/${x.id}`, [x.notes, x.recap, ...(x.beats || []).map(b => b.text)].join(' '));
+  for (const m of (w.maps || []).filter(m => !m.layerOf)) add('map', m.id, m.name, `#/map/${m.id}`, '', [...(m.pins || []).map(p => p.entryId), ...w.entries.filter(e => e.mapId === m.id).map(e => e.id)]);
+  for (const ev of w.events || []) add('event', ev.id, ev.title, '#/timeline', ev.desc, ev.entryIds || []);
+  for (const d of w.library || []) add('doc', d.id, d.name, `#/doc/${d.id}`, '');
+  return out;
+}
 const showWord = v => v >= 1.5 ? 'early' : v <= 0.7 ? 'late' : 'normal';
 const iconImgs = new Map();
 let iconLoaded = 0;
 const iconImg = src => { if (!iconImgs.has(src)) { const im = new Image(); im.onload = () => { iconLoaded++; }; im.src = src; iconImgs.set(src, im); } return iconImgs.get(src); };
 
 export function render(main) {
+  RKc = null;
   const w = W();
   loadPrefs();
   const focusQ = query().focus;
@@ -184,7 +204,7 @@ export function render(main) {
             <button class="icon small" id="wp-mini" title="${opt.panel === 'mini' ? 'Expand the filters' : 'Shrink to icons'}">${opt.panel === 'mini' ? '⇥' : '⇤'}</button>
             <button class="icon small wp-lab" id="wp-close" title="Hide the filters">✕</button></div>
           <div class="wp-scroll">
-            ${sec('types', 'Entry types', `<div class="wp-list">${Object.entries(TYPES).map(([k, t]) => `<button class="chip ${hidden.has(k) ? '' : 'on'}" style="--tc:${t.color}" data-type="${k}" title="${t.plural} — click to show or hide, right-click for more"><span class="wp-ic">${t.ih}</span><span class="wp-lab">${t.plural}</span></button>`).join('')}
+            ${sec('types', 'Entry types', `<div class="wp-list">${[...Object.entries(TYPES), ...Object.entries(RK()).map(([k, t]) => [k, t, true])].map(([k, t, rec], i, all) => `${rec && !all[i - 1]?.[2] ? '<span class="wp-sep" title="Other records — show when “Other records” is on"></span>' : ''}<button class="chip ${hidden.has(k) ? '' : 'on'}" style="--tc:${t.color}" data-type="${k}" title="${t.plural} — click to show or hide, right-click for more"><span class="wp-ic">${t.ih}</span><span class="wp-lab">${t.plural}</span></button>`).join('')}
               <button class="wp-edit" id="wp-cats" title="Edit the categories: rename, change icons and colours, add or remove types"><span class="wp-ic">✏️</span><span class="wp-lab">Edit categories…</span></button></div>`)}
             <div id="wopts"></div>
             ${sec('key', 'Key & tips', '<div id="legend" class="wp-legend"></div>')}
@@ -219,7 +239,8 @@ export function render(main) {
     const tog = (k, on, label, tip) => `<button class="wp-toggle ${on ? 'on' : ''}" data-o="${k}" title="${label.replace(/^\S+ /, '')}: ${tip}"><span class="wp-sw"></span><span class="wp-lab">${label}</span></button>`;
     wopts.innerHTML = sec('show', 'Show', `${tog('masters', opt.masters, '◎ Master nodes', 'A centre node for the world, a node for each entry type, and every entry hanging off its type')}
         ${tog('nest', opt.nest, '⤷ Places inside places', 'Towns inside realms, realms inside planets… as sub-nodes')}
-        ${tog('mentions', showMentions, '@ Mentions', 'Dashed lines wherever one entry mentions another')}`)
+        ${tog('mentions', showMentions, '@ Mentions', 'Dashed lines wherever one entry mentions another')}
+        ${tog('records', opt.records !== false, '🗂️ Other records', 'Journals, quests, sessions, maps, timeline events and library documents, each linked to the entries it mentions')}`)
       + sec('levels', 'Levels', `<div class="depth-ctl" title="How many levels of sub-nodes to show (towns inside realms inside planets…)">
         <button class="icon small" id="dminus" title="Show one level less">−</button><b id="depthv"></b><button class="icon small" id="dplus" title="Show one level more">+</button></div>
         <select id="djump" title="Jump straight to a level" style="margin-top:6px"></select>`)
@@ -233,7 +254,7 @@ export function render(main) {
       + sec('rels', 'Relationships', `<button class="icon small wp-expand wp-mini-only" title="Relationships — open the filters to choose">🔗</button><select id="relf">${relOpts.map(([k, l]) => `<option value="${k}" ${opt.rel === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`);
     wopts.querySelectorAll('[data-o]').forEach(b => b.onclick = () => {
       const k = b.dataset.o;
-      if (k === 'mentions') showMentions = !showMentions; else if (k === 'slices') opt.slices = opt.slices === false; else opt[k] = !opt[k];
+      if (k === 'mentions') showMentions = !showMentions; else if (k === 'slices') opt.slices = opt.slices === false; else if (k === 'records') opt.records = opt.records === false; else opt[k] = !opt[k];
       drawOpts(); rebuild(); alpha = 1;
     });
     wopts.querySelector('#relf').onchange = e => { opt.rel = e.target.value; rebuild(); alpha = 1; };
@@ -348,7 +369,10 @@ export function render(main) {
   function rebuild() {
     savePrefs();
     if (opt.mode === 'family') { buildFamily(); drawLegend(); drawCard(); return; }
-    const ents = W().entries.filter(e => !hidden.has(e.type));
+    RKc = null;
+    const recs = opt.records !== false ? recordItems().filter(r => !hidden.has(r.type)) : [];
+    const recKinds = new Set(recs.map(r => r.type));
+    const ents = [...W().entries.filter(e => !hidden.has(e.type)), ...recs];
     const vis = new Set(ents.map(e => e.id));
     // which relationships are shown
     const relShown = r => opt.rel !== 'none' && (opt.rel === 'all' || relKind(r) === opt.rel);
@@ -362,7 +386,8 @@ export function render(main) {
       else if (opt.masters) parent[e.id] = TN(e.type);
     }
     // every category gets its master node, even before it has entries (right-click it to add the first)
-    const types = Object.keys(TYPES).filter(t => !hidden.has(t));
+    // record kinds only get a master node when they have something in them (like the World Bible's bar)
+    const types = [...Object.keys(TYPES), ...Object.keys(RK()).filter(k => recKinds.has(k))].filter(t => !hidden.has(t));
     if (opt.masters) for (const t of types) parent[TN(t)] = ROOT;
     kidsOf = {};
     for (const [c, p] of Object.entries(parent)) (kidsOf[p] = kidsOf[p] || []).push(c);
@@ -387,7 +412,7 @@ export function render(main) {
         if (folded(TN(t))) return;
         let st = live.get(TN(t));
         if (!st) { const a = i / types.length * Math.PI * 2 - Math.PI / 2; st = { x: Math.cos(a) * 320, y: Math.sin(a) * 320, vx: 0, vy: 0 }; live.set(TN(t), st); }
-        nodes.push(Object.assign(st, { id: TN(t), virt: 'type', type: t, name: TYPES[t].plural, deg: 0, fixed: false }));
+        nodes.push(Object.assign(st, { id: TN(t), virt: 'type', type: t, name: CAT(t).plural, deg: 0, fixed: false }));
       });
     }
     byId = Object.fromEntries(nodes.map(n => [n.id, n]));
@@ -430,6 +455,11 @@ export function render(main) {
       for (const id of mentionsIn(e.body + ' ' + e.summary)) {
         if (id !== e.id && byId[id] && !seen.has(e.id + id)) { links.push({ s: byId[e.id], t: byId[id], rel: null }); seen.add(e.id + id); seen.add(id + e.id); }
       }
+    }
+    // records link to the entries they mention, pin or involve
+    for (const r of recs) {
+      if (!byId[r.id]) continue;
+      for (const id of r.refs) if (byId[id] && !seen.has(r.id + id)) { links.push({ s: byId[r.id], t: byId[id], rel: null, rec: true }); seen.add(r.id + id); seen.add(id + r.id); }
     }
     drawStamp++;
     for (const l of [...links, ...tree]) { l.s.deg++; l.t.deg++; }
@@ -571,7 +601,7 @@ export function render(main) {
   }
 
   const neighbours = id => { const s = new Set([id]); for (const l of [...links, ...tree]) { if (l.s.id === id) s.add(l.t.id); if (l.t.id === id) s.add(l.s.id); } return s; };
-  const nodeColor = n => n.virt === 'root' ? accent() : TYPES[n.type]?.hex || '#aaa';
+  const nodeColor = n => n.virt === 'root' ? accent() : CAT(n.type)?.hex || '#aaa';
 
   function arrow(x, y, ux, uy, size) { ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - ux * size - uy * size * 0.5, y - uy * size + ux * size * 0.5); ctx.lineTo(x - ux * size + uy * size * 0.5, y - uy * size - ux * size * 0.5); ctx.closePath(); ctx.fill(); }
 
@@ -594,7 +624,7 @@ export function render(main) {
       if (lineOut(l.s, l.t)) continue;
       const active = focus && (l.s.id === focus || l.t.id === focus);
       ctx.globalAlpha = focus && !active ? 0.08 : l.master ? 0.32 : 0.55;
-      ctx.strokeStyle = l.master ? (l.t.virt === 'root' ? ACC : TYPES[l.s.type]?.hex || '#8a90a8') : TYPES[l.s.type]?.hex || '#8a90a8';
+      ctx.strokeStyle = l.master ? (l.t.virt === 'root' ? ACC : CAT(l.s.type)?.hex || '#8a90a8') : CAT(l.s.type)?.hex || '#8a90a8';
       ctx.lineWidth = (l.t.virt === 'root' ? 4 : l.master ? 1.4 : 2.4) / sk;
       ctx.setLineDash([]);
       ctx.beginPath(); ctx.moveTo(l.s.x, l.s.y); ctx.lineTo(l.t.x, l.t.y); ctx.stroke();
@@ -644,9 +674,9 @@ export function render(main) {
         ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, Math.PI * 2); ctx.fillStyle = HALO; ctx.fill();
         ctx.lineWidth = 3; ctx.strokeStyle = col; ctx.stroke();
         ctx.font = `${n.virt === 'root' ? 28 : 20}px "Segoe UI Emoji","Apple Color Emoji",sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        const pic = n.virt === 'type' && TYPES[n.type]?.img ? iconImg(TYPES[n.type].img) : null;
+        const pic = n.virt === 'type' && CAT(n.type)?.img ? iconImg(CAT(n.type).img) : null;
         if (pic?.complete && pic.naturalWidth) { const s2 = r * 1.25; ctx.save(); ctx.beginPath(); ctx.arc(n.x, n.y, r - 2, 0, Math.PI * 2); ctx.clip(); ctx.drawImage(pic, n.x - s2 / 2, n.y - s2 / 2, s2, s2); ctx.restore(); }
-        else { ctx.fillStyle = TEXT; ctx.fillText(n.virt === 'root' ? '🌍' : TYPES[n.type].icon, n.x, n.y + 1); }
+        else { ctx.fillStyle = TEXT; ctx.fillText(n.virt === 'root' ? '🌍' : CAT(n.type).icon, n.x, n.y + 1); }
         ctx.textBaseline = 'alphabetic';
       } else {
         ctx.fillStyle = col;
@@ -871,7 +901,7 @@ export function render(main) {
   function center(n) { view.x = W_ / 2 - n.x * view.k; view.y = H_ / 2 - n.y * view.k; }
 
   function startLink(from) {
-    if (!from || from.virt) return;
+    if (!from || from.virt || from.e?.rec) return;
     linkMode = { from, x: from.x, y: from.y };
     hint.textContent = `Click another node to connect it to ${from.name} · Esc to cancel`;
     hint.classList.remove('hidden');
@@ -905,18 +935,19 @@ export function render(main) {
   const editCategories = async () => { const { categoriesDialog } = await import('./entries.js'); categoriesDialog(() => render(main)); };
   const syncChips = () => main.querySelectorAll('[data-type]').forEach(b => b.classList.toggle('on', !hidden.has(b.dataset.type)));
   function typeMenu(type, x, y, at) {
-    const t = TYPES[type]; if (!t) return;
-    const node = byId[TN(type)], off = hidden.has(type);
+    const t = CAT(type); if (!t) return;
+    const rec = isRec(type), node = byId[TN(type)], off = hidden.has(type);
     const centre = () => { const r = stage.getBoundingClientRect(); return toWorld(r.left + r.width / 2, r.top + r.height / 2); };
     contextMenu(x, y, [
       { header: t.plural, headIcon: t.ih },
       ...(node ? [{ icon: collapsed.has(node.id) ? '⊕' : '⊖', label: collapsed.has(node.id) ? 'Unfold' : 'Fold away its entries', action: () => toggleFold(node.id) }] : []),
       ...(node?.vk ? [{ icon: '↔', label: `Spread of its ${node.vk} entries…`, action: () => nodeSpreadPop(node, x, y) }] : []),
       { icon: '📚', label: `Open ${t.plural} in the World Bible`, action: () => go(`#/entries/${type}`) },
-      { icon: '＋', label: `New ${t.label.toLowerCase()}…`, action: () => { if (off) { hidden.delete(type); syncChips(); } newHere(at || centre(), type); } },
+      rec ? { icon: '↗', label: `Go to ${t.plural}`, action: () => go(t.href) }
+        : { icon: '＋', label: `New ${t.label.toLowerCase()}…`, action: () => { if (off) { hidden.delete(type); syncChips(); } newHere(at || centre(), type); } },
       off ? { icon: '👁️', label: `Show ${t.plural}`, action: () => { hidden.delete(type); syncChips(); savePrefs(); rebuild(); alpha = Math.max(alpha, 0.6); } }
         : { icon: '🙈', label: `Hide ${t.plural}`, action: () => { hidden.add(type); syncChips(); savePrefs(); rebuild(); } },
-      { icon: '🎯', label: `Show only ${t.plural}`, action: () => { hidden.clear(); for (const k of Object.keys(TYPES)) if (k !== type) hidden.add(k); syncChips(); savePrefs(); rebuild(); alpha = 1; } },
+      { icon: '🎯', label: `Show only ${t.plural}`, action: () => { hidden.clear(); for (const k of [...Object.keys(TYPES), ...Object.keys(RK())]) if (k !== type) hidden.add(k); syncChips(); savePrefs(); rebuild(); alpha = 1; } },
       ...(hidden.size ? [{ icon: '👁️', label: 'Show every type', action: () => { hidden.clear(); syncChips(); savePrefs(); rebuild(); alpha = 1; } }] : []),
       '-',
       ...categoryEditItems(type, x, y, document.elementFromPoint(x, y) || stage, () => render(main), promptDialog),
@@ -924,6 +955,15 @@ export function render(main) {
   }
   function nodeMenu(n, x, y) {
     if (n.virt) return masterMenu(n, x, y);
+    if (n.e?.rec) {
+      const t = CAT(n.type);
+      return contextMenu(x, y, [
+        { header: n.name, headIcon: t?.ih },
+        { icon: '📖', label: `Open this ${(t?.label || 'record').toLowerCase()}`, action: () => go(n.e.href) },
+        ...(n.vk ? [{ icon: '↔', label: 'Spread of its sub-nodes…', action: () => nodeSpreadPop(n, x, y) }] : []),
+        { icon: '🙈', label: `Hide ${t?.plural || 'these'}`, action: () => { hidden.add(n.type); syncChips(); savePrefs(); rebuild(); } },
+      ]);
+    }
     const e = n.e, mh = mapHref(e);
     contextMenu(x, y, [
       { header: e.name },
@@ -1063,7 +1103,7 @@ export function render(main) {
     if (linkMode) {
       const t = hitNode(p);
       const from = linkMode.from;
-      if (t && t !== from && !t.virt) { endLink(); connectDialog(from.id, t.id, rebuild); }
+      if (t && t !== from && !t.virt && !t.e?.rec) { endLink(); connectDialog(from.id, t.id, rebuild); }
       else if (shiftLink || (!t && !moved)) { if (shiftLink) endLink(); }
       shiftLink = false;
       return;
@@ -1072,7 +1112,7 @@ export function render(main) {
       const n = dragNode; dragNode = null;
       if (moved) savePin(n);
       else if (n.virt) { /* master nodes: double-click folds */ }
-      else if (ev.ctrlKey || ev.metaKey) { const a = document.createElement('a'); a.href = `#/entry/${n.id}`; document.body.appendChild(a); a.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true })); a.remove(); }
+      else if (ev.ctrlKey || ev.metaKey) { const a = document.createElement('a'); a.href = n.e?.rec ? n.e.href : `#/entry/${n.id}`; document.body.appendChild(a); a.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true })); a.remove(); }
       else { selected = selected === n.id ? null : n.id; drawCard(); }
       return;
     }
@@ -1085,6 +1125,7 @@ export function render(main) {
     const n = hitNode(p); if (!n) return;
     if (n.desc || (kidsOf[n.id] || []).length) { toggleFold(n.id); return; }
     if (n.virt) { if (n.virt === 'root') go('#/'); return; }
+    if (n.e?.rec) { go(n.e.href); return; }
     const mh = mapHref(n.e);
     go(mh || `#/entry/${n.id}`);
   });
