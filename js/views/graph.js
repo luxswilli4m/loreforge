@@ -405,6 +405,10 @@ export function render(main) {
       }
     }
     for (const l of [...links, ...tree]) { l.s.deg++; l.t.deg++; }
+    // how many sub-nodes each node is showing: big families get a wider ring, and sit further from their own parent
+    for (const n of nodes) n.vk = 0;
+    for (const l of tree) l.t.vk++;
+    for (const l of tree) l.s.sib = l.t.vk;
     alpha = Math.max(alpha, 0.5);
     drawLegend(); drawCard();
   }
@@ -436,14 +440,17 @@ export function render(main) {
           if (d2 > 640000) continue;
           if (d2 < 1) { dx = Math.random() - 0.5; dy = Math.random() - 0.5; }
           d2 = Math.max(d2, 400);
-          const big = (a.virt ? 3 : 1) * (b.virt ? 3 : 1);
+          const big = (a.virt ? 3 : 1 + Math.min(2, (a.vk || 0) / 12)) * (b.virt ? 3 : 1 + Math.min(2, (b.vk || 0) / 12));
           const f = 5200 * Math.min(big, 4) / d2 * alpha, d = Math.sqrt(d2);
           dx /= d; dy /= d;
           a.vx -= dx * f; a.vy -= dy * f; b.vx += dx * f; b.vy += dy * f;
         }
       }
       for (const l of tree) {
-        const rest = l.t.virt === 'root' ? 300 : l.t.virt === 'type' ? 110 + Math.min(120, Math.sqrt(kidsOf[l.t.id]?.length || 1) * 14) : 70 + Math.min(90, Math.sqrt(kidsOf[l.t.id]?.length || 1) * 10);
+        // the ring a node's children sit on grows with how many there are (room for each label around it),
+        // and a node with a big ring of its own is pushed further out from its parent so the rings don't collide
+        const ring = n => n.virt === 'root' ? 240 : Math.max(n.virt === 'type' ? 110 : 70, (n.vk || 0) * 30 / (2 * Math.PI) + 40);
+        const rest = ring(l.t) + (l.s.vk ? ring(l.s) * 0.85 : 0);
         const dx = l.t.x - l.s.x, dy = l.t.y - l.s.y, d = Math.hypot(dx, dy) || 1;
         const f = (d - rest) / d * 0.06 * alpha;
         l.s.vx += dx * f; l.s.vy += dy * f; l.t.vx -= dx * f * 0.4; l.t.vy -= dy * f * 0.4;
@@ -548,8 +555,15 @@ export function render(main) {
         ctx.fillStyle = accent(); ctx.beginPath(); ctx.roundRect(bx - tw / 2, by - 9 / sk, tw, 18 / sk, 9 / sk); ctx.fill();
         ctx.fillStyle = '#1b1408'; ctx.textAlign = 'center'; ctx.fillText(txt, bx, by + 4 / sk);
       }
-      const big = n.virt === 'root' ? 15 : n.virt === 'type' ? 13.5 : 12.5;
-      ctx.font = `${n.virt || n === hover || n.id === selected ? 700 : 500} ${big / sk}px Inter, sans-serif`;
+      let big = n.virt === 'root' ? 15 : n.virt === 'type' ? 13.5 : 12.5;
+      // a name in a crowded ring starts smaller and grows back to full size as you zoom in; tiny ones wait until you do
+      const focusN = n === hover || n.id === selected;
+      if (!n.virt && !focusN && (n.sib || 0) > 10) {
+        const f = Math.min(1, Math.max(0.55, 10 / n.sib * 1.6) * Math.max(1, view.k));
+        big *= f;
+        if (big * Math.min(1, sk) < 4.5) { continue; }
+      }
+      ctx.font = `${n.virt || focusN ? 700 : 500} ${big / sk}px Inter, sans-serif`;
       ctx.textAlign = 'center';
       const ty = n.y + r + (n.virt ? 20 : 14) / sk;
       const label = n.virt === 'type' ? `${n.name} · ${n.total}` : n.name;
