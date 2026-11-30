@@ -2,7 +2,7 @@ import { W, uid, save, getMap, getEntry, newEntry, TYPES } from '../store.js';
 import { ensureGovernment } from '../realms.js';
 import { isCelestial, ensureCosmosRoots, linkBodyMaps, kindOf as placeKind } from '../places.js';
 import { parentOf } from '../hierarchy.js';
-import { esc, query, go, toast, openModal, closeModal, promptDialog, pickFile, contextMenu, closeContextMenu, cascadeMenu } from '../util.js';
+import { esc, query, go, toast, openModal, closeModal, promptDialog, pickFile, contextMenu, closeContextMenu, cascadeMenu, sliderHTML, pct } from '../util.js';
 import { openGlobe } from './globe.js';
 import { randomSeed, ensureFonts, drawFrame, drawCompass, drawScaleBar, drawCartouche, chaikin } from '../gen/core.js';
 import { generateWorld, renderWorld, WORLD_DEFAULTS, WORLD_SIZES, worldUnits, worldFrameStyle, makeEditState, completeEdit, SHAPES, shapePreview, heightsFromImage, LAYERS, cloneEdit, applyBrush, drawEditPreview,
@@ -616,7 +616,7 @@ export function render(main) {
   }
   const applyRefs = () => { const r = memo.refOp || { orig: 0, trace: 0 }; refImg.style.display = refTrace.style.display = memo.traceFrom ? '' : 'none'; refImg.style.opacity = r.orig; refTrace.style.opacity = r.trace; };
   const refHTML = () => memo.mode !== 'world' || !memo.traceFrom ? '' : `<div class="ref-box"><div class="tg-label">Reference — fade in to compare</div>
-      ${[['orig', '🖼️ Original'], ['trace', '🧭 Trace']].map(([k, l]) => `<div class="ly-row"><span class="ly-name">${l}</span><input type="range" data-ref="${k}" min="0" max="1" step="0.05" value="${(memo.refOp || {})[k] || 0}"><span class="ly-v">${Math.round(((memo.refOp || {})[k] || 0) * 100)}%</span></div>`).join('')}</div>`;
+      ${[['orig', '🖼️ Original'], ['trace', '🧭 Trace']].map(([k, l]) => sliderHTML({ id: 'ref-' + k, label: l, min: 0, max: 1, step: 0.05, value: (memo.refOp || {})[k] || 0, fmt: pct, attrs: `data-ref="${k}"` })).join('')}</div>`;
 
   async function prepContinent(entId, fromId) {
     const ent = getEntry(entId), m = getMap(fromId);
@@ -1371,7 +1371,7 @@ export function render(main) {
   let nameUndoArmed = true;
   let sizeUndoArmed = true;
   ctl.addEventListener('input', e => {
-    if (e.target.dataset.ref) { memo.refOp = memo.refOp || { orig: 0, trace: 0 }; memo.refOp[e.target.dataset.ref] = +e.target.value; e.target.nextElementSibling.textContent = Math.round(e.target.value * 100) + '%'; applyRefs(); return; }
+    if (e.target.dataset.ref) { memo.refOp = memo.refOp || { orig: 0, trace: 0 }; memo.refOp[e.target.dataset.ref] = +e.target.value; const v = ctl.querySelector('#' + e.target.id + '-v'); if (v) v.textContent = pct(+e.target.value); applyRefs(); return; }
     const t = e.target;
     if (t.dataset.layer) return;
     if (t.dataset.bw && bendSel) { const v = +t.value, val = t.previousElementSibling?.querySelector('.val'); if (val) val.textContent = v.toFixed(+t.step < 1 ? 1 : 0) + (t.dataset.bw === 'k' ? '×' : ''); setWidth(t.dataset.bw, v); return; }

@@ -28,6 +28,7 @@ async function api(path, opts = {}) {
 // ---- create ----
 export async function createMilestone(w, name) {
   const dest = await where();
+  w.lastMilestone = Date.now(); save(); // counts as a backup for the Overview's reminder
   const id = msId(w, name);
   const json = JSON.stringify(w);
   if (dest === 'device') {

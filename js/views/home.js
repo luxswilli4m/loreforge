@@ -3,6 +3,8 @@ import { esc, promptDialog, confirmDialog, pickFile, readText, toast, go, typeCo
 import { sampleWorld } from '../sample.js';
 import { downloadBackup } from './settings.js';
 import { categoryMenu, addCategory } from './entries.js';
+import { connected as cloudConnected, baseOf } from '../cloud.js';
+import { milestoneDialog } from './settings.js';
 
 export function renderPicker(main) {
   const worlds = state.worlds;
@@ -64,7 +66,12 @@ export function render(main) {
   main.innerHTML = `
     <div class="page-head"><h1>${esc(w.name)}</h1>
       <a class="btn" href="#/settings">Edit world</a></div>
-    ${w.entries.length >= 5 && (!w.lastExport || Date.now() - w.lastExport > 14 * 864e5) ? `<div class="backup-nag">💾 <span>${w.lastExport ? `It’s been ${Math.floor((Date.now() - w.lastExport) / 864e5)} days since your last backup.` : 'You haven’t exported a backup of this world yet.'} Your world only lives in this browser.</span><button class="primary small" id="nagexp">Back up now</button></div>` : ''}
+    ${(() => {
+      // a backup is a downloaded file, a milestone, or a sync to your server — whichever is most recent
+      const synced = cloudConnected() ? (baseOf(w.id) || 0) : 0, last = Math.max(w.lastExport || 0, w.lastMilestone || 0, synced);
+      if (w.entries.length < 5 || (last && Date.now() - last <= 14 * 864e5)) return '';
+      return `<div class="backup-nag">💾 <span>${last ? `It’s been ${Math.floor((Date.now() - last) / 864e5)} days since your last backup.` : 'You haven’t backed up this world yet.'} ${synced ? '' : 'Your world only lives in this browser.'}</span><button class="primary small" id="nagexp">Download a backup</button><button class="small" id="nagms">⭐ Save a milestone</button></div>`;
+    })()}
     ${w.description ? `<p class="muted" style="max-width:75ch">${esc(w.description)}</p>` : ''}
     <p><span class="muted">Today in-world:</span> <b>${esc(formatDate(cal.current, true))}</b></p>
     <div class="stats">
@@ -108,4 +115,5 @@ export function render(main) {
   main.querySelector('#addcat').onclick = () => addCategory(() => render(main));
   const nag = main.querySelector('#nagexp');
   if (nag) nag.onclick = async () => { await downloadBackup(); render(main); };
+  const nagMs = main.querySelector('#nagms'); if (nagMs) nagMs.onclick = () => milestoneDialog();
 }

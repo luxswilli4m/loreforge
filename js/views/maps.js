@@ -1,6 +1,6 @@
 import { createArtTool, artSVG, STAMP_DEFS } from './mapart.js';
 import { W, getMap, getEntry, uid, save, TYPES } from '../store.js';
-import { esc, openModal, closeModal, confirmDialog, pickFile, imageToDataURL, toast, go, query, typeColor, promptDialog, contextMenu, closeContextMenu, cascadeMenu } from '../util.js';
+import { esc, openModal, closeModal, confirmDialog, pickFile, imageToDataURL, toast, go, query, typeColor, promptDialog, contextMenu, closeContextMenu, cascadeMenu, sliderHTML, bindSlider, pct } from '../util.js';
 import { newEntryDialog } from './entries.js';
 import * as A from '../assets.js';
 import { placeOfMap, ancestorsOf } from '../hierarchy.js';
@@ -140,10 +140,10 @@ export function renderMap(main, id) {
       <p class="muted small" style="margin-top:-4px">Loreforge picks out the main colours and the dark lines. Name what each colour is, tune the sliders until the outlines look right, then save. You can tidy anything left over by hand afterwards.</p>
       <div class="trace-dlg"><div class="trace-prev"><img src="${src}" alt=""><canvas id="tp"></canvas><div class="trace-busy" id="tbusy">Tracing…</div></div>
       <div class="trace-opts">
-        <div class="slider-row"><span>Colours</span><input type="range" id="t-col" min="3" max="12" step="1" value="${cfg.colours}"><span id="t-colv">${cfg.colours}</span></div>
-        <div class="slider-row"><span>Line pickup</span><input type="range" id="t-lin" min="0" max="1" step="0.05" value="${cfg.lines}"><span id="t-linv">${Math.round(cfg.lines * 100)}%</span></div>
-        <div class="slider-row"><span>Clean-up</span><input type="range" id="t-cln" min="0" max="1" step="0.05" value="${cfg.cleanup}"><span id="t-clnv">${Math.round(cfg.cleanup * 100)}%</span></div>
-        <div class="slider-row"><span>Compare</span><input type="range" id="t-cmp" min="0" max="1" step="0.05" value="${compare}"><span class="muted small">original ↔ trace</span></div>
+        ${sliderHTML({ id: 't-col', label: 'Colours', min: 3, max: 12, step: 1, value: cfg.colours, ends: ['Fewer', 'More'] })}
+        ${sliderHTML({ id: 't-lin', label: 'Line pickup', min: 0, max: 1, step: 0.05, value: cfg.lines, fmt: pct, ends: ['Bold lines only', 'Faint lines too'] })}
+        ${sliderHTML({ id: 't-cln', label: 'Clean-up', min: 0, max: 1, step: 0.05, value: cfg.cleanup, fmt: pct, ends: ['Keep detail', 'Remove specks'] })}
+        ${sliderHTML({ id: 't-cmp', label: 'Compare', min: 0, max: 1, step: 0.05, value: compare, fmt: pct, ends: ['Trace', 'Original'] })}
         <h4 style="margin:10px 0 4px">What each colour is</h4><div id="t-sw" class="trace-swatches"></div>
       </div></div>
       <div class="modal-actions"><button data-a="no">Cancel</button><button class="primary" data-a="yes" disabled>💾 Save trace</button></div>`, md => {
@@ -160,9 +160,8 @@ export function renderMap(main, id) {
           busyEl.style.display = 'none'; yes.disabled = false; swatches(); draw();
         }, 60);
       };
-      const bindSlider = (id, key, fmt) => md.querySelector(id).oninput = e => { cfg[key] = +e.target.value; md.querySelector(id + 'v').textContent = fmt(+e.target.value); clearTimeout(timer); timer = setTimeout(() => run(), 350); };
-      bindSlider('#t-col', 'colours', v => v); bindSlider('#t-lin', 'lines', v => Math.round(v * 100) + '%'); bindSlider('#t-cln', 'cleanup', v => Math.round(v * 100) + '%');
-      md.querySelector('#t-cmp').oninput = e => { compare = +e.target.value; draw(); };
+      for (const [id, key, fmt] of [['t-col', 'colours', v => v], ['t-lin', 'lines', pct], ['t-cln', 'cleanup', pct]]) bindSlider(md, id, { fmt, onInput: v => { cfg[key] = v; clearTimeout(timer); timer = setTimeout(() => run(), 350); } });
+      bindSlider(md, 't-cmp', { fmt: pct, onInput: v => { compare = v; draw(); } });
       // changing what a colour is re-runs the trace, because ignored colours are filled in from their neighbours
       md.querySelector('#t-sw').addEventListener('change', e => { const i = +e.target.dataset.ci; if (Number.isNaN(i)) return; tr.classes[i].kind = e.target.value; run(true); });
       md.addEventListener('click', async e => {
@@ -204,7 +203,7 @@ export function renderMap(main, id) {
     if (!ly?.trace && !ly?.fill) return `<div class="card side-box"><h4>🧭 Make it editable</h4>
       <p class="small muted" style="margin:0 0 8px">Trace this picture into clean outlines and areas you can tidy up, then fill it in as a real map you can edit — and keep the original underneath.</p>
       <button class="primary" id="ly-trace-go" style="width:100%">🧭 Trace this map</button></div>`;
-    const sl = (id, label, v, extra = '') => `<div class="ly-row"><span class="ly-name">${label}</span><input type="range" id="${id}" min="0" max="1" step="0.05" value="${v}"><span class="ly-v" id="${id}v">${Math.round(v * 100)}%</span>${extra}</div>`;
+    const sl = (id, label, v) => sliderHTML({ id, label, min: 0, max: 1, step: 0.05, value: v, fmt: pct });
     const fm = fillMap();
     return `<div class="card side-box"><h4>🗂️ Layers</h4>
       ${fm ? sl('ly-f', '🗺️ Map', ly.fill.opacity ?? 1) : ''}
@@ -222,7 +221,7 @@ export function renderMap(main, id) {
     const ly = L();
     if ($s('#ly-trace-go')) $s('#ly-trace-go').onclick = traceDialog;
     if (!ly) return;
-    const live = (id, set) => { const el = $s('#' + id); if (!el) return; el.oninput = e => { set(+e.target.value); $s('#' + id + 'v').textContent = Math.round(e.target.value * 100) + '%'; applyLayers(); }; el.onchange = () => save(); };
+    const live = (id, set) => bindSlider(side, id, { fmt: pct, onInput: v => { set(v); applyLayers(); }, onChange: () => save() });
     live('ly-o', v => ly.orig = v); live('ly-t', v => ly.trace.opacity = v); live('ly-f', v => ly.fill.opacity = v);
     if ($s('#ly-tl')) $s('#ly-tl').onchange = e => { ly.trace.lines = e.target.checked; save(); applyLayers(); };
     if ($s('#ly-tf')) $s('#ly-tf').onchange = e => { ly.trace.fills = e.target.checked; save(); applyLayers(); };

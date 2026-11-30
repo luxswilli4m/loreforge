@@ -119,7 +119,7 @@ export function contextMenu(x, y, items) {
   const m = document.createElement('div');
   m.className = 'ctx-menu';
   m.innerHTML = items.map((it, i) => it === '-' ? '<div class="ctx-sep"></div>'
-    : it.header ? `<div class="ctx-head">${esc(it.header)}</div>`
+    : it.header ? `<div class="ctx-head">${it.headIcon ? `<span class="ctx-hic">${it.headIcon}</span> ` : ''}${esc(it.header)}</div>`
     : `<button data-i="${i}" class="${it.danger ? 'danger' : ''}"><span class="ctx-ic">${it.icon || ''}</span><span>${esc(it.label)}</span>${it.hint ? `<kbd>${esc(it.hint)}</kbd>` : ''}</button>`).join('');
   document.body.appendChild(m);
   const r = m.getBoundingClientRect();
@@ -345,3 +345,21 @@ export function cascadeMenu(btn, items) {
   setTimeout(() => { document.addEventListener('pointerdown', outside, true); window.addEventListener('keydown', onKey, true); });
   return close;
 }
+
+// ---------- one slider for the whole app: a label, its value, the range, and optional words at each end ----------
+// sliderHTML({ id, label, min, max, step, value, fmt, ends: ['Close', 'Far'], title })
+export function sliderHTML({ id, label, min = 0, max = 1, step = 0.01, value = 0, fmt = v => v, ends, title = '', attrs = '' }) {
+  return `<div class="sld" ${title ? `title="${esc(title)}"` : ''}>
+    <div class="sld-head"><span>${label}</span><b class="sld-v" id="${id}-v">${fmt(+value)}</b></div>
+    <input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${value}" ${attrs}>
+    ${ends ? `<div class="sld-ends"><span>${ends[0]}</span><span>${ends[1]}</span></div>` : ''}</div>`;
+}
+// wires a slider made by sliderHTML: onInput while dragging (value shown live), onChange when let go
+export function bindSlider(root, id, { fmt = v => v, onInput, onChange } = {}) {
+  const el = root.querySelector('#' + id); if (!el) return null;
+  const out = root.querySelector('#' + id + '-v');
+  el.addEventListener('input', () => { if (out) out.textContent = fmt(+el.value); onInput?.(+el.value, el); });
+  if (onChange) el.addEventListener('change', () => onChange(+el.value, el));
+  return el;
+}
+export const pct = v => Math.round(v * 100) + '%';

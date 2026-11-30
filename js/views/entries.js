@@ -399,6 +399,21 @@ function setCategory(key, patch) {
   Object.assign(c, patch); for (const k of Object.keys(patch)) if (patch[k] == null) delete c[k];
   w.categories = cats; applyCategories(w); save();
 }
+// the edit part of a category's menu, shared by every place a category can be right-clicked (World Bible, Overview, World Web)
+export function categoryEditItems(key, x, y, anchor, onDone, promptDialog) {
+  const rec = DEFAULT_RECORDS[key] ? recordKinds()[key] : null, t = rec || TYPES[key]; if (!t) return [];
+  return [
+    { icon: '😀', label: 'Change icon…', action: () => iconPicker(anchor, (ic, img) => { setCategory(key, img ? { img } : { icon: ic, img: null }); onDone?.(); }, !!t.img) },
+    { icon: '✎', label: 'Rename…', action: async () => {
+      const one = await promptDialog('Name for one (e.g. Faction)', t.label); if (one == null) return;
+      const many = await promptDialog('Name for many — the plural (e.g. Factions)', t.plural === t.label ? one : (one && t.plural === t.label + 's' ? one + 's' : t.plural)); if (many == null) return;
+      setCategory(key, { label: one.trim() || t.label, plural: many.trim() || one.trim() || t.plural }); onDone?.();
+    } },
+    { icon: '🎨', label: 'Change colour…', action: () => { const inp = document.createElement('input'); inp.type = 'color'; inp.value = t.hex; inp.style.cssText = `position:fixed;left:${x}px;top:${y}px;opacity:0`; document.body.append(inp); inp.oninput = () => { setCategory(key, { hex: inp.value }); }; inp.onchange = () => { inp.remove(); onDone?.(); }; inp.click(); } },
+    { icon: '🏷️', label: 'Edit all categories…', action: () => categoriesDialog(onDone, { focus: key }) },
+    { icon: '＋', label: 'Add a new category…', action: () => categoriesDialog(onDone, { add: true }) },
+  ];
+}
 export function categoryMenu(ev, key, onDone) {
   ev.preventDefault();
   const rec = DEFAULT_RECORDS[key] ? recordKinds()[key] : null;
@@ -406,19 +421,11 @@ export function categoryMenu(ev, key, onDone) {
   const anchor = ev.target.closest('a,button,div') || ev.target;
   const x = ev.clientX, y = ev.clientY;
   import('../util.js').then(({ contextMenu, promptDialog }) => contextMenu(x, y, [
-    { header: `${t.icon} ${t.plural}` },
+    { header: t.plural, headIcon: t.ih },
     { icon: '📚', label: `Show ${t.plural}`, action: () => go(`#/entries/${key}`) },
     ...(rec ? [{ icon: '↗', label: `Open the ${t.plural} page`, action: () => go(rec.href) }] : [{ icon: '＋', label: `New ${t.label.toLowerCase()}…`, action: () => newEntryDialog(key) }]),
     '-',
-    { icon: '😀', label: 'Change icon…', action: () => iconPicker(anchor, (ic, img) => { setCategory(key, img ? { img } : { icon: ic, img: null }); onDone?.(); }, !!t.img) },
-    { icon: '✎', label: 'Rename…', action: async () => {
-      const one = await promptDialog('Name for one (e.g. Faction)', t.label); if (one == null) return;
-      const many = await promptDialog('Name for many (e.g. Factions)', t.plural === t.label ? one : (one && t.plural === t.label + 's' ? one + 's' : t.plural)); if (many == null) return;
-      setCategory(key, { label: one.trim() || t.label, plural: many.trim() || one.trim() || t.plural }); onDone?.();
-    } },
-    { icon: '🎨', label: 'Change colour…', action: () => { const inp = document.createElement('input'); inp.type = 'color'; inp.value = t.hex; inp.style.cssText = `position:fixed;left:${x}px;top:${y}px;opacity:0`; document.body.append(inp); inp.oninput = () => { setCategory(key, { hex: inp.value }); }; inp.onchange = () => { inp.remove(); onDone?.(); }; inp.click(); } },
-    { icon: '🏷️', label: 'Edit all categories…', action: () => categoriesDialog(onDone, { focus: key }) },
-    { icon: '＋', label: 'Add a new category…', action: () => categoriesDialog(onDone, { add: true }) },
+    ...categoryEditItems(key, x, y, anchor, onDone, promptDialog),
   ]));
 }
 export const addCategory = onDone => categoriesDialog(onDone, { add: true });

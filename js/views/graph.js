@@ -1,7 +1,8 @@
 // World Web: an interactive relationship map of every entry, with right-click tools.
 import { W, TYPES, mentionsIn, getEntry, getMap, newEntry, deleteEntry, save, uid } from '../store.js';
-import { esc, query, go, rerender, toast, openModal, closeModal, confirmDialog, contextMenu, closeContextMenu, editorHTML, attachEditor, REL_SUGGESTIONS, typeColor } from '../util.js';
+import { esc, query, go, rerender, toast, openModal, closeModal, confirmDialog, promptDialog, contextMenu, closeContextMenu, editorHTML, attachEditor, REL_SUGGESTIONS, typeColor, sliderHTML, bindSlider, pct } from '../util.js';
 import { renderTree } from './placetree.js';
+import { categoryEditItems } from './entries.js';
 import { REL_KINDS, relKind, relColor, familyLink, parentOf, mapHref, relKindPicker, wireRelKindPicker } from '../hierarchy.js';
 
 const hidden = new Set();
@@ -146,6 +147,7 @@ export function addNoteDialog(ent, onDone) {
 
 // ---------- the web ----------
 const ROOT = '__root', TN = t => '__t:' + t;
+const showWord = v => v >= 1.5 ? 'early' : v <= 0.7 ? 'late' : 'normal';
 const iconImgs = new Map();
 let iconLoaded = 0;
 const iconImg = src => { if (!iconImgs.has(src)) { const im = new Image(); im.onload = () => { iconLoaded++; }; im.src = src; iconImgs.set(src, im); } return iconImgs.get(src); };
@@ -221,15 +223,11 @@ export function render(main) {
       + sec('levels', 'Levels', `<div class="depth-ctl" title="How many levels of sub-nodes to show (towns inside realms inside planets…)">
         <button class="icon small" id="dminus" title="Show one level less">−</button><b id="depthv"></b><button class="icon small" id="dplus" title="Show one level more">+</button></div>
         <select id="djump" title="Jump straight to a level" style="margin-top:6px"></select>`)
-      + sec('layout', 'Layout', `<label style="margin-top:0">Spread <span class="val" id="wsp-v">${Math.round((opt.spread || 1) * 100)}%</span></label>
-        <input type="range" id="wsp" min="0.4" max="2.5" step="0.05" value="${opt.spread || 1}" title="How far apart everything spreads">
+      + sec('layout', 'Layout', `${sliderHTML({ id: 'wsp', label: 'Spread', min: 0.4, max: 2.5, step: 0.05, value: opt.spread || 1, fmt: pct, ends: ['Close', 'Far'], title: 'How far apart everything spreads' })}
         ${tog('slices', opt.slices !== false, '◔ Keep branches in slices', 'Each master node and everything under it keeps to its own slice of the web, like a pie chart')}
-        <label>Name size <span class="val" id="wns-v">${Math.round((opt.nameSize || 1) * 100)}%</span></label>
-        <input type="range" id="wns" min="0.7" max="1.8" step="0.05" value="${opt.nameSize || 1}" title="How big names are at every level">
-        <label>Step between levels <span class="val" id="wnt-v">${Math.round((opt.nameStep ?? 1) * 100)}%</span></label>
-        <input type="range" id="wnt" min="0" max="2" step="0.1" value="${opt.nameStep ?? 1}" title="How much smaller each level's names are than the level above (0% = all the same)">
-        <label>Names appear <span class="val" id="wna-v">${(opt.nameShow || 1) >= 1.5 ? 'early' : (opt.nameShow || 1) <= 0.7 ? 'late' : 'normal'}</span></label>
-        <input type="range" id="wna" min="0.5" max="2.5" step="0.1" value="${opt.nameShow || 1}" title="How soon names show as you zoom in — further right shows them while zoomed further out">
+        ${sliderHTML({ id: 'wns', label: 'Name size', min: 0.7, max: 1.8, step: 0.05, value: opt.nameSize || 1, fmt: pct, title: 'How big names are at every level' })}
+        ${sliderHTML({ id: 'wnt', label: 'Step between levels', min: 0, max: 2, step: 0.1, value: opt.nameStep ?? 1, fmt: pct, ends: ['Same size', 'Big drop'], title: 'How much smaller each level’s names are than the level above' })}
+        ${sliderHTML({ id: 'wna', label: 'Names appear', min: 0.5, max: 2.5, step: 0.1, value: opt.nameShow || 1, fmt: showWord, ends: ['Late', 'Early'], title: 'How soon names show as you zoom in' })}
         <div class="row" style="gap:6px;margin-top:6px"><button class="small" id="wsp-centre" title="Centre the web on the world">⌖ Centre</button><button class="small" id="wsp-fit">⤢ Fit</button></div>
         <p class="muted small" style="margin:6px 0 0">Right-click any node with sub-nodes → <b>Spread of its sub-nodes…</b> to spread just that branch.${Object.keys(opt.nodeSpread || {}).length ? ` <a href="#" id="wsp-reset">Reset ${Object.keys(opt.nodeSpread).length} branch spread${Object.keys(opt.nodeSpread).length > 1 ? 's' : ''}</a>` : ''}</p>`)
       + sec('rels', 'Relationships', `<button class="icon small wp-expand wp-mini-only" title="Relationships — open the filters to choose">🔗</button><select id="relf">${relOpts.map(([k, l]) => `<option value="${k}" ${opt.rel === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`);
@@ -239,12 +237,8 @@ export function render(main) {
       drawOpts(); rebuild(); alpha = 1;
     });
     wopts.querySelector('#relf').onchange = e => { opt.rel = e.target.value; rebuild(); alpha = 1; };
-    const wsp = wopts.querySelector('#wsp');
-    wsp.oninput = () => { if (opt.frozen) main.querySelector('#freeze')?.click(); opt.spread = +wsp.value; wopts.querySelector('#wsp-v').textContent = Math.round(wsp.value * 100) + '%'; alpha = Math.max(alpha, 0.7); };
-    wsp.onchange = () => savePrefs();
-    const nameSl = (id, key, fmt) => { const el = wopts.querySelector('#' + id); el.oninput = () => { opt[key] = +el.value; wopts.querySelector('#' + id + '-v').textContent = fmt(+el.value); drawStamp++; }; el.onchange = () => savePrefs(); };
-    nameSl('wns', 'nameSize', v => Math.round(v * 100) + '%'); nameSl('wnt', 'nameStep', v => Math.round(v * 100) + '%');
-    nameSl('wna', 'nameShow', v => v >= 1.5 ? 'early' : v <= 0.7 ? 'late' : 'normal');
+    bindSlider(wopts, 'wsp', { fmt: pct, onInput: v => { if (opt.frozen) main.querySelector('#freeze')?.click(); opt.spread = v; alpha = Math.max(alpha, 0.7); }, onChange: savePrefs });
+    for (const [id, key, fmt] of [['wns', 'nameSize', pct], ['wnt', 'nameStep', pct], ['wna', 'nameShow', showWord]]) bindSlider(wopts, id, { fmt, onInput: v => { opt[key] = v; drawStamp++; }, onChange: savePrefs });
     wopts.querySelector('#wsp-centre').onclick = () => { const rt = byId[ROOT]; if (rt) { rt.x = 0; rt.y = 0; } view.x = W_ / 2; view.y = H_ / 2; alpha = Math.max(alpha, 0.4); };
     wopts.querySelector('#wsp-fit').onclick = () => fit();
     const rs = wopts.querySelector('#wsp-reset'); if (rs) rs.onclick = e => { e.preventDefault(); opt.nodeSpread = {}; savePrefs(); alpha = 1; drawOpts(); };
@@ -915,7 +909,7 @@ export function render(main) {
     const node = byId[TN(type)], off = hidden.has(type);
     const centre = () => { const r = stage.getBoundingClientRect(); return toWorld(r.left + r.width / 2, r.top + r.height / 2); };
     contextMenu(x, y, [
-      { header: `${t.icon} ${t.plural}` },
+      { header: t.plural, headIcon: t.ih },
       ...(node ? [{ icon: collapsed.has(node.id) ? '⊕' : '⊖', label: collapsed.has(node.id) ? 'Unfold' : 'Fold away its entries', action: () => toggleFold(node.id) }] : []),
       ...(node?.vk ? [{ icon: '↔', label: `Spread of its ${node.vk} entries…`, action: () => nodeSpreadPop(node, x, y) }] : []),
       { icon: '📚', label: `Open ${t.plural} in the World Bible`, action: () => go(`#/entries/${type}`) },
@@ -925,7 +919,7 @@ export function render(main) {
       { icon: '🎯', label: `Show only ${t.plural}`, action: () => { hidden.clear(); for (const k of Object.keys(TYPES)) if (k !== type) hidden.add(k); syncChips(); savePrefs(); rebuild(); alpha = 1; } },
       ...(hidden.size ? [{ icon: '👁️', label: 'Show every type', action: () => { hidden.clear(); syncChips(); savePrefs(); rebuild(); alpha = 1; } }] : []),
       '-',
-      { icon: '🏷️', label: 'Edit the categories (rename, icon, colour, add, remove)…', action: editCategories },
+      ...categoryEditItems(type, x, y, document.elementFromPoint(x, y) || stage, () => render(main), promptDialog),
     ]);
   }
   function nodeMenu(n, x, y) {
@@ -1103,18 +1097,32 @@ export function render(main) {
   }, { passive: false });
   const onKey = e => { if (e.key === 'Escape' && linkMode) endLink(); };
   document.addEventListener('keydown', onKey);
+  // keyboard shortcuts for the web (keys set on the Shortcuts page)
+  const onShortcut = async ev => {
+    const sel = selected && getEntry(selected);
+    switch (ev.detail) {
+      case 'web-freeze': main.querySelector('#freeze')?.click(); break;
+      case 'web-arrange': main.querySelector('#arrange')?.click(); break;
+      case 'web-relayout': main.querySelector('#relayout')?.click(); break;
+      case 'web-fit': fit(); break;
+      case 'web-find': main.querySelector('#find')?.focus(); break;
+      case 'web-filters': setPanel(opt.panel === 'closed' ? 'full' : 'closed'); break;
+      case 'web-open': if (sel) go(`#/entry/${sel.id}`); break;
+      case 'web-rename': if (sel) { const v = await promptDialog('Rename', sel.name); if (v && v.trim()) { sel.name = v.trim(); save(); rebuild(); } } else toast('Click a node first'); break;
+      case 'web-delete': if (sel && await confirmDialog(`Delete “${sel.name}”?`)) { deleteEntry(sel.id); live.delete(sel.id); delete pinned[sel.id]; selected = null; rebuild(); } break;
+    }
+  };
+  window.addEventListener('lf-shortcut', onShortcut);
 
   // a small floating slider box, under a button or at the cursor
   function sliderPop(x, y, title, value, min, max, onInput, extra = '', onExtra) {
     document.querySelector('.spread-pop')?.remove();
     const pop = document.createElement('div'); pop.className = 'spread-pop';
     pop.innerHTML = `<div class="row" style="align-items:center"><b style="flex:1">${esc(title)}</b><button class="icon small" data-x>✕</button></div>
-      <div class="slider-row"><span>Close</span><input type="range" min="${min}" max="${max}" step="0.05" value="${value}"><span>Far</span></div>
-      <div class="sp-val">${Math.round(value * 100)}%</div>${extra}`;
+      ${sliderHTML({ id: 'sp-sl', label: 'Spread', min, max, step: 0.05, value, fmt: pct, ends: ['Close', 'Far'] })}${extra}`;
     document.body.append(pop);
     Object.assign(pop.style, { left: Math.min(innerWidth - pop.offsetWidth - 10, x) + 'px', top: Math.min(innerHeight - pop.offsetHeight - 10, y) + 'px' });
-    const inp = pop.querySelector('input');
-    inp.oninput = () => { pop.querySelector('.sp-val').textContent = Math.round(inp.value * 100) + '%'; onInput(+inp.value); };
+    const inp = bindSlider(pop, 'sp-sl', { fmt: pct, onInput: v => onInput(v) });
     inp.onchange = () => savePrefs();
     pop.addEventListener('click', e => { if (e.target.closest('[data-x]')) close(); else if (e.target.dataset.act) onExtra?.(e.target.dataset.act, inp, pop); });
     const outside = e => { if (!pop.contains(e.target) && !e.target.closest('#arrange')) close(); };
@@ -1144,7 +1152,7 @@ export function render(main) {
     opt.nodeSpread = opt.nodeSpread || {};
     sliderPop(x, y, `Spread of ${n.virt ? n.name : n.e.name}’s sub-nodes`, opt.nodeSpread[n.id] || 1, 0.3, 3, v => { if (Math.abs(v - 1) < 0.03) delete opt.nodeSpread[n.id]; else opt.nodeSpread[n.id] = v; alpha = Math.max(alpha, 0.6); },
       '<div class="row" style="margin-top:8px"><button class="small" data-act="reset">Back to normal</button></div>',
-      (act, inp, pop) => { if (act === 'reset') { delete opt.nodeSpread[n.id]; inp.value = 1; pop.querySelector('.sp-val').textContent = '100%'; savePrefs(); alpha = Math.max(alpha, 0.6); } });
+      (act, inp, pop) => { if (act === 'reset') { delete opt.nodeSpread[n.id]; inp.value = 1; pop.querySelector('#sp-sl-v').textContent = '100%'; savePrefs(); alpha = Math.max(alpha, 0.6); } });
   }
   const freezeBtn = main.querySelector('#freeze');
   const setFrozen = f => { opt.frozen = f; savePrefs(); freezeBtn.textContent = f ? '▶ Unfreeze' : '⏸ Freeze'; freezeBtn.classList.toggle('on', f); freezeBtn.title = f ? 'Let the web settle itself again' : 'Hold everything where it is: unfolding only places the new nodes, dragging moves a node and its branch'; if (!f) alpha = Math.max(alpha, 0.4); else fresh.clear(); };
@@ -1191,6 +1199,6 @@ export function render(main) {
     let back = me ? me[1] : mm ? (getMap(mm[1])?.placeId || W().entries.find(e => e.mapId === mm[1] && W().maps.some(m => m.pins.some(p => p.submapId === mm[1] && p.entryId === e.id)))?.id || '') : '';
     if (back && !byId[back]) back = '';
     if (opt.mode === 'web') lastView = { world: W().id, k: view.k, x: view.x, y: view.y, back };
-    cancelAnimationFrame(raf); ro.disconnect(); document.removeEventListener('keydown', onKey); closeContextMenu(); document.querySelector('.spread-pop')?.remove();
+    cancelAnimationFrame(raf); ro.disconnect(); document.removeEventListener('keydown', onKey); window.removeEventListener('lf-shortcut', onShortcut); closeContextMenu(); document.querySelector('.spread-pop')?.remove();
   };
 }

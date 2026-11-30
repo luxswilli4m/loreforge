@@ -1,5 +1,5 @@
 import { W } from '../store.js';
-import { esc, pickFile, imageToDataURL, toast } from '../util.js';
+import { esc, pickFile, imageToDataURL, toast, sliderHTML, bindSlider, pct } from '../util.js';
 import { THEMES, PRESETS, getPrefs, setPrefs, applyBackground } from '../theme.js';
 import { assetGet, assetPut } from '../db.js';
 import { randomSeed } from '../gen/core.js';
@@ -33,8 +33,8 @@ export function render(main) {
       <h2>Paper</h2>
       <label class="check"><input type="checkbox" id="edge" ${p.edge ? 'checked' : ''}> Edge to edge — panels fill the whole window (more room; the background still shows through them)</label>
       <label class="check"><input type="checkbox" id="torn" ${p.torn ? 'checked' : ''}> ${p.edge ? 'Cracked &amp; creased paper edges' : 'Torn paper edges on panels'}</label>
-      <div class="slider-row"><span>${p.edge ? 'Wear' : 'Tear depth'}</span><input type="range" id="tear" min="0.4" max="2.2" step="0.1" value="${p.tear}" ${p.torn ? '' : 'disabled'}><span id="tearv">${Math.round(p.tear * 100)}%</span></div>
-      <div class="slider-row"><span>Panel opacity</span><input type="range" id="op" min="0.6" max="1" step="0.01" value="${p.panelOpacity}"><span id="opv">${Math.round(p.panelOpacity * 100)}%</span></div>
+      ${sliderHTML({ id: 'tear', label: p.edge ? 'Wear' : 'Tear depth', min: 0.4, max: 2.2, step: 0.1, value: p.tear, fmt: pct, ends: ['Light', 'Heavy'], attrs: p.torn ? '' : 'disabled' })}
+      ${sliderHTML({ id: 'op', label: 'Panel opacity', min: 0.6, max: 1, step: 0.01, value: p.panelOpacity, fmt: pct, ends: ['See-through', 'Solid'] })}
     </section>
 
     <section class="appearance-section">
@@ -50,13 +50,13 @@ export function render(main) {
         <button id="regen" ${bg.kind === 'generated' ? '' : 'disabled'}>🎲 Generate a new background map</button>
         <button id="upload">⬆ Upload an image…</button>
       </div>
-      <div class="slider-row"><span>Darken</span><input type="range" id="dim" min="0" max="0.85" step="0.01" value="${bg.dim}"><span id="dimv">${Math.round(bg.dim * 100)}%</span></div>
-      <div class="slider-row"><span>Soft focus</span><input type="range" id="blur" min="0" max="12" step="1" value="${bg.blur}"><span id="blurv">${bg.blur}px</span></div>
+      ${sliderHTML({ id: 'dim', label: 'Darken', min: 0, max: 0.85, step: 0.01, value: bg.dim, fmt: pct })}
+      ${sliderHTML({ id: 'blur', label: 'Soft focus', min: 0, max: 12, step: 1, value: bg.blur, fmt: v => v + 'px' })}
     </section>
 
     <section class="appearance-section">
       <h2>Reading</h2>
-      <div class="slider-row"><span>Text size</span><input type="range" id="fs" min="13" max="21" value="${p.fontSize}"><span id="fsv">${p.fontSize}px</span></div>
+      ${sliderHTML({ id: 'fs', label: 'Text size', min: 13, max: 21, step: 1, value: p.fontSize, fmt: v => v + 'px' })}
       <label class="check"><input type="checkbox" id="er" ${p.easyRead ? 'checked' : ''}> Easy-read font (Atkinson Hyperlegible)</label>
     </section>`;
 
@@ -90,11 +90,11 @@ export function render(main) {
   };
   $m('#edge').onchange = e => { setPrefs({ edge: e.target.checked }); rerender(); window.dispatchEvent(new Event('resize')); };
   $m('#torn').onchange = e => { setPrefs({ torn: e.target.checked }); rerender(); };
-  $m('#tear').oninput = e => { setPrefs({ tear: +e.target.value }); $m('#tearv').textContent = Math.round(e.target.value * 100) + '%'; };
-  $m('#op').oninput = e => { setPrefs({ panelOpacity: +e.target.value }); $m('#opv').textContent = Math.round(e.target.value * 100) + '%'; };
-  $m('#dim').oninput = e => { setPrefs({ bg: { dim: +e.target.value } }); $m('#dimv').textContent = Math.round(e.target.value * 100) + '%'; };
-  $m('#blur').oninput = e => { setPrefs({ bg: { blur: +e.target.value } }); $m('#blurv').textContent = e.target.value + 'px'; applyBackground(W()); };
-  $m('#fs').oninput = e => { setPrefs({ fontSize: +e.target.value }); $m('#fsv').textContent = e.target.value + 'px'; };
+  bindSlider(main, 'tear', { fmt: pct, onInput: v => setPrefs({ tear: v }) });
+  bindSlider(main, 'op', { fmt: pct, onInput: v => setPrefs({ panelOpacity: v }) });
+  bindSlider(main, 'dim', { fmt: pct, onInput: v => setPrefs({ bg: { dim: v } }) });
+  bindSlider(main, 'blur', { fmt: v => v + 'px', onInput: v => { setPrefs({ bg: { blur: v } }); applyBackground(W()); } });
+  bindSlider(main, 'fs', { fmt: v => v + 'px', onInput: v => setPrefs({ fontSize: v }) });
   $m('#er').onchange = e => setPrefs({ easyRead: e.target.checked });
 
   const upload = async () => {

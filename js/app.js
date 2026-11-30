@@ -1,5 +1,5 @@
-import { state, loadWorlds, openWorld, saveNow, save, W, TYPES, applyCategories, getEntry, getSession, getJournal, getMap, getQuest, getDoc } from './store.js';
-import { $, esc, query, openModal, closeModal, typeColor, plain, toast } from './util.js';
+import { state, loadWorlds, openWorld, saveNow, save, uid, W, TYPES, applyCategories, recordKinds, getEntry, getSession, getJournal, getMap, getQuest, getDoc } from './store.js';
+import { $, esc, query, go, openModal, closeModal, typeColor, plain, toast } from './util.js';
 import * as home from './views/home.js';
 import * as entries from './views/entries.js';
 import * as maps from './views/maps.js';
@@ -10,6 +10,8 @@ import * as journals from './views/journals.js';
 import * as settings from './views/settings.js';
 import * as generator from './views/generator.js';
 import * as codex from './views/codex.js';
+import * as SC from './shortcuts.js';
+import * as shortcutsView from './views/shortcuts.js';
 import * as appearance from './views/appearance.js';
 import { applyTheme, applyBackground, getPrefs } from './theme.js';
 import * as gm from './views/gm.js';
@@ -59,6 +61,7 @@ const NAV = [
   null,
   { href: '#/settings', icon: '⚙️', label: 'World settings', match: /^settings/ },
   { href: '#/appearance', icon: '🎨', label: 'Appearance', match: /^appearance/ },
+  { href: '#/shortcuts', icon: '⌨️', label: 'Shortcuts', match: /^shortcuts/ },
   { href: '#/cloud', icon: '☁️', label: 'Cloud & devices', match: /^cloud/ },
   { href: '#/worlds', icon: '🌍', label: 'Switch world', match: /^worlds/ },
 ];
@@ -73,6 +76,7 @@ function renderNav(path) {
     const basic = [
       { href: '#/worlds', icon: '🌍', label: 'Your worlds', match: /^(worlds|)$/ },
       { href: '#/appearance', icon: '🎨', label: 'Appearance', match: /^appearance/ },
+      { href: '#/shortcuts', icon: '⌨️', label: 'Shortcuts', match: /^shortcuts/ },
       { href: '#/cloud', icon: '☁️', label: 'Cloud & devices', match: /^cloud/ },
     ];
     nav.innerHTML = basic.map(n => `<a href="${n.href}" class="${n.match.test(path) ? 'active' : ''}" title="${n.label}"><span>${n.icon}</span><span class="nl">${n.label}</span></a>`).join('');
@@ -80,7 +84,10 @@ function renderNav(path) {
   }
   $('#world-name').textContent = W().name;
   const favs = W().entries.filter(e => e.fav).sort((a, b) => a.name.localeCompare(b.name));
-  nav.innerHTML = NAV.map(n => n ? `<a href="${n.href}" class="${n.match.test(path) ? 'active' : ''}" title="${n.label}"><span>${n.icon}</span><span class="nl">${n.label}</span></a>` : '<div class="nav-sep"></div>').join('')
+  // pages for record kinds use the icon you gave that kind (an emoji or your own picture)
+  const RK = recordKinds(), navRec = { '#/journals': 'journal', '#/quests': 'quest', '#/maps': 'map', '#/campaign': 'session', '#/timeline': 'event', '#/library': 'doc' };
+  const navIcon = n => { const k = navRec[n.href], r = k && W().recordKinds?.[k]; return r && (r.img || r.icon) ? RK[k].ih : n.icon; };
+  nav.innerHTML = NAV.map(n => n ? `<a href="${n.href}" class="${n.match.test(path) ? 'active' : ''}" title="${n.label}"><span>${navIcon(n)}</span><span class="nl">${n.label}</span></a>` : '<div class="nav-sep"></div>').join('')
     + (favs.length ? `<div class="nav-sep"></div><div class="nav-pins-head"><span>⭐</span><span class="nl"> Pinned</span></div>${favs.map(e => `<a href="#/entry/${e.id}" class="nav-pin ${path === 'entry/' + e.id ? 'active' : ''}" title="${esc(e.name)}"><span class="type-dot" style="--tc:${typeColor(e.type)}"></span><span class="nl">${esc(e.name)}</span></a>`).join('')}` : '');
 }
 
@@ -104,7 +111,7 @@ export function route() {
     // move pictures out of older worlds (one-off, in the background)
     if (W()) migrateWorld(W()).then(changed => { if (changed) { save(); toast('Optimised this world’s pictures'); } }).catch(console.error);
   }
-  if (!W() && view !== 'worlds' && view !== 'appearance' && view !== 'cloud') {
+  if (!W() && view !== 'worlds' && view !== 'appearance' && view !== 'cloud' && view !== 'shortcuts') {
     renderNav('worlds');
     cleanup = home.renderPicker(main);
     return;
@@ -138,6 +145,7 @@ export function route() {
     journal: () => b === 'edit' ? journals.renderEdit(main, a) : journals.renderView(main, a),
     settings: () => settings.render(main),
     generate: () => generator.render(main),
+    shortcuts: () => shortcutsView.render(main),
     codex: () => { const it = query().item; history.replaceState(history.state, '', '#/entries' + (it ? '?item=' + encodeURIComponent(it) : '')); return codex.render(main, ''); },
     appearance: () => appearance.render(main),
     gm: () => gm.render(main),
@@ -217,10 +225,7 @@ function openSearch() {
   run();
 }
 $('#btn-search').onclick = openSearch;
-document.addEventListener('keydown', e => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openSearch(); }
-  if (e.key === 'Escape' && $('#modal-root').innerHTML) closeModal();
-});
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#modal-root').innerHTML) closeModal(); });
 
 
 // ---------- back / forward through what you've opened ----------
@@ -242,7 +247,7 @@ function stepTrail(d) { const j = trail.i + d; if (j < 0 || j >= trail.list.leng
 $('#nav-back').onclick = () => stepTrail(-1);
 $('#nav-fwd').onclick = () => stepTrail(1);
 $('#sidebar').addEventListener('click', e => { if (e.target.closest('#nav a, .brand')) trail.fromNav = true; }, true);
-document.addEventListener('keydown', e => { if (e.altKey && !e.ctrlKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); stepTrail(e.key === 'ArrowLeft' ? -1 : 1); } });
+
 document.addEventListener('mouseup', e => { if (e.button === 3 || e.button === 4) { e.preventDefault(); stepTrail(e.button === 3 ? -1 : 1); } });
 
 // ---------- a sidebar that folds down to its icons ----------
@@ -270,18 +275,33 @@ window.addEventListener('beforeunload', () => { saveNow(); });
 // ---------- Dice tray & keyboard shortcuts ----------
 const tray = initTray();
 function shortcutsHelp() {
-  openModal(`<h2>Keyboard shortcuts</h2><table class="fields-table">
-    ${[['Ctrl / ⌘ + Z', 'Undo (anything this session)'], ['Ctrl / ⌘ + Y', 'Redo'], ['Ctrl / ⌘ + K', 'Search everything'], ['N', 'New World Bible entry'], ['?', 'This list'], ['Ctrl / ⌘ + click a link', 'Open it in the side panel'],
-      ['@ (while typing)', 'Link an entry'], ['Esc', 'Close dialogs and menus'], ['Right-click (World Web)', 'Connect, add notes, create entries'], ['Shift + drag (World Web)', 'Connect two nodes']]
-      .map(([k, v]) => `<tr><td><kbd>${k}</kbd></td><td>${v}</td></tr>`).join('')}</table>
-    <div class="modal-actions"><button class="primary" onclick="document.getElementById('modal-root').innerHTML=''">Got it</button></div>`);
+  const groups = {}; for (const [id, g, label, , scope] of SC.ACTIONS) { const k = SC.keyOf(id); if (k) (groups[g] = groups[g] || []).push([k, label]); }
+  openModal(`<h2>Keyboard shortcuts</h2><div class="sc-help">${Object.entries(groups).map(([g, rows]) => `<div><h4>${g}</h4><table class="fields-table">${rows.map(([k, v]) => `<tr><td>${SC.pretty(k)}</td><td>${v}</td></tr>`).join('')}</table></div>`).join('')}
+      <div><h4>Mouse</h4><table class="fields-table">${[['Ctrl + click a link', 'Open it in the side panel'], ['@ while typing', 'Link an entry'], ['Right-click', 'Options for whatever is under the cursor'], ['Shift + drag (World Web)', 'Connect two nodes']].map(([k, v]) => `<tr><td><kbd>${k}</kbd></td><td>${v}</td></tr>`).join('')}</table></div></div>
+    <div class="modal-actions"><a class="btn" href="#/shortcuts" onclick="document.getElementById('modal-root').innerHTML=''">⌨️ Change shortcuts…</a><button class="primary" onclick="document.getElementById('modal-root').innerHTML=''">Got it</button></div>`, m => m.classList.add('modal-wide'));
 }
-document.addEventListener('keydown', e => {
-  if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
-  if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) || document.activeElement?.isContentEditable) return;
-  if ($('#modal-root').innerHTML) return;
-  if ((e.key === 'n' || e.key === 'N') && W()) { e.preventDefault(); newEntryDialog('character'); }
-  else if (e.key === '?') { e.preventDefault(); shortcutsHelp(); }
+// what each shortcut does (keys are set on the Shortcuts page)
+const goNav = h => { trail.fromNav = true; go(h); };
+SC.on('search', () => openSearch());
+SC.on('help', () => shortcutsHelp());
+SC.on('shortcuts', () => goNav('#/shortcuts'));
+SC.on('undo', () => { if (W()) doUndo(false); });
+SC.on('redo', () => { if (W()) doUndo(true); });
+SC.on('milestone', () => { if (W()) settings.milestoneDialog(); });
+SC.on('sidebar', () => setCollapsed(!document.body.classList.contains('nav-collapsed')));
+SC.on('back', () => stepTrail(-1));
+SC.on('forward', () => stepTrail(1));
+SC.on('dice', () => tray.toggle());
+SC.on('new-entry', () => { if (W()) newEntryDialog('character'); });
+SC.on('new-quest', () => { if (W()) go(`#/quest/${quests.newQuest().id}`); });
+SC.on('new-journal', () => { if (!W()) return; const j = { id: uid(), title: 'Untitled journal', category: 'Notes', body: '', created: Date.now(), updated: Date.now() }; W().journals.push(j); save(); go(`#/journal/${j.id}/edit`); });
+SC.on('new-session', () => { if (W()) go(`#/session/${campaign.newSession(W().arcs?.at(-1)?.id || '').id}`); });
+SC.on('new-map', () => { if (W()) goNav('#/generate'); });
+for (const [k, h] of Object.entries(SC.GO)) SC.on('go-' + k, () => { if (W() || k === 'appearance') goNav(h); });
+SC.initShortcuts({
+  isTyping: () => /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) || !!document.activeElement?.isContentEditable,
+  modalOpen: () => !!$('#modal-root').innerHTML,
+  page: () => location.hash.replace(/^#\/?/, '').split(/[/?]/)[0],
 });
 
 // ---------- sync indicator ----------
@@ -325,16 +345,7 @@ function doUndo(redo = false) {
 }
 $('#u-undo').onclick = () => doUndo(false);
 $('#u-redo').onclick = () => doUndo(true);
-document.addEventListener('keydown', e => {
-  if (!(e.ctrlKey || e.metaKey) || e.altKey || !W()) return;
-  const k = e.key.toLowerCase();
-  if (k !== 'z' && k !== 'y') return;
-  // inside a text box, let the browser undo the typing itself (like Word)
-  if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) || document.activeElement?.isContentEditable) return;
-  if ($('#modal-root').innerHTML) return;
-  e.preventDefault();
-  doUndo(k === 'y' || (k === 'z' && e.shiftKey));
-});
+
 $('#u-ms').onclick = () => settings.milestoneDialog();
 
 // ---------- full-height tools fill the window ----------

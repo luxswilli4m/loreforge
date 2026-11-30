@@ -72,19 +72,25 @@ export function render(main) {
     return { x: Wd / 2 + x1 * s, y: Hd / 2 - y1 * s, s, depth: z2 };
   };
 
+  // deep space and nebula wisps don't move: painted once per size and reused every frame
+  let bgCache = null;
+  function spaceBg(Wd, Hd) {
+    if (bgCache && bgCache.w === Wd && bgCache.h === Hd) return bgCache.c;
+    const c2 = document.createElement('canvas'); c2.width = Wd; c2.height = Hd; const g2 = c2.getContext('2d');
+    const bg = g2.createRadialGradient(Wd * 0.5, Hd * 0.45, 0, Wd * 0.5, Hd * 0.5, Math.max(Wd, Hd) * 0.75);
+    bg.addColorStop(0, '#141a33'); bg.addColorStop(0.6, '#0a0c1a'); bg.addColorStop(1, '#04050b');
+    g2.fillStyle = bg; g2.fillRect(0, 0, Wd, Hd);
+    for (const [x, y, r, col] of [[0.25, 0.3, 0.35, 'rgba(120,60,180,.10)'], [0.75, 0.65, 0.4, 'rgba(40,110,170,.09)'], [0.6, 0.2, 0.25, 'rgba(200,90,120,.06)']]) {
+      const g = g2.createRadialGradient(Wd * x, Hd * y, 0, Wd * x, Hd * y, Math.max(Wd, Hd) * r); g.addColorStop(0, col); g.addColorStop(1, 'rgba(0,0,0,0)'); g2.fillStyle = g; g2.fillRect(0, 0, Wd, Hd);
+    }
+    bgCache = { w: Wd, h: Hd, c: c2 }; return c2;
+  }
   function draw(now) {
     const Wd = stage.clientWidth, Hd = stage.clientHeight, dpr = devicePixelRatio || 1;
     if (cv.width !== Math.round(Wd * dpr) || cv.height !== Math.round(Hd * dpr)) { cv.width = Math.round(Wd * dpr); cv.height = Math.round(Hd * dpr); cv.style.width = Wd + 'px'; cv.style.height = Hd + 'px'; }
     const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0);
     const time = (now - t0) / 1000;
-    // deep space
-    const bg = c.createRadialGradient(Wd * 0.5, Hd * 0.45, 0, Wd * 0.5, Hd * 0.5, Math.max(Wd, Hd) * 0.75);
-    bg.addColorStop(0, '#141a33'); bg.addColorStop(0.6, '#0a0c1a'); bg.addColorStop(1, '#04050b');
-    c.fillStyle = bg; c.fillRect(0, 0, Wd, Hd);
-    // nebula wisps
-    for (const [x, y, r, col] of [[0.25, 0.3, 0.35, 'rgba(120,60,180,.10)'], [0.75, 0.65, 0.4, 'rgba(40,110,170,.09)'], [0.6, 0.2, 0.25, 'rgba(200,90,120,.06)']]) {
-      const g = c.createRadialGradient(Wd * x, Hd * y, 0, Wd * x, Hd * y, Math.max(Wd, Hd) * r); g.addColorStop(0, col); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(0, 0, Wd, Hd);
-    }
+    c.drawImage(spaceBg(Wd, Hd), 0, 0);
     for (const [x, y, z, sz, tw] of stars) {
       const p = project(x + cam.tx, y + cam.ty, z + cam.tz, Wd, Hd); if (!p) continue;
       c.globalAlpha = 0.35 + 0.65 * Math.abs(Math.sin(time * 0.8 + tw * 20)) * 0.6 + 0.2;
@@ -221,12 +227,19 @@ export function render(main) {
     }
   }
 
+  // Spinning: the cosmos (and its twinkling, turning bodies) animates at about 30 frames a second.
+  // Paused: time stands still and it only redraws when you move the camera, hover or click.
+  let animT = 0, lastNow = 0, lastDraw = 0, lastKey = '', poke = 0;
+  ['pointermove', 'pointerdown', 'pointerup', 'wheel', 'dblclick', 'contextmenu'].forEach(ev => stage.addEventListener(ev, () => { poke++; }, { passive: true }));
+  window.addEventListener('keyup', () => { poke++; });
   function loop(now) {
     if (!document.body.contains(cv)) return;
-    if (cam.spin && !drag) cam.yaw += 0.0015;
+    const dt = lastNow ? Math.min(100, now - lastNow) : 0; lastNow = now;
+    if (cam.spin && !drag) { cam.yaw += 0.0015 * dt / 16.7; animT += dt; }
     // ease the camera towards its focus point
     if (cam.focus) { const f = cam.focus; cam.tx += (f[0] - cam.tx) * 0.08; cam.ty += (f[1] - cam.ty) * 0.08; cam.tz += (f[2] - cam.tz) * 0.08; if (Math.hypot(f[0] - cam.tx, f[1] - cam.ty, f[2] - cam.tz) < 0.3) cam.focus = null; }
-    draw(now);
+    const key = `${cam.yaw}|${cam.pitch}|${cam.dist}|${cam.tx}|${cam.ty}|${cam.tz}|${cur}|${stage.clientWidth}|${stage.clientHeight}|${poke}|${cz.bodies.length}`;
+    if (cam.spin ? now - lastDraw >= 32 : key !== lastKey) { draw(animT + t0); lastDraw = now; lastKey = key; }
     raf = requestAnimationFrame(loop);
   }
 

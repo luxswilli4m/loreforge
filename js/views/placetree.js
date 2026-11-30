@@ -48,7 +48,8 @@ export function renderTree(main, { modeBar, onMode }) {
     const hits = new Set(), path = new Set();
     if (q) for (const e of places()) if (e.name.toLowerCase().includes(q)) { hits.add(e.id); let p = parentOf(e); for (let i = 0; i < 40 && p; i++) { path.add(p); p = parentOf(getEntry(p) || {}); } }
     const isOpen = (id, lvl) => q ? path.has(id) || id === ROOT : (open.has(id) || (!closed.has(id) && lvl < st.depth));
-    const count = id => (kids[id] || []).reduce((n, c) => n + 1 + count(c.id), 0);
+    const counted = {};
+    const count = id => counted[id] ?? (counted[id] = (kids[id] || []).reduce((n, c) => n + 1 + count(c.id), 0));
     const node = (e, lvl) => {
       const id = e ? e.id : ROOT, ch = kids[id] || [], op = ch.length && isOpen(id, lvl);
       const card = e
@@ -73,9 +74,9 @@ export function renderTree(main, { modeBar, onMode }) {
   main.querySelector('#texpand').onclick = () => { st.depth = 99; open.clear(); closed.clear(); keep(); draw(); };
   main.querySelector('#tcollapse').onclick = () => { open.clear(); closed.clear(); if (st.depth > maxLvl) st.depth = 3; keep(); draw(); };
   main.querySelector('#ttidy').onclick = () => { const r = tidyPlaces(W()); save(); draw(); toast(r.moved || r.made ? `Tidied: ${r.made ? `${r.made} star system${r.made > 1 ? 's' : ''} added` : ''}${r.made && r.moved ? ', ' : ''}${r.moved ? `${r.moved} place${r.moved > 1 ? 's' : ''} moved onto ${r.planet}` : ''}` : r.planet ? 'Everything already has a place' : 'Nothing to tidy. With several worlds, drag realms onto the right one'); };
-  main.querySelector('#tzin').onclick = () => { st.zoom = Math.min(1.6, +(st.zoom + 0.1).toFixed(2)); keep(); draw(); };
-  main.querySelector('#tzout').onclick = () => { st.zoom = Math.max(0.4, +(st.zoom - 0.1).toFixed(2)); keep(); draw(); };
-  main.querySelector('#tq').addEventListener('input', e => { q = e.target.value.trim().toLowerCase(); draw(); });
+  main.querySelector('#tzin').onclick = () => { st.zoom = Math.min(1.6, +(st.zoom + 0.1).toFixed(2)); keep(); wrap.style.transform = `scale(${st.zoom})`; };
+  main.querySelector('#tzout').onclick = () => { st.zoom = Math.max(0.4, +(st.zoom - 0.1).toFixed(2)); keep(); wrap.style.transform = `scale(${st.zoom})`; };
+  let qT = 0; main.querySelector('#tq').addEventListener('input', e => { q = e.target.value.trim().toLowerCase(); clearTimeout(qT); qT = setTimeout(draw, 120); });
   main.querySelector('#tnew').onclick = () => addPlace(sel && sel !== ROOT ? sel : '');
 
   function toggle(id) {
