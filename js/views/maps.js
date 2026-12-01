@@ -3,6 +3,7 @@ import { W, getMap, getEntry, uid, save, TYPES } from '../store.js';
 import { esc, openModal, closeModal, confirmDialog, pickFile, imageToDataURL, toast, go, query, typeColor, promptDialog, contextMenu, closeContextMenu, cascadeMenu, sliderHTML, bindSlider, pct, rerender } from '../util.js';
 import { newEntryDialog } from './entries.js';
 import { openMapGlobe, globeable, loadWorldMap } from './globe.js';
+import { speedFor, matchingPreset, KINDS as TRAVEL_KINDS } from '../travel.js';
 import { mapRain, rainOverlay, RAIN_STOPS, rainWords, wetness } from '../science/rain.js';
 import { yearInfo } from '../science/climateData.js';
 import { mapClimate, overlay as tempOverlay, tempAt, heightFor, lines as climateLines, recolourBiomes, RAMP_STOPS, ramp as tempRamp, elevations } from '../science/mapClimate.js';
@@ -401,9 +402,9 @@ export function renderMap(main, id) {
       const px = dist(measure);
       if (!m.scale.pxPerUnit) { info.innerHTML = `Route length: ${Math.round(px)} px. <b>Set the scale</b> (📐) to get real distances and travel times.`; return; }
       const d = px / m.scale.pxPerUnit;
-      const sp = W().settings.speeds;
-      info.innerHTML = `<b>${d < 10 ? d.toFixed(1) : Math.round(d)} ${esc(m.scale.unit)}</b> &nbsp;·&nbsp; 🚶 ${fmtTime(d / sp.foot)} &nbsp;·&nbsp; 🐎 ${fmtTime(d / sp.horse)} &nbsp;·&nbsp; 🛒 ${fmtTime(d / sp.wagon)} &nbsp;·&nbsp; ⛵ ${fmtTime(d / sp.ship)}
-        <span class="muted small"> (speeds per day set in World settings)</span>`;
+      const sp = k => speedFor(W(), k, m.scale.unit), pre = matchingPreset(W());
+      info.innerHTML = `<b>${d < 10 ? d.toFixed(1) : Math.round(d)} ${esc(m.scale.unit)}</b> &nbsp;·&nbsp; ${TRAVEL_KINDS.map(([k, ic, l]) => `<span title="${esc(l)}: ${+sp(k).toFixed(1)} ${esc(m.scale.unit)} a day">${ic} ${fmtTime(d / sp(k))}</span>`).join(' &nbsp;·&nbsp; ')}
+        <span class="muted small"> (${pre ? esc(pre.name.replace(' (default)', '')) : 'your own'} speeds, set in <a href="#/settings">World settings</a>)</span>`;
     } else if (mode === 'calibrate') {
       info.classList.remove('hidden');
       info.innerHTML = calib.length === 0 ? 'Click the start of a known distance (e.g. the ends of the map’s scale bar).' : 'Now click the end point.';

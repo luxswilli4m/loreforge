@@ -2,6 +2,15 @@
 // Each entry: v, date, title, summary, and lists of what was added, improved and fixed.
 // The build stamp beside it (js/build.js) is written automatically by tools/build_precache.py.
 export const CHANGES = [
+  { v: '1.11', date: '2026-12-01', title: 'Travel speeds', icon: '🧭',
+    summary: 'Travel speeds now show their unit, convert to each map’s own unit, and come in presets, including your own.',
+    added: ['Presets for travel speeds: D&D 5e normal pace (the default), fast pace and slow pace.',
+      'Save your current speeds as your own preset (★), for example “Mountain roads” or “Stormy seas”, and switch between presets any time.',
+      'A Miles / Km switch for the speeds. Switching converts every speed.',
+      'Each speed box shows its unit, such as “miles / day”, and the heading says which preset you are using.',
+      'A short guide to the D&D 5e standard: the three travel paces and where the horse, wagon and ship figures come from.'],
+    improved: ['The 📏 Measure tool on maps names the preset in use. Hover a travel time to see that speed in the map’s unit.'],
+    fixed: ['Travel times on maps measured in km (or leagues, feet or metres) used the mile figures as if they were that unit, so walking trips in km came out about 60% too long. Speeds now convert to each map’s own unit.'] },
   { v: '1.10', date: '2026-12-01', title: 'Patch notes', icon: '📜',
     summary: 'After every update, Loreforge now opens a patch notes window like this one, showing what was added, improved and fixed.',
     added: ['A patch notes window that opens once after each update. You can flip back through every earlier version from the list on the left.',

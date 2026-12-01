@@ -5,6 +5,8 @@ import { resetHistory } from '../undo.js';
 import { openModal, closeModal } from '../util.js';
 import { esc, md, download, slug, confirmDialog, toast, go, typeColor } from '../util.js';
 import { dataURL as assetDataURL, isAsset } from '../assets.js';
+import { travelOf, KINDS as TRAVEL_KINDS, BUILTIN as TRAVEL_PRESETS, presetIn, matchingPreset, convert, UNIT_LABEL } from '../travel.js';
+import { uid } from '../store.js';
 
 export async function downloadBackup() {
   const w = W();
@@ -13,9 +15,41 @@ export async function downloadBackup() {
   download(`${slug(w.name)}-backup-${new Date().toISOString().slice(0, 10)}.json`, await exportBackup());
 }
 
+// ---------- travel speeds: presets, units, and the D&D 5e standard ----------
+function travelCard(box, w) {
+  const s = travelOf(w), sp = s.speeds, u = s.speedUnit;
+  const pre = matchingPreset(w), mine = s.speedPresets.find(p => p === pre);
+  const all = [...TRAVEL_PRESETS, ...s.speedPresets];
+  box.innerHTML = `<h3>Travel speeds <span class="muted small" style="font-weight:400">${pre ? `(${esc(pre.id === '5e' ? 'D&D 5e default' : pre.name)})` : '(your own)'}</span></h3>
+    <p class="muted small" style="margin:0 0 8px">How far each kind of traveller gets in a day. The 📏 Measure tool on a map turns a route into travel times, converting these to the map’s own unit (miles, km, leagues…).</p>
+    <div class="row" style="gap:6px;align-items:end">
+      <div style="flex:1"><label>Preset</label><select id="sp-preset">${pre ? '' : '<option value="" selected>Your own speeds</option>'}${all.map((p, i) => `<option value="${i}" ${p === pre ? 'selected' : ''}>${esc(p.name)}${i >= TRAVEL_PRESETS.length ? ' ★' : ''}</option>`).join('')}</select></div>
+      <div class="seg small shrink" style="width:auto" title="The unit these speeds are in — switching converts them"><button data-spu="mi" class="${u === 'mi' ? 'on' : ''}">Miles</button><button data-spu="km" class="${u === 'km' ? 'on' : ''}">Km</button></div></div>
+    <div class="sp-grid">${TRAVEL_KINDS.map(([k, ic, l]) => `<div><label>${ic} ${l}</label><div class="sp-in"><input type="number" min="0.1" step="0.1" data-sp="${k}" value="${sp[k]}"><span>${UNIT_LABEL[u]} / day</span></div></div>`).join('')}</div>
+    <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><button class="small" id="sp-save">💾 Save as my own preset</button>${mine ? `<button class="small danger" id="sp-del">Delete “${esc(mine.name)}”</button>` : ''}</div>
+    <details class="sp-about"><summary>What is the D&D 5e standard?</summary>
+      <p class="small">In D&D 5e a party travels about 8 hours a day at one of three paces (Player’s Handbook):</p>
+      <ul class="small"><li><b>Normal:</b> 3 miles an hour, <b>24 miles a day</b>.</li><li><b>Fast:</b> 4 miles an hour, <b>30 miles a day</b>, but −5 to passive Perception.</li><li><b>Slow:</b> 2 miles an hour, <b>18 miles a day</b>, and the party can move stealthily.</li></ul>
+      <p class="small">The rules don’t give fixed daily figures for horses, wagons or ships, so the defaults are common table choices. <b>40 miles</b> on horseback is a mounted party pushing on, since mounts can gallop for short bursts. <b>16 miles</b> by wagon is a laden cart at slow pace. <b>72 miles</b> by ship is a vessel sailing day and night at 3 miles an hour, like the Dungeon Master’s Guide longship. Difficult terrain halves overland speed.</p>
+      <p class="small muted">In km, 24 miles is about 38.6 km. Switch the unit above and every speed converts.</p></details>`;
+  const redraw = () => travelCard(box, w);
+  box.querySelectorAll('[data-sp]').forEach(i => i.onchange = () => { sp[i.dataset.sp] = Math.max(0.1, +i.value || 1); save(); redraw(); });
+  box.querySelectorAll('[data-spu]').forEach(b => b.onclick = () => { const to = b.dataset.spu; if (to === s.speedUnit) return; for (const [k] of TRAVEL_KINDS) sp[k] = convert(+sp[k] || 1, s.speedUnit, to); s.speedUnit = to; save(); redraw(); });
+  box.querySelector('#sp-preset').onchange = e => { const p = all[+e.target.value]; if (!p) return; Object.assign(sp, presetIn(p, s.speedUnit)); save(); redraw(); toast(`Travel speeds: ${p.name}`); };
+  box.querySelector('#sp-del')?.addEventListener('click', async () => { if (!(await confirmDialog(`Delete your preset “${mine.name}”? Your current speeds stay as they are.`))) return; s.speedPresets = s.speedPresets.filter(p => p !== mine); save(); redraw(); });
+  box.querySelector('#sp-save').onclick = () => openModal(`<h2>💾 Save travel speeds as a preset</h2>
+      <p class="muted small" style="margin-top:0">${TRAVEL_KINDS.map(([k, ic]) => `${ic} ${sp[k]}`).join(' · ')} ${UNIT_LABEL[u]} a day</p>
+      <label>Name</label><input id="spn" placeholder="e.g. Mountain roads, Elven caravans, Stormy seas" autofocus>
+      <div class="modal-actions"><button data-a="no">Cancel</button><button class="primary" data-a="yes">Save</button></div>`, m => {
+    const done = () => { const name = m.querySelector('#spn').value.trim() || 'My speeds'; s.speedPresets.push({ id: uid(), name, unit: s.speedUnit, speeds: { ...sp } }); save(); closeModal(); redraw(); toast(`Saved “${name}”`); };
+    m.querySelector('[data-a=no]').onclick = closeModal; m.querySelector('[data-a=yes]').onclick = done;
+    m.querySelector('#spn').addEventListener('keydown', e => { if (e.key === 'Enter') done(); });
+  });
+}
+
 export function render(main) {
   const w = W();
-  const sp = w.settings.speeds;
+  const sp = travelOf(w).speeds;
   main.innerHTML = `
     <div class="page-head"><h1>World settings</h1></div>
     <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(320px,1fr));align-items:start">
@@ -25,10 +59,7 @@ export function render(main) {
         <label>Description / pitch</label><textarea id="wd" rows="4">${esc(w.description)}</textarea>
       </div>
       <div class="card">
-        <h3>Travel speeds</h3>
-        <p class="muted small" style="margin:0">Distance covered per day, in each map’s own unit. Used by the 📏 Measure tool.</p>
-        <div class="row"><div><label>🚶 On foot</label><input type="number" data-sp="foot" value="${sp.foot}"></div><div><label>🐎 Horseback</label><input type="number" data-sp="horse" value="${sp.horse}"></div></div>
-        <div class="row"><div><label>🛒 Wagon</label><input type="number" data-sp="wagon" value="${sp.wagon}"></div><div><label>⛵ Ship</label><input type="number" data-sp="ship" value="${sp.ship}"></div></div>
+<div id="travel-card"></div>
       </div>
       <div class="card">
         <h3>Units</h3>
@@ -70,7 +101,7 @@ export function render(main) {
   main.querySelectorAll('[data-units]').forEach(b => b.onclick = () => { w.settings.units = b.dataset.units; save(); main.querySelectorAll('[data-units]').forEach(x => x.classList.toggle('on', x === b)); toast(b.dataset.units === 'metric' ? 'Now using metres and kilograms' : 'Now using feet and pounds'); });
   $m('#wn').oninput = e => { w.name = e.target.value || 'Untitled world'; document.querySelector('#world-name').textContent = w.name; save(); };
   $m('#wd').oninput = e => { w.description = e.target.value; save(); };
-  main.querySelectorAll('[data-sp]').forEach(i => i.oninput = () => { sp[i.dataset.sp] = Math.max(0.1, +i.value || 1); save(); });
+  travelCard(main.querySelector('#travel-card'), w);
   $m('#exp').onclick = () => downloadBackup();
   $m('#wiki').onclick = async () => { toast('Building wiki…'); download(`${slug(w.name)}-wiki.html`, await buildWiki(), 'text/html'); toast('Wiki exported'); };
   $m('#del').onclick = async () => {
