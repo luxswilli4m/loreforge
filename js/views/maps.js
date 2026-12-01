@@ -3,6 +3,8 @@ import { W, getMap, getEntry, uid, save, TYPES } from '../store.js';
 import { esc, openModal, closeModal, confirmDialog, pickFile, imageToDataURL, toast, go, query, typeColor, promptDialog, contextMenu, closeContextMenu, cascadeMenu, sliderHTML, bindSlider, pct, rerender } from '../util.js';
 import { newEntryDialog } from './entries.js';
 import { openMapGlobe, globeable, loadWorldMap } from './globe.js';
+import { mapRain, rainOverlay, RAIN_STOPS, rainWords, wetness } from '../science/rain.js';
+import { yearInfo } from '../science/climateData.js';
 import { mapClimate, overlay as tempOverlay, tempAt, heightFor, lines as climateLines, recolourBiomes, RAMP_STOPS, ramp as tempRamp, elevations } from '../science/mapClimate.js';
 import { generateWorld, renderWorld, editToBlob, BIOME_LABELS } from '../gen/world.js';
 import * as A from '../assets.js';
@@ -441,17 +443,17 @@ export function renderMap(main, id) {
     box.innerHTML = `<h4>🌡 Climate <span class="muted small">· ${esc(info.b.name)}</span></h4>
       ${info.whole ? '<p class="muted small" style="margin:0 0 6px">A whole world: pole to pole.</p>' : `<div class="row" style="gap:6px"><div><label>North edge</label><input type="number" id="mc-n" value="${info.latN}" min="-90" max="90" step="0.5"></div><div><label>South edge</label><input type="number" id="mc-s" value="${info.latS}" min="-90" max="90" step="0.5"></div></div><p class="muted small" style="margin:2px 0 6px">Latitudes in degrees (south is negative).</p>`}
       <label>Highest peak (m)</label><input type="number" id="mc-peak" min="100" max="30000" step="100" value="${info.peakM}">
-      <label class="check" style="margin-top:8px"><input type="checkbox" id="mc-show" ${tState.show ? 'checked' : ''}> Show temperatures on the map</label>
-      ${tState.show ? `<select id="mc-which">${[['avg', 'Yearly average'], ['warm', 'Warmest month'], ['cold', 'Coldest month'], ['day', 'One day…']].map(([k, l]) => `<option value="${k}" ${tState.which === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <label class="check" style="margin-top:8px"><input type="checkbox" id="mc-show" ${tState.show ? 'checked' : ''}> Show the climate on the map</label>
+      ${tState.show ? `<select id="mc-which">${[['avg', 'Temperature: yearly average'], ['warm', 'Temperature: warmest month'], ['cold', 'Temperature: coldest month'], ['day', 'Temperature: one day…'], ['rain', '🌧 Rainfall, with rain shadows']].map(([k, l]) => `<option value="${k}" ${tState.which === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
         ${tState.which === 'day' ? `<input type="range" id="mc-day" min="0" max="0.999" step="0.003" value="${tState.day}">` : ''}
-        <div class="mc-legend">${RAMP_STOPS.map(([t, c]) => `<span><i style="background:rgb(${c.join(',')})"></i>${t}°</span>`).join('')}</div>
-        <p class="muted small" style="margin:4px 0 0">Hover the map for a spot’s temperature and height.</p>` : ''}
+        <div class="mc-legend">${tState.which === 'rain' ? RAIN_STOPS.map(([t, c]) => `<span><i style="background:rgb(${c.join(',')})"></i>${t.toLocaleString()}</span>`).join('') + '<span>mm a year</span>' : RAMP_STOPS.map(([t, c]) => `<span><i style="background:rgb(${c.join(',')})"></i>${t}°</span>`).join('')}</div>
+        <p class="muted small" style="margin:4px 0 0">${tState.which === 'rain' ? 'Winds carry rain off the sea; it falls on coasts and the slopes facing the wind, and the land behind mountains lies in their rain shadow. ' : ''}Hover the map for a spot’s temperature, rain and height.</p>` : ''}
       <div class="mc-lines small">Around ${Math.abs(midLat).toFixed(0)}° ${midLat >= 0 ? 'N' : 'S'}: trees stop near <b>${ln.tree > 0 ? Math.round(ln.tree / 50) * 50 + ' m' : 'sea level'}</b>; snow lasts all year above <b>${ln.snow > 0 ? Math.round(ln.snow / 50) * 50 + ' m' : 'sea level'}</b>.</div>
       <details class="mc-find"><summary>How high for a temperature?</summary>
         <div class="row" style="gap:6px;align-items:end"><div><label>°C</label><input type="number" id="mc-tt" value="-10" step="1"></div><div><label>In the</label><select id="mc-tw"><option value="avg">year on average</option><option value="warm">warmest month</option><option value="cold">coldest month</option></select></div></div>
         <label>At latitude</label><input type="number" id="mc-tl" value="${midLat.toFixed(1)}" step="0.5">
         <p class="small" id="mc-tres" style="margin:6px 0 0"></p></details>
-      <button id="mc-recolour" style="margin-top:10px;width:100%" title="Repaint the land (snow, tundra, forest, desert, jungle…) to match the temperatures, with a before-and-after preview">🎨 Recolour the land by climate…</button>`;
+      <button id="mc-recolour" style="margin-top:10px;width:100%" title="Repaint the land (snow, tundra, forest, desert, jungle…) to match the temperatures and rainfall, with a before-and-after preview">🎨 Recolour the land by climate…</button>`;
     const q = s => box.querySelector(s);
     const setMC = (k, v) => { m.climate = { ...(m.climate || {}), [k]: v }; save(); };
     q('#mc-n')?.addEventListener('change', e => { setMC('latN', +e.target.value); climateCard(); applyTemp(); });
@@ -475,8 +477,9 @@ export function renderMap(main, id) {
     let el = vp.querySelector('#ly-temp');
     if (!tState.show || !tWorld) { el?.remove(); tRows = null; return; }
     const info = mapClimate(m, tWorld); if (!info.b) return;
-    const o = tempOverlay(info, tWorld, tState.which, tState.which === 'day' ? tState.day : null);
+    const o = tempOverlay(info, tWorld, tState.which === 'rain' ? 'avg' : tState.which, tState.which === 'day' ? tState.day : null);
     tRows = o.rows;
+    if (tState.which === 'rain') o.canvas = rainOverlay(info, tWorld).canvas;
     if (!el) { el = document.createElementNS('http://www.w3.org/2000/svg', 'image'); el.id = 'ly-temp'; el.setAttribute('preserveAspectRatio', 'none'); el.style.pointerEvents = 'none'; el.style.opacity = '0.62'; vp.querySelector('#ly-orig').after(el); }
     el.setAttribute('width', m.w); el.setAttribute('height', m.h); el.setAttribute('href', o.canvas.toDataURL());
   }
@@ -488,14 +491,16 @@ export function renderMap(main, id) {
     const info = mapClimate(m, tWorld), i = gy * d.GW + gx, h = elevations(tWorld, info.peakM)[i];
     const T = w2 => tempAt(info, tWorld, tRows, w2, gx, gy).toFixed(1);
     const what = d.isOcean[i] ? 'Sea' : d.lake?.[i] ? 'Lake' : (BIOME_LABELS.find(([k]) => k === d.biome[i])?.[1] || 'Land');
-    tip.innerHTML = `<b>${what}</b>${h > 0 ? ` · ${Math.round(h).toLocaleString()} m` : ''} · ${Math.abs(tRows[gy].lat)}° ${tRows[gy].lat >= 0 ? 'N' : 'S'}<br>Year ${T('avg')} °C · warmest month ${T('warm')} · coldest ${T('cold')}`;
+    const rain = mapRain(info, tWorld)[i] * yearInfo(info.b).len(1) / 365;
+    tip.innerHTML = `<b>${what}</b>${h > 0 ? ` · ${Math.round(h).toLocaleString()} m` : ''} · ${Math.abs(tRows[gy].lat)}° ${tRows[gy].lat >= 0 ? 'N' : 'S'}<br>Year ${T('avg')} °C · warmest month ${T('warm')} · coldest ${T('cold')}<br>🌧 ${Math.round(rain).toLocaleString()} mm of rain a year (${rainWords(mapRain(info, tWorld)[i])})`;
     const r = stage.getBoundingClientRect();
     tip.classList.remove('hidden'); tip.style.left = Math.min(ev.clientX - r.left + 14, r.width - 260) + 'px'; tip.style.top = (ev.clientY - r.top + 14) + 'px';
   });
-  async function recolourDialog(info, world) {
+  async function recolourDialog(info, world, keepWet = false) {
     toast('Working out the new land…');
     await new Promise(r => setTimeout(r, 30));
-    const rc = recolourBiomes(info, world);
+    const rainArr = keepWet ? null : mapRain(info, world);
+    const rc = recolourBiomes(info, world, rainArr ? (i, avg) => wetness(rainArr[i], avg) : null);
     const edit2 = { ...world.edit, biome: rc.biome };
     const after = generateWorld(world.o, edit2);
     const style = m.gen?.style || world.o.style;
@@ -504,11 +509,13 @@ export function renderMap(main, id) {
     const names = Object.fromEntries(BIOME_LABELS);
     const pct = Math.round(rc.moved / Math.max(1, rc.land) * 100);
     openModal(`<h2>🎨 Recolour ${esc(m.name)} by climate</h2>
-      <p class="muted" style="margin-top:0">${pct ? `${pct}% of the land changes to match ${esc(info.b.name)}’s temperatures (and how high each place is): ${Object.entries(rc.changed).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, n]) => `${esc(names[k] || 'land')} ${Math.round(n / rc.land * 100)}%`).join(', ')}. Wet and dry places stay wet and dry.` : 'The land already matches the climate.'}</p>
+      <p class="muted" style="margin-top:0">${pct ? `${pct}% of the land changes to match ${esc(info.b.name)}’s temperatures (and how high each place is): ${Object.entries(rc.changed).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, n]) => `${esc(names[k] || 'land')} ${Math.round(n / rc.land * 100)}%`).join(', ')}. ${keepWet ? ' Wet and dry places stay wet and dry.' : ' Wet and dry land comes from the rainfall, with rain shadows behind the mountains.'}` : 'The land already matches the climate.'}
+        <button class="small" id="rc-mode">${keepWet ? '🌧 Use the rainfall instead' : 'Keep the map’s own wet and dry places instead'}</button></p>
       <div class="rc-compare" id="rc"><img src="${before.toDataURL()}" alt="Before"><div class="rc-after" style="width:50%"><img src="${aft.toDataURL()}" alt="After"></div><div class="rc-bar" style="left:50%"></div><span class="rc-l">Before</span><span class="rc-r">After</span></div>
       <p class="muted small">Drag across the picture to compare. Nothing changes until you choose below; towns, realms and pins stay where they are.</p>
       <div class="modal-actions"><button data-a="no">Cancel</button><button data-a="new">Save as a new map</button><button class="primary" data-a="replace">Replace this map</button></div>`, md => {
       md.classList.add('modal-wide');
+      md.querySelector('#rc-mode').onclick = () => { closeModal(); recolourDialog(info, world, !keepWet); };
       const rcEl = md.querySelector('#rc'), aftEl = md.querySelector('.rc-after'), bar = md.querySelector('.rc-bar');
       const setX = x => { const r = rcEl.getBoundingClientRect(), f = Math.max(0, Math.min(1, (x - r.left) / r.width)); aftEl.style.width = f * 100 + '%'; bar.style.left = f * 100 + '%'; };
       rcEl.addEventListener('pointermove', e => setX(e.clientX));

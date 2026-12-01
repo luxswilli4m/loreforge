@@ -103,14 +103,14 @@ function biomeFor(avg, warm, wet, low) {
   return wet < 0.22 ? B.DESERT : wet < 0.55 ? B.SAVANNA : wet > 0.86 && low ? B.SWAMP : B.JUNGLE;
 }
 // returns a new biome layer for the edit state, and what changes
-export function recolourBiomes(info, world) {
+export function recolourBiomes(info, world, wetArr) {
   const d = world.data, rows = rowClimate(info, d.GH, null), e = elevations(world, info.peakM), N = d.GW * d.GH;
   const out = new Uint8Array(N).fill(255), changed = {}; let land = 0, moved = 0;
   for (let y = 0; y < d.GH; y++) for (let x = 0; x < d.GW; x++) {
     const i = y * d.GW + x; if (d.isOcean[i] || d.lake?.[i]) continue;
     land++;
     const dT = LAPSE * e[i] / 1000, avg = rows[y].avg - dT, warm = rows[y].warm - dT;
-    const nb = biomeFor(avg, warm, WET[d.biome[i]] ?? 0.4, e[i] < 250);
+    const nb = biomeFor(avg, warm, wetArr ? wetArr(i, avg) : (WET[d.biome[i]] ?? 0.4), e[i] < 250);
     out[i] = nb;
     if (nb !== d.biome[i]) { moved++; changed[nb] = (changed[nb] || 0) + 1; }
   }

@@ -12,6 +12,7 @@ import { elevations } from '../science/mapClimate.js';
 import { orbitParent, orbitChildren, WORLDISH } from '../science/panel.js';
 import { openModal, closeModal } from '../util.js';
 import { getMap } from '../store.js';
+import { rainProfile, rainWords, oddsFor, windAt, mapRain as mapRainOf } from '../science/rain.js';
 
 const MODE_NOTE = {
   science: '🔬 <b>Science mode</b>: the curve follows physics exactly. Switch the planet to Guided in its 🔭 Science panel to drag it.',
@@ -73,6 +74,11 @@ export function render(main, id) {
           <div class="cl-stats" id="cl-stats"></div><p class="muted small" id="cl-hemi" style="margin:6px 0 0"></p>
         </section>
       </div>
+      <section class="card cl-rain-card"><div class="row" style="align-items:center;gap:8px;flex-wrap:wrap"><h3 style="margin:0">🌧 Rainfall</h3><span class="muted small" id="cl-rain-sub"></span><span style="flex:1"></span>
+          <button class="small" id="cl-rainodds" title="Give every season the chance of a wet day and spell length this rainfall implies">🌧 Set the seasons’ rain odds from this</button></div>
+        <div class="cl-rain"><canvas id="cl-rain"></canvas></div>
+        ${mode !== 'science' ? sliderHTML({ id: 'cl-rainK', label: 'Wetter or drier than the physics says', min: 0.2, max: 3, step: 0.05, value: +c.rainK || 1, fmt: v => `× ${v.toFixed(2)}`, ends: ['Drier', 'Wetter'] }) : ''}
+        <p class="muted small" id="cl-rain-note" style="margin:6px 0 0"></p></section>
       <section class="card cl-orbit-card"><div class="row" style="align-items:center;gap:8px;flex-wrap:wrap"><h3 style="margin:0">🪐 ${esc(b.name)}’s orbit, from above</h3><span style="flex:1"></span>
           <div style="min-width:260px">${sliderHTML({ id: 'cl-oday', label: 'Where it is on', min: 0, max: 0.999, step: 0.002, value: orbitDay, fmt: dateOf })}</div></div>
         <div class="cl-orbit"><canvas id="cl-orbit"></canvas><div class="cl-orbit-facts" id="cl-orbit-facts"></div></div></section>
@@ -114,7 +120,7 @@ export function render(main, id) {
     main.querySelector('#cl-sci').onclick = () => scienceDialog(b, () => draw());
     main.querySelector('#cl-sci2')?.addEventListener('click', () => scienceDialog(b, () => draw()));
     if (locked) return;
-    chart(); drawWeather();
+    chart(); drawWeather(); rainChart();
     bindControls(mode);
     initGlobe();
     orbitCard();
@@ -122,7 +128,19 @@ export function render(main, id) {
 
   // ---------- controls ----------
   function bindControls(mode) {
-    const upd = (k, v) => { c[k] = v; chart(); };
+    const upd = (k, v) => { c[k] = v; chart(); rainChart(); };
+    bindSlider(main, 'cl-rainK', { fmt: v => `× ${v.toFixed(2)}`, onInput: v => { c.rainK = v; rainChart(); }, onChange: () => { save(); showPlace(); } });
+    main.querySelector('#cl-rainodds')?.addEventListener('click', () => {
+      const lat = c.lat ?? 45, prof = rainProfile(b, lat).day, sh = seasonShift(b, lat), ss = seasonsOf(b);
+      if (!c.seasons?.length) c.seasons = ss;
+      const sorted = [...c.seasons].sort((a, z) => a.start - z.start);
+      for (const [k, se] of sorted.entries()) {
+        const a = se.start, z = k + 1 < sorted.length ? sorted[k + 1].start : sorted[0].start + 1;
+        let sum = 0, n = 0; for (let t = a; t < z; t += 1 / 360) { sum += prof[Math.floor((((t + sh) % 1) + 1) % 1 * 360) % 360]; n++; }
+        Object.assign(se, oddsFor(n ? sum / n : 1));
+      }
+      save(); draw(); toast(`Rain odds set from ${latFmt(lat)}’s rainfall`);
+    });
     bindSlider(main, 'cl-lat', { fmt: latFmt, onInput: v => upd('lat', v), onChange: () => { save(); drawWeather(); } });
     bindSlider(main, 'cl-base', { fmt: v => v + ' °C', onInput: v => upd('freeBase', v), onChange: () => { save(); drawWeather(); } });
     bindSlider(main, 'cl-swing', { fmt: v => v + ' °C', onInput: v => upd('freeSwing', v), onChange: () => { save(); drawWeather(); } });
@@ -169,6 +187,27 @@ export function render(main, id) {
   }
   // a date's place in its year (0 = the first day)
   const fromIdx = d => dayIndex(d, cal) - daysBeforeYear(cal, +d.year);
+
+  // ---------- rainfall through the year, month by month ----------
+  function rainChart() {
+    const cv = main.querySelector('#cl-rain'); if (!cv) return;
+    const lat = c.lat ?? 45, P = rainProfile(b, lat), len = N(), dpr = devicePixelRatio || 1;
+    const Wd = cv.parentElement.clientWidth, H = 150; cv.width = Wd * dpr; cv.height = H * dpr; cv.style.width = Wd + 'px'; cv.style.height = H + 'px';
+    const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, Wd, H);
+    // months of the calendar, or twelve equal parts
+    const ticks = monthTicks().filter(m => !m.inter), parts = ticks.length ? ticks.map((m, i) => ({ name: m.name, a: m.t, z: i + 1 < ticks.length ? ticks[i + 1].t : 1 })) : Array.from({ length: 12 }, (_, i) => ({ name: `month ${i + 1}`, a: i / 12, z: (i + 1) / 12 }));
+    const vals = parts.map(p => { let s = 0, n = 0; for (let t = p.a; t < p.z; t += 1 / 360) { s += P.day[Math.min(359, Math.floor(t * 360))]; n++; } return (n ? s / n : 0) * (p.z - p.a) * len; });
+    const max = Math.max(10, ...vals), pl = 34, bw = (Wd - pl - 6) / parts.length;
+    g.font = '10px Inter, sans-serif'; g.fillStyle = 'rgba(160,170,190,.8)'; g.textAlign = 'right';
+    for (const f of [0, 0.5, 1]) { const y = 8 + (H - 30) * (1 - f); g.fillText(Math.round(max * f) + '', pl - 4, y + 3); g.strokeStyle = 'rgba(160,170,190,.15)'; g.beginPath(); g.moveTo(pl, y); g.lineTo(Wd, y); g.stroke(); }
+    parts.forEach((p, i) => { const h = (H - 30) * vals[i] / max, x = pl + i * bw;
+      g.fillStyle = '#4f9bd6'; g.fillRect(x + bw * 0.15, 8 + (H - 30) - h, bw * 0.7, h);
+      g.fillStyle = 'rgba(200,210,230,.85)'; g.textAlign = 'center'; g.fillText(p.name.replace(/^month /, '').slice(0, bw < 40 ? 3 : 9), x + bw / 2, H - 8); });
+    const yr = P.year * len, wet = parts[vals.indexOf(Math.max(...vals))], dry = parts[vals.indexOf(Math.min(...vals))];
+    main.querySelector('#cl-rain-sub').textContent = `at ${latFmt(lat)} · ${Math.round(yr).toLocaleString()} mm a year (${rainWords(yr * 365 / len)}) · mm per month`;
+    const wind = windAt(b, lat) > 0 ? 'westerlies (from the west)' : 'easterlies (from the east)';
+    main.querySelector('#cl-rain-note').textContent = `Wettest in ${wet.name}, driest in ${dry.name}. Winds here are mostly ${wind}: coasts and slopes facing them get more, and the land behind mountains far less (see a map’s 🌡 Climate card for rain shadows). This is the average for open lowland at this latitude.`;
+  }
 
   // ---------- the chart ----------
   let handles = [], geo = null, drag = null;
@@ -291,7 +330,7 @@ export function render(main, id) {
     e.preventDefault();
     contextMenu(e.clientX, e.clientY, [{ header: `Point at ${dateOf(hd.h.t)}` }, { icon: '🗑', label: 'Remove this point', action: () => { c.handles = c.handles.filter(h => h !== hd.h); save(); draw(); } }]);
   });
-  const onResize = () => chart();
+  const onResize = () => { chart(); rainChart(); };
   window.addEventListener('resize', onResize);
 
   // ---------- weather ----------
@@ -459,6 +498,12 @@ export function render(main, id) {
     const cr = col & 255, cg = (col >> 8) & 255, cb = (col >> 16) & 255;
     return (255 << 24) | ((cb * base + bb * (1 - base)) << 16) | ((cg * base + g * (1 - base)) << 8) | (cr * base + r * (1 - base));
   }
+  // rain at a spot on the globe: the latitude's rainfall, with the world map's rain shadows when there is one
+  function placeRain(lat, v, u) {
+    const base = rainProfile(b, lat).year * N();
+    if (!world) return base;
+    try { const info = { b, whole: true, latN: 90, latS: -90, peakM: c.peakM || 6000 }, d = world.data, r = mapRainOf(info, world), gi = Math.min(d.GH - 1, Math.floor(v / 1024 * d.GH)) * d.GW + Math.min(d.GW - 1, Math.floor(u / 2048 * d.GW)); return r[gi] * N() / 365; } catch { return base; }
+  }
   function showPlace() {
     const box = main.querySelector('#cl-place'); if (!box) return;
     const mp = worldMapOf(b);
@@ -478,6 +523,7 @@ export function render(main, id) {
       return `<li style="--tc:${esc(s.color)}"><b>${esc(s.name)}</b>: ${Math.round(ds.reduce((a, d) => a + d.lo, 0) / ds.length)}° to ${Math.round(ds.reduce((a, d) => a + d.hi, 0) / ds.length)}°, ${wet} wet day${wet === 1 ? '' : 's'}${snow ? ` (${snow} of snow or sleet)` : ''}</li>`; }).join('');
     box.innerHTML = `<h4 style="margin:0 0 4px">${Math.abs(lat).toFixed(1)}° ${lat >= 0 ? 'N' : 'S'}, ${Math.abs(lon).toFixed(1)}° ${lon >= 0 ? 'E' : 'W'}</h4>
       <p style="margin:0 0 6px">${what ? `<b>${esc(what)}</b> · ` : ''}${world ? `${Math.round(h).toLocaleString()} m up${h > 50 ? ` (${dT.toFixed(1)} °C colder than sea level)` : ''}` : 'height unknown'}</p>
+      <p style="margin:0 0 6px">🌧 About <b>${Math.round(placeRain(lat, v, u)).toLocaleString()} mm</b> of rain a year (${rainWords(placeRain(lat, v, u) * 365 / N())}).</p>
       <p style="margin:0 0 6px">Through the year: <b>${lo.toFixed(0)} °C</b> on the coldest nights to <b>${hi.toFixed(0)} °C</b> on the hottest days.</p>
       <ul class="cl-place-seasons">${per}</ul>
       <p class="muted small" style="margin:6px 0 0">The chart above now shows this latitude. Heights come from the world map, scaled so its highest peak is ${(c.peakM || 6000).toLocaleString()} m.</p>
