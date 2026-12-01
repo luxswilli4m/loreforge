@@ -468,19 +468,33 @@ import('./changelog.js').then(async ({ CHANGES, VERSION }) => {
     el.classList.toggle('fresh', fresh); el.classList.toggle('newer', !!newer);
     el.innerHTML = newer ? '<span>⬆</span><span class="nl">Update ready — click to reload</span>'
       : `<span>v${VERSION}</span><span class="nl">${BUILD.time ? `· updated ${esc(when(BUILD.time))}` : ''}${fresh ? ' · <b>new</b>' : ''}</span>`;
-    el.title = newer ? 'A newer version of Loreforge is on the site. Click to load it (your work is saved).' : `Loreforge ${VERSION}${BUILD.id !== 'dev' ? ` (build ${BUILD.id})` : ''}. Click to see what’s new.`;
+    el.title = newer ? 'A newer version of Loreforge is on the site. Click to load it (your work is saved).' : `Loreforge ${VERSION}${BUILD.id !== 'dev' ? ` (build ${BUILD.id})` : ''}. Click for the patch notes.`;
   };
-  const showNotes = () => {
-    openModal(`<h2>✨ What’s new in Loreforge</h2>
-      <p class="muted small" style="margin-top:0">You’re on <b>v${VERSION}</b>${BUILD.time ? `, updated ${esc(when(BUILD.time))}` : ''}${BUILD.id !== 'dev' ? ` · build ${esc(BUILD.id)}` : ''}.</p>
-      <div class="ver-notes">${CHANGES.map((c, i) => `<section class="${i === 0 ? 'latest' : ''}"><h3>v${esc(c.v)} · ${esc(c.title)} <span class="muted small">${esc(fmtDay(c.date))}</span></h3><ul>${c.items.map(x => `<li>${esc(x)}</li>`).join('')}</ul></section>`).join('')}</div>
-      <div class="modal-actions"><button class="primary" data-a="ok">Got it</button></div>`, m => { m.querySelector('[data-a=ok]').onclick = closeModal; });
+  const showNotes = (pick = 0) => {
+    let auto = true; try { auto = localStorage.getItem('lf-patch-auto') !== 'off'; } catch { /* storage unavailable */ }
+    const tag = (k, label) => `<span class="pn-tag pn-${k}">${label}</span>`;
+    const body = c => `<div class="pn-hero"><div class="pn-icon">${c.icon || '✨'}</div><div><div class="pn-kicker">Patch notes · v${esc(c.v)}${c === CHANGES[0] ? ' · <b>latest</b>' : ''}</div><h2>${esc(c.title)}</h2><div class="pn-date">${esc(fmtDay(c.date))}</div></div></div>
+      ${c.summary ? `<p class="pn-sum">${esc(c.summary)}</p>` : ''}
+      ${[['added', 'New'], ['improved', 'Improved'], ['fixed', 'Fixed']].map(([k, l]) => c[k]?.length ? `<section class="pn-sec"><h3>${tag(k, l)} <span class="muted small">${c[k].length} ${c[k].length === 1 ? 'change' : 'changes'}</span></h3><ul>${c[k].map(x => `<li>${esc(x)}</li>`).join('')}</ul></section>` : '').join('')}`;
+    openModal(`<div class="pn">
+      <aside class="pn-list"><div class="pn-list-h">Updates</div>${CHANGES.map((c, i) => `<button data-pn="${i}" class="${i === pick ? 'on' : ''}"><b>v${esc(c.v)}</b><span>${esc(c.title)}</span><small>${[c.added?.length && `${c.added.length} new`, c.improved?.length && `${c.improved.length} improved`, c.fixed?.length && `${c.fixed.length} fixed`].filter(Boolean).join(' · ')}</small></button>`).join('')}</aside>
+      <div class="pn-main"><div class="pn-body" id="pn-body">${body(CHANGES[pick])}</div>
+        <div class="pn-foot"><label class="row" style="gap:6px;margin:0;font-weight:400"><input type="checkbox" id="pn-auto" ${auto ? 'checked' : ''} style="width:auto"> Show patch notes after each update</label>
+          <span class="muted small">You’re on v${VERSION}${BUILD.time ? `, updated ${esc(when(BUILD.time))}` : ''}${BUILD.id !== 'dev' ? ` · build ${esc(BUILD.id)}` : ''}</span><span style="flex:1"></span><button class="primary" data-a="ok">Continue</button></div></div></div>`, m => {
+      m.classList.add('modal-patch');
+      m.querySelector('[data-a=ok]').onclick = closeModal;
+      m.querySelectorAll('[data-pn]').forEach(bt => bt.onclick = () => { m.querySelectorAll('[data-pn]').forEach(x => x.classList.toggle('on', x === bt)); const b2 = m.querySelector('#pn-body'); b2.innerHTML = body(CHANGES[+bt.dataset.pn]); b2.scrollTop = 0; });
+      m.querySelector('#pn-auto').onchange = e => { try { localStorage.setItem('lf-patch-auto', e.target.checked ? 'on' : 'off'); } catch { /* storage unavailable */ } };
+    });
     seen = VERSION; try { localStorage.setItem('lf-seen-version', VERSION); } catch { /* storage unavailable */ }
     paint();
   };
   el.onclick = () => newer ? location.reload() : showNotes();
   paint();
-  if (seen && seen !== VERSION) toast(`Loreforge updated to v${VERSION} — click the version under the name to see what’s new`);
+  // just updated: open the patch notes once (like a game launcher), unless switched off
+  if (seen && seen !== VERSION) { let auto = true; try { auto = localStorage.getItem('lf-patch-auto') !== 'off'; } catch { /* storage unavailable */ }
+    if (auto) setTimeout(() => { if (!document.querySelector('#modal-root .modal')) showNotes(); else toast(`Loreforge updated to v${VERSION} — click the version under the name for the patch notes`); }, 900);
+    else toast(`Loreforge updated to v${VERSION} — click the version under the name for the patch notes`); }
   if (!seen) { seen = VERSION; try { localStorage.setItem('lf-seen-version', VERSION); } catch { /* storage unavailable */ } paint(); }
   // while open, notice when a newer version goes up on the site
   const check = async () => {
