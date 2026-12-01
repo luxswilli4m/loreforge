@@ -194,6 +194,7 @@ export function render(main) {
       <input id="find" placeholder="Find a node…" style="max-width:200px">
       <button id="freeze" title="${opt.frozen ? 'Let the web settle itself again' : 'Hold everything where it is: unfolding only places the new nodes, dragging moves a node and its branch'}">${opt.frozen ? '▶ Unfreeze' : '⏸ Freeze'}</button>
       <button id="arrange" title="Centre the web on the world and set how far apart everything spreads">⌖ Arrange</button>
+      <button id="armedit" title="Edit arms: click the line between two nodes to make that arm longer or shorter">✏ Edit arms</button>
       <button id="relayout" title="Unpin everything and re-arrange">↺ Re-layout</button>
       <button class="primary" id="newnode">＋ New entry</button>
     </div>
@@ -266,7 +267,8 @@ export function render(main) {
     wopts.querySelector('#wsp-centre').onclick = () => { const rt = byId[ROOT]; if (rt) { rt.x = 0; rt.y = 0; } view.x = W_ / 2; view.y = H_ / 2; alpha = Math.max(alpha, 0.4); };
     wopts.querySelector('#wsp-fit').onclick = () => fit();
     const rs = wopts.querySelector('#wsp-reset'); if (rs) rs.onclick = e => { e.preventDefault(); opt.nodeSpread = {}; savePrefs(); alpha = 1; drawOpts(); };
-    const setDepth = v => { opt.depth = v >= maxLvl ? 99 : Math.max(1, v); rebuild(); alpha = Math.max(alpha, 0.6); };
+    // choosing a level shows exactly that many levels: branches opened or closed by hand (double-click, Branches −/+) start fresh
+    const setDepth = v => { opt.depth = v >= maxLvl ? 99 : Math.max(1, v); collapsed.clear(); opened.clear(); branchStack.length = 0; rebuild(); alpha = Math.max(alpha, 0.6); };
     wopts.querySelector('#dminus').onclick = () => setDepth(Math.min(opt.depth, maxLvl) - 1);
     wopts.querySelector('#dplus').onclick = () => setDepth(Math.min(opt.depth, maxLvl) + 1);
     wopts.querySelector('#djump').onchange = e => setDepth(+e.target.value);
@@ -532,6 +534,8 @@ export function render(main) {
   const reach = (child, par) => ring(par) * ((par.vk || 0) > 8 ? 0.55 + 0.65 * jit(child.id) : 0.9 + 0.2 * jit(child.id));
   // how far a node's whole family reaches: its own ring, or more if the family runs several levels deep
   const outer = n => Math.max(ring(n) * ((n.vk || 0) > 8 ? 1.2 : 1.1), Math.sqrt(n.vd || 0) * 24 * spreadOf(n));
+  // an arm's own length, set with ✏ Edit arms (1 = as the layout chooses)
+  const armOf = n => (opt.armLen || {})[n.id] || 1;
   function tick() {
     if (opt.frozen && alpha < 0.03 && fresh.size) fresh.clear();
     if (opt.mode === 'web' && alpha > 0.005 && !(opt.frozen && !fresh.size)) {
@@ -564,7 +568,7 @@ export function render(main) {
       for (const l of tree) {
         // the ring a node's children sit on grows with how many there are (room for each label around it),
         // and a node with a big ring of its own is pushed further out from its parent so the rings don't collide
-        const rest = reach(l.s, l.t) + (l.s.vd ? outer(l.s) * 0.85 : 0);
+        const rest = (reach(l.s, l.t) + (l.s.vd ? outer(l.s) * 0.85 : 0)) * armOf(l.s);
         const dx = l.t.x - l.s.x, dy = l.t.y - l.s.y, d = Math.hypot(dx, dy) || 1;
         const f = (d - rest) / d * 0.06 * alpha;
         l.s.vx += dx * f; l.s.vy += dy * f; l.t.vx -= dx * f * 0.4; l.t.vy -= dy * f * 0.4;
@@ -578,7 +582,7 @@ export function render(main) {
         for (let i = 0; i < k; i++) {
           const c = kids[i]; if (c.fixed || c === dragNode) continue;
           const a = opt.arrange === 'even' ? o + Math.PI + 2 * Math.PI * (i + 0.5) / k : o + w * ((i + 0.5) / k - 0.5);
-          const rr = (reach(c, p) + (c.vd ? outer(c) * 0.85 : 0)) * far;
+          const rr = (reach(c, p) + (c.vd ? outer(c) * 0.85 : 0)) * far * armOf(c);
           c.vx += (p.x + Math.cos(a) * rr - c.x) * 0.05 * alpha; c.vy += (p.y + Math.sin(a) * rr - c.y) * 0.05 * alpha;
         }
       }
@@ -664,6 +668,11 @@ export function render(main) {
       ctx.lineWidth = (l.t.virt === 'root' ? 4 : l.master ? 1.4 : 2.4) / sk;
       ctx.setLineDash([]);
       ctx.beginPath(); ctx.moveTo(l.s.x, l.s.y); ctx.lineTo(l.t.x, l.t.y); ctx.stroke();
+      if (armMode && (l === hoverArm || l === editArm || armOf(l.s) !== 1)) {
+        ctx.globalAlpha = 1; ctx.strokeStyle = ACC; ctx.lineWidth = (l === hoverArm || l === editArm ? 5 : 2.5) / sk;
+        ctx.beginPath(); ctx.moveTo(l.s.x, l.s.y); ctx.lineTo(l.t.x, l.t.y); ctx.stroke();
+        if (armOf(l.s) !== 1) { ctx.font = `600 ${11 / sk}px Inter, sans-serif`; ctx.textAlign = 'center'; ctx.fillStyle = ACC; ctx.fillText(`×${armOf(l.s).toFixed(2).replace(/\.?0+$/, '')}`, (l.s.x + l.t.x) / 2, (l.s.y + l.t.y) / 2 - 6 / sk); }
+      }
     }
     for (const l of links) {
       if (lineOut(l.s, l.t)) continue;
@@ -948,6 +957,32 @@ export function render(main) {
 
   const toWorld = (cx, cy) => { const r = cv.getBoundingClientRect(); return { x: (cx - r.left - view.x) / view.k, y: (cy - r.top - view.y) / view.k }; };
   const hitNode = p => { for (let i = nodes.length - 1; i >= 0; i--) { const n = nodes[i]; if (Math.hypot(n.x - p.x, n.y - p.y) < R(n) + 4) return n; } return null; };
+  let armMode = false, hoverArm = null, editArm = null;
+  // the tree arm (parent → sub-node line) under the pointer
+  const hitArm = p => {
+    let best = null, bd = 8 / view.k;
+    for (const l of tree) {
+      const dx = l.t.x - l.s.x, dy = l.t.y - l.s.y, len2 = dx * dx + dy * dy || 1;
+      const t = Math.max(0.08, Math.min(0.92, ((p.x - l.s.x) * dx + (p.y - l.s.y) * dy) / len2));
+      const d = Math.hypot(p.x - l.s.x - dx * t, p.y - l.s.y - dy * t);
+      if (d < bd) { bd = d; best = l; }
+    }
+    return best;
+  };
+  function armPop(l, x, y) {
+    if (opt.frozen) setFrozen(false);
+    editArm = l; drawStamp++;
+    const n = Object.keys(opt.armLen || {}).length;
+    const pop = sliderPop(x + 12, y + 12, `Arm: ${l.t.name} → ${l.s.name}`, armOf(l.s), 0.2, 4, v => { opt.armLen = opt.armLen || {}; if (Math.abs(v - 1) < 0.001) delete opt.armLen[l.s.id]; else opt.armLen[l.s.id] = v; alpha = Math.max(alpha, 0.7); drawStamp++; },
+      `<p class="muted small" style="margin:6px 0 0">Longer or shorter than the layout would make it. Its sub-nodes come with it.</p><div class="row" style="gap:6px;margin-top:8px"><button class="small" data-act="one">Reset this arm</button>${n ? `<button class="small" data-act="all">Reset all ${n} arm${n > 1 ? 's' : ''}</button>` : ''}</div>`,
+      (act, inp) => {
+        opt.armLen = opt.armLen || {};
+        if (act === 'one') { delete opt.armLen[l.s.id]; inp.value = 1; inp.dispatchEvent(new Event('input')); }
+        if (act === 'all') { opt.armLen = {}; inp.value = 1; inp.dispatchEvent(new Event('input')); }
+        savePrefs(); alpha = 1; drawStamp++;
+      }, 'Length', ['Shorter', 'Longer']);
+    new MutationObserver((_, ob) => { if (!document.body.contains(pop)) { editArm = null; drawStamp++; ob.disconnect(); } }).observe(document.body, { childList: true });
+  }
   const hitLink = p => {
     let best = null, bd = 7 / view.k;
     for (const l of links) {
@@ -1108,6 +1143,8 @@ export function render(main) {
     if (n) return nodeMenu(n, ev.clientX, ev.clientY);
     const l = hitLink(p);
     if (l) return linkMenu(l, ev.clientX, ev.clientY);
+    const a = hitArm(p);
+    if (a) return contextMenu(ev.clientX, ev.clientY, [{ header: `${a.t.name} → ${a.s.name}` }, { icon: '↔', label: 'Arm length…', action: () => armPop(a, ev.clientX, ev.clientY) }]);
     canvasMenu(p, ev.clientX, ev.clientY);
   });
   function nodeMenuFam(id, x, y) {
@@ -1129,6 +1166,7 @@ export function render(main) {
     if (opt.mode === 'family') { pan = { sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y, hit: famHit(p) }; return; }
     const n = hitNode(p);
     if (linkMode) return;
+    if (armMode && !n) { const a = hitArm(p); if (a) { armPop(a, ev.clientX, ev.clientY); return; } }
     if (n && ev.shiftKey && !n.virt) { shiftLink = true; startLink(n); return; }
     dragNode = n;
     if (!n) pan = { sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y };
@@ -1150,8 +1188,9 @@ export function render(main) {
     else {
       const h = hitNode(p);
       hover = h;
-      hoverLink = h ? null : hitLink(p);
-      cv.style.cursor = h ? 'pointer' : hoverLink ? 'context-menu' : 'grab';
+      const ha = armMode && !h ? hitArm(p) : null; if (ha !== hoverArm) { hoverArm = ha; drawStamp++; }
+      hoverLink = h || ha ? null : hitLink(p);
+      cv.style.cursor = h ? 'pointer' : ha ? 'pointer' : hoverLink ? 'context-menu' : 'grab';
     }
   });
   cv.addEventListener('auxclick', ev => { if (ev.button === 1) ev.preventDefault(); });
@@ -1219,21 +1258,26 @@ export function render(main) {
   window.addEventListener('lf-shortcut', onShortcut);
 
   // a small floating slider box, under a button or at the cursor
-  function sliderPop(x, y, title, value, min, max, onInput, extra = '', onExtra) {
+  function sliderPop(x, y, title, value, min, max, onInput, extra = '', onExtra, label = 'Spread', ends = ['Close', 'Far']) {
     document.querySelector('.spread-pop')?.remove();
     const pop = document.createElement('div'); pop.className = 'spread-pop';
     pop.innerHTML = `<div class="row" style="align-items:center"><b style="flex:1">${esc(title)}</b><button class="icon small" data-x>✕</button></div>
-      ${sliderHTML({ id: 'sp-sl', label: 'Spread', min, max, step: 0.05, value, fmt: pct, ends: ['Close', 'Far'] })}${extra}`;
+      ${sliderHTML({ id: 'sp-sl', label, min, max, step: 0.05, value, fmt: pct, ends })}${extra}`;
     document.body.append(pop);
     Object.assign(pop.style, { left: Math.min(innerWidth - pop.offsetWidth - 10, x) + 'px', top: Math.min(innerHeight - pop.offsetHeight - 10, y) + 'px' });
     const inp = bindSlider(pop, 'sp-sl', { fmt: pct, onInput: v => onInput(v) });
     inp.onchange = () => savePrefs();
     pop.addEventListener('click', e => { if (e.target.closest('[data-x]')) close(); else if (e.target.dataset.act) onExtra?.(e.target.dataset.act, inp, pop); });
-    const outside = e => { if (!pop.contains(e.target) && !e.target.closest('#arrange')) close(); };
+    const outside = e => { if (!pop.contains(e.target) && !e.target.closest('#arrange') && !(armMode && e.target === cv)) close(); };
     function close() { pop.remove(); document.removeEventListener('pointerdown', outside, true); }
     setTimeout(() => document.addEventListener('pointerdown', outside, true));
     return pop;
   }
+  main.querySelector('#armedit').onclick = e => {
+    armMode = !armMode; e.currentTarget.classList.toggle('on', armMode); hoverArm = null; drawStamp++;
+    if (armMode) toast('Edit arms: click the line between two nodes to set its length. Right-click any arm works too.');
+    else document.querySelector('.spread-pop')?.remove();
+  };
   // Arrange: centre the world node, then spread everything closer or further with one slider
   main.querySelector('#arrange').onclick = e => {
     if (opt.mode !== 'web') return;

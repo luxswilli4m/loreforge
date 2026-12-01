@@ -2,6 +2,12 @@
 // Each entry: v, date, title, summary, and lists of what was added, improved and fixed.
 // The build stamp beside it (js/build.js) is written automatically by tools/build_precache.py.
 export const CHANGES = [
+  { v: '1.14', date: '2026-12-01', title: 'Edit arms in the web', icon: '✏️',
+    summary: 'Make any single arm of the Cosmos Web longer or shorter, and the Levels buttons work again.',
+    added: ['✏ Edit arms beside Arrange. Turn it on, then click the line between a node and its sub-node to stretch or shorten that one arm. Its whole branch moves with it.',
+      'Edited arms are highlighted in gold with their length, such as ×1.5, while editing. You can reset one arm or all of them from the same box.',
+      'Right-clicking any arm also offers “Arm length…”, even without Edit arms on.'],
+    fixed: ['After using Branches −, the Levels buttons and list stopped changing the web, because the closed branches stayed closed. Choosing a level now shows exactly that many levels and clears branches opened or closed by hand.'] },
   { v: '1.13', date: '2026-12-01', title: 'Web branches and spreading', icon: '🕸️',
     summary: 'Open and close branches of the Cosmos Web one ring at a time, and choose how sub-nodes spread out.',
     added: ['Branches − and + under Levels. − closes the outermost open branches, including ones you opened by double-clicking, without hunting for their nodes. + reopens them, or opens one more ring of branches.',

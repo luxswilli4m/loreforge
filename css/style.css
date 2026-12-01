@@ -1678,3 +1678,4 @@ body.nav-collapsed .ver-chip { justify-content: center; padding: 0 0 4px; }
 .cult-card.have { opacity: .7; }
 .cult-have { font-size: .75em; color: var(--accent); margin-top: 2px; }
 .stat-add .small { display: block; margin-top: 2px; }
+#armedit.on { background: var(--accent); color: #1b1408; border-color: var(--accent); }

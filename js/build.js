@@ -1,2 +1,2 @@
 // Written by tools/build_precache.py — don't edit by hand.
-export const BUILD = { id: '5d65d99', time: '2026-12-01T15:42+11:00' };
+export const BUILD = { id: 'bab530a', time: '2026-12-01T16:17+11:00' };
