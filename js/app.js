@@ -453,6 +453,44 @@ function fitFill() {
 new MutationObserver(fitFill).observe($('#main-paper'), { childList: true, subtree: true });
 window.addEventListener('resize', fitFill);
 
+// ---------- version and what's new ----------
+import('./changelog.js').then(async ({ CHANGES, VERSION }) => {
+  const { BUILD } = await import('./build.js');
+  const when = t => { if (!t) return ''; const d = new Date(t); return isNaN(d) ? '' : d.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }); };
+  const fmtDay = s2 => new Date(s2 + 'T12:00').toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
+  const el = document.createElement('button');
+  el.className = 'ver-chip'; el.id = 'ver-chip';
+  $('#world-name').before(el);
+  let seen = ''; try { seen = localStorage.getItem('lf-seen-version') || ''; } catch { /* storage unavailable */ }
+  let newer = null;
+  const paint = () => {
+    const fresh = seen !== VERSION;
+    el.classList.toggle('fresh', fresh); el.classList.toggle('newer', !!newer);
+    el.innerHTML = newer ? '<span>⬆</span><span class="nl">Update ready — click to reload</span>'
+      : `<span>v${VERSION}</span><span class="nl">${BUILD.time ? `· updated ${esc(when(BUILD.time))}` : ''}${fresh ? ' · <b>new</b>' : ''}</span>`;
+    el.title = newer ? 'A newer version of Loreforge is on the site. Click to load it (your work is saved).' : `Loreforge ${VERSION}${BUILD.id !== 'dev' ? ` (build ${BUILD.id})` : ''}. Click to see what’s new.`;
+  };
+  const showNotes = () => {
+    openModal(`<h2>✨ What’s new in Loreforge</h2>
+      <p class="muted small" style="margin-top:0">You’re on <b>v${VERSION}</b>${BUILD.time ? `, updated ${esc(when(BUILD.time))}` : ''}${BUILD.id !== 'dev' ? ` · build ${esc(BUILD.id)}` : ''}.</p>
+      <div class="ver-notes">${CHANGES.map((c, i) => `<section class="${i === 0 ? 'latest' : ''}"><h3>v${esc(c.v)} · ${esc(c.title)} <span class="muted small">${esc(fmtDay(c.date))}</span></h3><ul>${c.items.map(x => `<li>${esc(x)}</li>`).join('')}</ul></section>`).join('')}</div>
+      <div class="modal-actions"><button class="primary" data-a="ok">Got it</button></div>`, m => { m.querySelector('[data-a=ok]').onclick = closeModal; });
+    seen = VERSION; try { localStorage.setItem('lf-seen-version', VERSION); } catch { /* storage unavailable */ }
+    paint();
+  };
+  el.onclick = () => newer ? location.reload() : showNotes();
+  paint();
+  if (seen && seen !== VERSION) toast(`Loreforge updated to v${VERSION} — click the version under the name to see what’s new`);
+  if (!seen) { seen = VERSION; try { localStorage.setItem('lf-seen-version', VERSION); } catch { /* storage unavailable */ } paint(); }
+  // while open, notice when a newer version goes up on the site
+  const check = async () => {
+    if (!navigator.onLine || BUILD.id === 'dev') return;
+    try { const t = await (await fetch('js/build.js?t=' + Date.now(), { cache: 'no-store' })).text(); const id = t.match(/id: '([^']+)'/)?.[1]; if (id && id !== BUILD.id && !newer) { newer = id; paint(); toast('A new version of Loreforge is ready — click ⬆ in the sidebar to load it'); } } catch { /* offline */ }
+  };
+  setInterval(check, 10 * 60 * 1000);
+  window.addEventListener('focus', check);
+}).catch(console.error);
+
 // ---------- offline mode ----------
 // a saved copy of the whole app (sw.js), so Loreforge opens and works with no internet
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
