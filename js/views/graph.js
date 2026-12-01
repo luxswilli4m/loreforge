@@ -243,8 +243,11 @@ export function render(main) {
         ${tog('records', !!opt.records, '🗂️ Other records', 'Journals, quests, sessions, maps, timeline events and library documents, each linked to the entries it mentions')}`)
       + sec('levels', 'Levels', `<div class="depth-ctl" title="How many levels of sub-nodes to show (towns inside realms inside planets…)">
         <button class="icon small" id="dminus" title="Show one level less">−</button><b id="depthv"></b><button class="icon small" id="dplus" title="Show one level more">+</button></div>
-        <select id="djump" title="Jump straight to a level" style="margin-top:6px"></select>`)
-      + sec('layout', 'Layout', `${sliderHTML({ id: 'wsp', label: 'Spread', min: 0.4, max: 2.5, step: 0.05, value: opt.spread || 1, fmt: pct, ends: ['Close', 'Far'], title: 'How far apart everything spreads' })}
+        <select id="djump" title="Jump straight to a level" style="margin-top:6px"></select>
+        <div class="depth-ctl" style="margin-top:8px" title="Open or close branches one ring at a time, whatever the level is — handy for closing branches you opened by double-clicking">
+          <button class="icon small" id="bminus" title="Close the outermost open branches">−</button><span class="small">Branches</span><button class="icon small" id="bplus" title="Open the branches you just closed, or one more ring of branches">+</button></div>`)
+      + sec('layout', 'Layout', `<label style="margin:0 0 4px">Sub-nodes</label><div class="seg small" title="How a node's sub-nodes arrange themselves">${[['away', '↗ Away from centre', 'Sub-nodes fan out on the side facing away from the world, level after level'], ['even', '✳ Even spread', 'Sub-nodes spread evenly all the way round their node'], ['natural', '〰 Natural', 'Sub-nodes settle wherever the pushing and pulling leaves them']].map(([k, l, t]) => `<button data-arr="${k}" class="${(opt.arrange || 'away') === k ? 'on' : ''}" title="${t}">${l}</button>`).join('')}</div>
+        ${sliderHTML({ id: 'wsp', label: 'Spread', min: 0.4, max: 2.5, step: 0.05, value: opt.spread || 1, fmt: pct, ends: ['Close', 'Far'], title: 'How far apart everything spreads' })}
         ${tog('slices', opt.slices !== false, '◔ Keep branches in slices', 'Each master node and everything under it keeps to its own slice of the web, like a pie chart')}
         ${sliderHTML({ id: 'wns', label: 'Name size', min: 0.7, max: 1.8, step: 0.05, value: opt.nameSize || 1, fmt: pct, title: 'How big names are at every level' })}
         ${sliderHTML({ id: 'wnt', label: 'Step between levels', min: 0, max: 2, step: 0.1, value: opt.nameStep ?? 1, fmt: pct, ends: ['Same size', 'Big drop'], title: 'How much smaller each level’s names are than the level above' })}
@@ -267,6 +270,9 @@ export function render(main) {
     wopts.querySelector('#dminus').onclick = () => setDepth(Math.min(opt.depth, maxLvl) - 1);
     wopts.querySelector('#dplus').onclick = () => setDepth(Math.min(opt.depth, maxLvl) + 1);
     wopts.querySelector('#djump').onchange = e => setDepth(+e.target.value);
+    wopts.querySelector('#bminus').onclick = branchesLess;
+    wopts.querySelector('#bplus').onclick = branchesMore;
+    wopts.querySelectorAll('[data-arr]').forEach(b => b.onclick = () => { if (opt.frozen) main.querySelector('#freeze')?.click(); opt.arrange = b.dataset.arr; savePrefs(); wopts.querySelectorAll('[data-arr]').forEach(x => x.classList.toggle('on', x === b)); orderKids(); alpha = 1; });
     depthUI();
     if (wpanelReady) syncSecs();
   }
@@ -495,6 +501,7 @@ export function render(main) {
     tops.sort((a, b) => Math.atan2(a.y, a.x) - Math.atan2(b.y, b.x));
     let a0 = tops.length ? Math.atan2(tops[0].y, tops[0].x) - Math.PI * wt(tops[0]) / total : 0;
     for (const t of tops) { const w = 2 * Math.PI * wt(t) / total; t.wc = a0 + w / 2; t.wh = w / 2; a0 += w; }
+    orderKids();
     alpha = Math.max(alpha, 0.5);
     drawLegend(); drawCard();
   }
@@ -562,6 +569,19 @@ export function render(main) {
         const f = (d - rest) / d * 0.06 * alpha;
         l.s.vx += dx * f; l.s.vy += dy * f; l.t.vx -= dx * f * 0.4; l.t.vy -= dy * f * 0.4;
       }
+      // Even spread / Away from centre: pull each sub-node toward its own place on its parent's ring or fan
+      if ((opt.arrange || 'away') !== 'natural') for (const p of nodes) {
+        const kids = p.kidsVis; if (!kids?.length || p.virt === 'root') continue;
+        const k = kids.length, o = outDir(p);
+        // a fan wide enough for every name, up to a half circle; bigger families reach further out instead of wrapping round
+        const need = k * 0.3, w = Math.min(Math.PI, Math.max(0.55, need)), far = opt.arrange === 'even' ? 1 : Math.sqrt(Math.max(1, need / Math.PI));
+        for (let i = 0; i < k; i++) {
+          const c = kids[i]; if (c.fixed || c === dragNode) continue;
+          const a = opt.arrange === 'even' ? o + Math.PI + 2 * Math.PI * (i + 0.5) / k : o + w * ((i + 0.5) / k - 0.5);
+          const rr = (reach(c, p) + (c.vd ? outer(c) * 0.85 : 0)) * far;
+          c.vx += (p.x + Math.cos(a) * rr - c.x) * 0.05 * alpha; c.vy += (p.y + Math.sin(a) * rr - c.y) * 0.05 * alpha;
+        }
+      }
       // keep every node inside its branch's slice (tops nudge toward the middle of theirs)
       if (opt.slices !== false && tops2().length > 1) {
         for (const n of nodes) {
@@ -594,7 +614,8 @@ export function render(main) {
       }
       for (const n of nodes) {
         if (n.fixed || n === dragNode || (opt.frozen && !fresh.has(n.id))) { n.vx = n.vy = 0; continue; }
-        n.vx -= n.x * 0.0025 * alpha; n.vy -= n.y * 0.0025 * alpha;
+        const gk = (opt.arrange || 'away') === 'natural' ? 0.0025 / (1 + Math.max(0, (n.depth || 1) - 1) * 0.6) : (n.par && n.par.virt !== 'root' ? 0 : 0.0025);
+        n.vx -= n.x * gk * alpha; n.vy -= n.y * gk * alpha;
         n.vx *= 0.82; n.vy *= 0.82;
         const sp = Math.hypot(n.vx, n.vy); if (sp > 30) { n.vx *= 30 / sp; n.vy *= 30 / sp; }
         n.x += n.vx; n.y += n.vy;
@@ -891,6 +912,33 @@ export function render(main) {
     if (b.dataset.c === 'fold') toggleFold(ent.id);
   });
   // open a node's sub-nodes (past the Levels limit too), or fold them away if they're showing
+  // ---------- branches: close the outermost open ring, or open one more, whatever the Levels setting ----------
+  const branchStack = [];
+  function branchesLess() {
+    const showing = nodes.filter(n => n.virt !== 'root' && (kidsOf[n.id] || []).some(c => byId[c]));
+    if (!showing.length) return toast('No branches are open');
+    const deepest = Math.max(...showing.map(n => n.depth || 0)), shut = showing.filter(n => (n.depth || 0) === deepest).map(n => n.id);
+    branchStack.push(shut); for (const id of shut) { collapsed.add(id); opened.delete(id); }
+    rebuild(); alpha = Math.max(alpha, 0.5);
+  }
+  function branchesMore() {
+    let ids = branchStack.pop();
+    if (!ids) { const shut = nodes.filter(n => n.virt !== 'root' && n.hiddenKids > 0); if (!shut.length) return toast('Every branch is already open'); const top = Math.min(...shut.map(n => n.depth || 0)); ids = shut.filter(n => (n.depth || 0) === top).map(n => n.id); }
+    for (const id of ids) { collapsed.delete(id); opened.add(id); }
+    rebuild(); alpha = Math.max(alpha, 0.5);
+  }
+  // which way a node's sub-nodes face: away from the world's centre, or straight on from its own parent
+  const outDir = p => opt.arrange === 'even' && p.par && p.par.virt !== 'root' ? Math.atan2(p.y - p.par.y, p.x - p.par.x) : Math.atan2(p.y, p.x);
+  // each node's sub-nodes keep a steady order (as they sit now), so they don't swap places while spreading
+  function orderKids() {
+    for (const p of nodes) p.kidsVis = [];
+    for (const l of tree) l.t.kidsVis.push(l.s);
+    for (const p of nodes) {
+      if (p.kidsVis.length < 2) continue;
+      const o = outDir(p), rel = c => { const a = Math.atan2(c.y - p.y, c.x - p.x) - o - (opt.arrange === 'even' ? Math.PI : 0); return ((a % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI); };
+      p.kidsVis.sort((a, b) => opt.arrange === 'even' ? rel(a) - rel(b) : (Math.atan2(Math.sin(rel(a)), Math.cos(rel(a))) - Math.atan2(Math.sin(rel(b)), Math.cos(rel(b)))));
+    }
+  }
   function toggleFold(id) {
     const n = byId[id], showing = (kidsOf[id] || []).some(c => byId[c]);
     if (showing) { collapsed.add(id); opened.delete(id); }

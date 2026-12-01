@@ -2,6 +2,12 @@
 // Each entry: v, date, title, summary, and lists of what was added, improved and fixed.
 // The build stamp beside it (js/build.js) is written automatically by tools/build_precache.py.
 export const CHANGES = [
+  { v: '1.13', date: '2026-12-01', title: 'Web branches and spreading', icon: '🕸️',
+    summary: 'Open and close branches of the Cosmos Web one ring at a time, and choose how sub-nodes spread out.',
+    added: ['Branches − and + under Levels. − closes the outermost open branches, including ones you opened by double-clicking, without hunting for their nodes. + reopens them, or opens one more ring of branches.',
+      'A Sub-nodes choice under Layout. “Away from centre” fans each node’s sub-nodes out on the side facing away from the world, level after level. “Even spread” spaces them evenly all the way round their node. “Natural” keeps the old free-floating layout.'],
+    improved: ['Big families no longer clump toward the middle of the web. In Away from centre they reach further out instead of wrapping round.'],
+    fixed: ['The patch notes window was taller than some screens, which cut off its Continue button. It now always fits.'] },
   { v: '1.12', date: '2026-12-01', title: 'Culture presets', icon: '🎭',
     summary: 'The starter library now has 18 ready-made cultures, and it is easy to reach from the Overview.',
     added: ['Nine new starter cultures. Fantasy peoples: Gnome tinkerers, Goblin warrens, Dragon-blooded clans, Underdark houses and the Fey court. Human-style societies: Northern raiders, a Holy theocracy, a Merchant republic and Jungle city-states.',
