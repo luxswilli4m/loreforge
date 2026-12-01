@@ -1673,3 +1673,7 @@ body.nav-collapsed .ver-chip { justify-content: center; padding: 0 0 4px; }
 .sp-about { margin-top: 10px; }
 .sp-about summary { cursor: pointer; color: var(--accent); font-size: .9em; }
 .sp-about ul { margin: 4px 0; padding-left: 18px; }
+.cult-lib-h { margin: 12px 0 6px; font-size: 1em; color: var(--muted); letter-spacing: .04em; }
+.cult-card.have { opacity: .7; }
+.cult-have { font-size: .75em; color: var(--accent); margin-top: 2px; }
+.stat-add .small { display: block; margin-top: 2px; }

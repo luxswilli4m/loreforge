@@ -2,6 +2,15 @@
 // Each entry: v, date, title, summary, and lists of what was added, improved and fixed.
 // The build stamp beside it (js/build.js) is written automatically by tools/build_precache.py.
 export const CHANGES = [
+  { v: '1.12', date: '2026-12-01', title: 'Culture presets', icon: '🎭',
+    summary: 'The starter library now has 18 ready-made cultures, and it is easy to reach from the Overview.',
+    added: ['Nine new starter cultures. Fantasy peoples: Gnome tinkerers, Goblin warrens, Dragon-blooded clans, Underdark houses and the Fey court. Human-style societies: Northern raiders, a Holy theocracy, a Merchant republic and Jungle city-states.',
+      'Each one has values, family and rank, faith, customs, festivals, taboos, the sky and seasons, and its own naming style for people and places.',
+      'The sample world now has three cultures (the Vaelish, Saltmere dockfolk and the Thornkin), living in its places.'],
+    improved: ['The starter library is split into Fantasy peoples and Human-style societies, and marks the ones already in your world.',
+      'When a world has no cultures yet, the Cultures tile on the Overview opens the starter library.',
+      '“Add all” only adds the cultures you don’t have yet.',
+      'A culture started from a preset uses that preset’s naming style until you give it your own.'] },
   { v: '1.11', date: '2026-12-01', title: 'Travel speeds', icon: '🧭',
     summary: 'Travel speeds now show their unit, convert to each map’s own unit, and come in presets, including your own.',
     added: ['Presets for travel speeds: D&D 5e normal pace (the default), fast pace and slow pace.',

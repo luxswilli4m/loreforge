@@ -34,7 +34,7 @@ export function sampleWorld() {
   const e = (id, type, name, summary, body, fields = [], tags = [], secret = '') =>
     ({ id, type, name, summary, body, secret, tags, image: '', fields, created: Date.now(), updated: Date.now() });
   const f = o => Object.entries(o).map(([k, v]) => ({ k, v }));
-  return {
+  const out = {
     name: 'Vael',
     description: 'A storm-wracked land where the old Ember Kings are gone, and a drowned crown waits beneath the Shattered Sea.',
     entries: [
@@ -81,6 +81,33 @@ export function sampleWorld() {
       e('lantern', 'location', 'Lantern Row', 'Markets and taverns that never sleep.', 'The loud heart of @[Saltmere](saltmere).', f({ Kind: 'District' }), ['district']),
       e('tides', 'lore', 'Night of Broken Tides', 'The storm that ended the Ember Kings.',
         'In a single night the sea rose and swallowed the royal fleet and the @[Drowned Crown](crown) with it. Sailors still refuse to speak of it.', f({ Category: 'History', Origin: 'Year 1187' }), ['history']),
+      Object.assign(e('vaelish', 'culture', 'The Vaelish', 'Proud, stubborn coast-folk who still keep the Ember Kings’ old oaths.',
+        'Most people of @[The Duchy of Vael](duchy) are Vaelish: farmers, fisherfolk and petty nobles who remember a kingdom that drowned.',
+        f({ Language: 'Vaelish (Old Ember tongue)', Homeland: '@[The Duchy of Vael](duchy)', Population: 'About 180,000' })), { culture: { preset: 'feudal', naming: null, sections: {
+        values: 'Loyalty to house and coast, stubbornness, and long memories. A Vaelish grudge outlives the people who started it.',
+        family: 'Seven noble houses over freeholders and tenant fishers; inheritance goes to the eldest who can hold the land.',
+        faith: 'Most follow @[The Tide Church](tidechurch), though inland villages still leave bread for the old hearth spirits.',
+        customs: 'Storm-lanterns in every window, oaths sworn on salt, and toasts to the Ember Kings that nobody admits are treason.',
+        festivals: 'The Night of Broken Tides is a night of silence; Harvest-home in autumn; the Duke’s Muster in spring.',
+        taboos: 'Speaking a drowned sailor’s name before a year has passed; whistling at sea; selling land to outsiders.',
+        sky: 'Storms rule the calendar. The year starts with the first spring calm, and comets are bad news for dukes.' } } }),
+      Object.assign(e('saltfolk', 'culture', 'Saltmere dockfolk', 'The quick-tongued port crowd of Saltmere, half Vaelish, half everyone else.',
+        'A subculture of @[The Vaelish](vaelish) shaped by the free port: sailors, smugglers, hawkers and dock-bosses from every coast.',
+        f({ Language: 'Vaelish and a harbour trade-cant', Homeland: '@[Saltmere](saltmere)', Population: 'About 24,000' })), { parentId: 'vaelish', culture: { preset: 'sea', naming: null, sections: {
+        values: 'Quick wits, a good bargain and keeping your mouth shut. Everyone owes someone.',
+        customs: 'Trade-cant hand signs, crew tattoos for every voyage, and Lantern Row debts settled before dawn.',
+        festivals: 'The Spring Tide feast, when the harbour chain comes down and the fleet goes out.',
+        taboos: 'Snitching to the Watch, cheating your own crew, and rowing over the Sump’s drowned bells.' } } }),
+      Object.assign(e('thornkin', 'culture', 'The Thornkin', 'Quiet forest-keepers of the Whisperwood who trust trees more than townsfolk.',
+        'A small, ancient people of the @[Whisperwood](whisper), led by wardens like @[Sela of the Thorn](sela).',
+        f({ Language: 'Thornspeech', Homeland: '@[Whisperwood](whisper)', Population: 'A few thousand' })), { culture: { preset: 'elf', naming: null, sections: {
+        values: 'Patience and guardianship. The forest was here first and will be here last.',
+        family: 'Grove-families led by a warden chosen by the eldest trees, or so they say.',
+        faith: 'The Green Below, a slow spirit of root and rot. The @[Thornbacks](thornback) are its watchmen.',
+        customs: 'Thorn-braided hair, songs for every path, and a single cut branch given as a promise.',
+        festivals: 'The Greening when the first leaves open; Long Night, when no fire is lit in the wood.',
+        taboos: 'Felling a living tree, carrying iron into the deep groves, and lying to a warden.',
+        sky: 'They steer by the Antler, a bright constellation that stands over the forest all winter.' } } }),
     ],
     relations: [
       { id: 'r1', from: 'oren', to: 'saltmere', label: 'rules' },
@@ -154,6 +181,12 @@ export function sampleWorld() {
       eras: [{ name: 'Age of Embers', abbr: 'AE', start: 1 }, { name: 'The Drowned Years', abbr: 'DY', start: 1188 }],
       current: { year: 1214, month: 8, day: 6 },
     },
-    settings: { speeds: { foot: 24, horse: 40, wagon: 16, ship: 72 } },
+    settings: { speeds: { foot: 24, horse: 40, wagon: 16, ship: 72 }, speedUnit: 'mi' },
   };
+  // who lives where
+  const ent = id => out.entries.find(x => x.id === id);
+  ent('duchy').cultures = [{ id: 'vaelish', share: 85 }, { id: 'thornkin', share: 5 }];
+  ent('saltmere').cultures = [{ id: 'saltfolk', share: 70 }, { id: 'vaelish', share: 30 }];
+  ent('whisper').cultures = [{ id: 'thornkin', share: 90 }, { id: 'vaelish', share: 10 }];
+  return out;
 }
