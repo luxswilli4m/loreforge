@@ -170,7 +170,7 @@ export function render(main) {
         `<button data-cstyle="${v}" class="${(o.contStyle || 'varied') === v ? 'on' : ''}" title="${tip}">${l}</button>`).join('')}</div>
         <button class="shrink" id="c-layout" title="Shuffle where the continents sit and how they're shaped — the seed, names and other settings stay">🎲 Shuffle</button></div>` : ''}
       <label>Climate</label><select data-k="climate">${['cold', 'temperate', 'warm'].map(c => `<option ${o.climate === c ? 'selected' : ''}>${c}</option>`).join('')}</select>
-      ${o.size === 'world' ? `<button class="edit-btn" id="globe">🌐 Globe view <span class="muted small">— spin your whole world</span></button>` : ''}`;
+`;
     const city = `
       <label>Size</label>
       <div class="seg small">${['village', 'town', 'city', 'capital'].map(s => `<button data-size="${s}" class="${o.size === s ? 'on' : ''}">${s[0].toUpperCase() + s.slice(1)}</button>`).join('')}</div>
@@ -507,6 +507,7 @@ export function render(main) {
     const allTowns = townsBy(() => true);
     return [
       { icon: '🌍', label: 'Whole world', act: () => viewTo.world() },
+      ...(memo.world.size === 'world' ? [{ icon: '🌐', label: 'Globe view', note: 'spin it', act: () => openGlobe(worldTexture(data.gen, memo.world.style, memo.world.layers), memo.world.name || 'World') }] : []),
       ...(conts.length ? [conts.length === 1 ? { ...contItem(conts[0]), label: `Continent: ${conts[0].name}` } : { icon: '🗾', label: 'Continents & islands', note: String(conts.length), sub: () => conts.map(contItem) }] : []),
       ...(g.realms.length ? [{ icon: '👑', label: 'Realms', note: String(g.realms.length), sub: () => g.realms.map(realmItem) }] : []),
       ...(allTowns.length ? [allTowns.length === 1 ? allTowns[0] : { icon: '🏘️', label: 'Towns & cities', note: String(allTowns.length), sub: () => allTowns }] : []),
@@ -516,7 +517,7 @@ export function render(main) {
   function closeViewMenu() { const f = closeViewMenu.fn; closeViewMenu.fn = null; f?.(); }
   const viewHTML = () => memo.mode !== 'world' ? '' : `<label>Map view <span class="muted small">— jump the preview to a place</span></label>
       <div class="row" style="gap:6px"><button class="view-pick" id="vw-open" title="Whole world, a continent, a realm or a town — hover a name with ▸ for what's inside it"><span>${esc(memo.viewLabel || '🌍 Whole world')}</span><span class="muted">▾</span></button>
-      <button class="shrink" id="vw-world" title="Show the whole world">🌍</button></div>`;
+      ${memo.world.size === 'world' ? '<button class="shrink" id="globe" title="Globe view — spin your whole world">🌐</button>' : '<button class="shrink" id="vw-world" title="Show the whole world">🌍</button>'}</div>`;
   pv.addEventListener('wheel', ev => {
     ev.preventDefault();
     if (stampOn() && !ev.ctrlKey && !ev.metaKey) { rotateStamp(ev.deltaY > 0 ? 1 : -1); return; }

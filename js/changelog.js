@@ -2,6 +2,11 @@
 // Each entry: v, date, title, summary, and lists of what was added, improved and fixed.
 // The build stamp beside it (js/build.js) is written automatically by tools/build_precache.py.
 export const CHANGES = [
+  { v: '1.15', date: '2026-12-01', title: 'Globe view in the map generator', icon: '🌐',
+    summary: 'In the map generator, the globe now sits with the other map views.',
+    improved: ['For whole-world maps, the small button beside Map view is now a 🌐 globe button. It opens the spinning globe.',
+      '🌐 Globe view is also in the Map view dropdown, under Whole world.',
+      'The separate long Globe view button further down the panel is gone, which saves space.'] },
   { v: '1.14', date: '2026-12-01', title: 'Edit arms in the web', icon: '✏️',
     summary: 'Make any single arm of the Cosmos Web longer or shorter, and the Levels buttons work again.',
     added: ['✏ Edit arms beside Arrange. Turn it on, then click the line between a node and its sub-node to stretch or shorten that one arm. Its whole branch moves with it.',
