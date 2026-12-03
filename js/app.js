@@ -475,14 +475,17 @@ import('./changelog.js').then(async ({ CHANGES, VERSION }) => {
     const tag = (k, label) => `<span class="pn-tag pn-${k}">${label}</span>`;
     const body = c => `<div class="pn-hero"><div class="pn-icon">${c.icon || '✨'}</div><div><div class="pn-kicker">Patch notes · v${esc(c.v)}${c === CHANGES[0] ? ' · <b>latest</b>' : ''}</div><h2>${esc(c.title)}</h2><div class="pn-date">${esc(fmtDay(c.date))}</div></div></div>
       ${c.summary ? `<p class="pn-sum">${esc(c.summary)}</p>` : ''}
-      ${[['added', 'New'], ['improved', 'Improved'], ['fixed', 'Fixed']].map(([k, l]) => c[k]?.length ? `<section class="pn-sec"><h3>${tag(k, l)} <span class="muted small">${c[k].length} ${c[k].length === 1 ? 'change' : 'changes'}</span></h3><ul>${c[k].map(x => `<li>${esc(x)}</li>`).join('')}</ul></section>` : '').join('')}`;
+      ${c.sections ? `${c.sections.length > 1 ? `<nav class="pn-toc">${c.sections.map((x, i) => `<a href="#" data-pnsec="${i}">${x.icon || '•'} ${esc(x.title)}</a>`).join('')}</nav>` : ''}${c.sections.map((x, i) => `<div class="pn-feature" id="pn-f${i}"><h2 class="pn-ft">${x.icon || ''} ${esc(x.title)}</h2>${x.summary ? `<p class="pn-fsum">${esc(x.summary)}</p>` : ''}${lists(x)}</div>`).join('')}` : lists(c)}`;
+    const lists = c => [['added', 'New'], ['improved', 'Improved'], ['fixed', 'Fixed']].map(([k, l]) => c[k]?.length ? `<section class="pn-sec"><h3>${tag(k, l)} <span class="muted small">${c[k].length} ${c[k].length === 1 ? 'change' : 'changes'}</span></h3><ul>${c[k].map(x => `<li>${esc(x)}</li>`).join('')}</ul></section>` : '').join('');
+    const count = (c, k) => (c[k]?.length || 0) + (c.sections || []).reduce((a, x) => a + (x[k]?.length || 0), 0);
     openModal(`<div class="pn">
-      <aside class="pn-list"><div class="pn-list-h">Updates</div>${CHANGES.map((c, i) => `<button data-pn="${i}" class="${i === pick ? 'on' : ''}"><b>v${esc(c.v)}</b><span>${esc(c.title)}</span><small>${[c.added?.length && `${c.added.length} new`, c.improved?.length && `${c.improved.length} improved`, c.fixed?.length && `${c.fixed.length} fixed`].filter(Boolean).join(' · ')}</small></button>`).join('')}</aside>
+      <aside class="pn-list"><div class="pn-list-h">Updates</div>${CHANGES.map((c, i) => `<button data-pn="${i}" class="${i === pick ? 'on' : ''}"><b>v${esc(c.v)}</b><span>${esc(c.title)}</span><small>${[count(c, 'added') && `${count(c, 'added')} new`, count(c, 'improved') && `${count(c, 'improved')} improved`, count(c, 'fixed') && `${count(c, 'fixed')} fixed`].filter(Boolean).join(' · ')}</small></button>`).join('')}</aside>
       <div class="pn-main"><div class="pn-body" id="pn-body">${body(CHANGES[pick])}</div>
         <div class="pn-foot"><label class="row" style="gap:6px;margin:0;font-weight:400"><input type="checkbox" id="pn-auto" ${auto ? 'checked' : ''} style="width:auto"> Show patch notes after each update</label>
           <span class="muted small">You’re on v${VERSION}${BUILD.time ? `, updated ${esc(when(BUILD.time))}` : ''}${BUILD.id !== 'dev' ? ` · build ${esc(BUILD.id)}` : ''}</span><span style="flex:1"></span><button class="primary" data-a="ok">Continue</button></div></div></div>`, m => {
       m.classList.add('modal-patch');
       m.querySelector('[data-a=ok]').onclick = closeModal;
+      m.addEventListener('click', e => { const t = e.target.closest('[data-pnsec]'); if (!t) return; e.preventDefault(); m.querySelector('#pn-f' + t.dataset.pnsec)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
       m.querySelectorAll('[data-pn]').forEach(bt => bt.onclick = () => { m.querySelectorAll('[data-pn]').forEach(x => x.classList.toggle('on', x === bt)); const b2 = m.querySelector('#pn-body'); b2.innerHTML = body(CHANGES[+bt.dataset.pn]); b2.scrollTop = 0; });
       m.querySelector('#pn-auto').onchange = e => { try { localStorage.setItem('lf-patch-auto', e.target.checked ? 'on' : 'off'); } catch { /* storage unavailable */ } };
     });

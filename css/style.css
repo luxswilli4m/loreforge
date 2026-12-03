@@ -1690,3 +1690,9 @@ body.nav-collapsed .ver-chip { justify-content: center; padding: 0 0 4px; }
 .tl-era-ed { opacity: .5; }
 .tl-era:hover .tl-era-ed { opacity: 1; }
 .era-switch button { white-space: nowrap; }
+.pn-toc { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
+.pn-toc a { font-size: .85em; padding: 4px 10px; border-radius: 999px; border: 1px solid rgba(212,162,76,.4); color: var(--text); text-decoration: none; }
+.pn-toc a:hover { background: rgba(212,162,76,.14); }
+.pn-feature { border-top: 1px solid var(--line, rgba(255,255,255,.08)); padding-top: 12px; margin-top: 6px; scroll-margin-top: 8px; }
+.pn-ft { font-size: 1.35em; margin: 0 0 4px; color: #fff3da; }
+.pn-fsum { margin: 0 0 10px; color: var(--muted); }
