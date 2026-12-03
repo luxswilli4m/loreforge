@@ -3,6 +3,8 @@ import { W, getMap, getEntry, uid, save, TYPES } from '../store.js';
 import { esc, openModal, closeModal, confirmDialog, pickFile, imageToDataURL, toast, go, query, typeColor, promptDialog, contextMenu, closeContextMenu, cascadeMenu, sliderHTML, bindSlider, pct, rerender } from '../util.js';
 import { newEntryDialog } from './entries.js';
 import { openMapGlobe, globeable, loadWorldMap } from './globe.js';
+import { moveMapPlacesDialog } from '../loose.js';
+import { linkBodyMaps } from '../places.js';
 import { speedFor, matchingPreset, KINDS as TRAVEL_KINDS } from '../travel.js';
 import { mapRain, rainOverlay, RAIN_STOPS, rainWords, wetness } from '../science/rain.js';
 import { yearInfo } from '../science/climateData.js';
@@ -621,7 +623,7 @@ export function renderMap(main, id) {
       bindLayers($s);
       $s('#m-name').oninput = e => { m.name = e.target.value || 'Untitled map'; save(); };
       $s('#m-parent').onchange = e => { m.parentId = e.target.value; save(); };
-      $s('#m-place').onchange = e => { m.placeId = e.target.value; save(); drawSide(); };
+      $s('#m-place').onchange = e => { m.placeId = e.target.value; linkBodyMaps(W()); save(); drawSide(); if (m.placeId) moveMapPlacesDialog(m, m.placeId); };
       if ($s('#m-edit')) $s('#m-edit').onclick = () => go(`#/generate?edit=${m.id}`);
       $s('#m-globe')?.addEventListener('click', () => openMapGlobe(m));
       if ($s('#m-climate')) climateCard();

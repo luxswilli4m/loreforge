@@ -74,7 +74,7 @@ export function render(main, id) {
           <div class="cl-stats" id="cl-stats"></div><p class="muted small" id="cl-hemi" style="margin:6px 0 0"></p>
         </section>
       </div>
-      <section class="card cl-rain-card"><div class="row" style="align-items:center;gap:8px;flex-wrap:wrap"><h3 style="margin:0">🌧 Rainfall</h3><span class="muted small" id="cl-rain-sub"></span><span style="flex:1"></span>
+      <section class="card cl-rain-card"><div class="row" style="align-items:center;gap:8px;flex-wrap:wrap"><h3 style="margin:0">🌧 Rainfall</h3><span class="muted small cl-sub" id="cl-rain-sub"></span>
           <button class="small" id="cl-rainodds" title="Give every season the chance of a wet day and spell length this rainfall implies">🌧 Set the seasons’ rain odds from this</button></div>
         <div class="cl-rain"><canvas id="cl-rain"></canvas></div>
         ${mode !== 'science' ? sliderHTML({ id: 'cl-rainK', label: 'Wetter or drier than the physics says', min: 0.2, max: 3, step: 0.05, value: +c.rainK || 1, fmt: v => `× ${v.toFixed(2)}`, ends: ['Drier', 'Wetter'] }) : ''}
@@ -90,7 +90,7 @@ export function render(main, id) {
         ${globeMode === 'temp' ? `<div class="cl-legend">${[-40, -20, 0, 10, 20, 30, 45].map(t => `<span><i style="background:${(() => { const st = [[-40, [70, 90, 200]], [-15, [120, 170, 240]], [0, [235, 245, 255]], [12, [120, 200, 120]], [24, [240, 200, 80]], [36, [230, 110, 50]], [50, [170, 30, 40]]]; let c = st[st.length - 1][1]; for (let i = 1; i < st.length; i++) if (t <= st[i][0]) { const f = (t - st[i - 1][0]) / (st[i][0] - st[i - 1][0]); c = st[i - 1][1].map((x, j) => Math.round(x + (st[i][1][j] - x) * f)); break; } return `rgb(${c.join(',')})`; })()}"></i>${t}°</span>`).join('')}<span class="muted small">average for the day, colder with height</span></div>` : ''}
         <div class="cl-globe"><div class="cl-globe-wrap"><canvas id="cl-globe"></canvas></div><div class="cl-place" id="cl-place"></div></div>
       </section>
-      <section class="card"><div class="row" style="align-items:center;gap:8px"><h3 style="margin:0">Seasons</h3><span class="muted small">${seasons.length} in ${esc(b.name)}’s year · days in ${cal ? esc(cal.name || 'its calendar') : 'its orbit'}</span><span style="flex:1"></span>
+      <section class="card"><div class="row" style="align-items:center;gap:8px"><h3 style="margin:0">Seasons</h3><span class="muted small cl-sub">${seasons.length} in ${esc(b.name)}’s year · days in ${cal ? esc(cal.name || 'its calendar') : 'its orbit'}</span><span style="flex:1"></span>
         <button class="small" id="cl-suggest" title="Space the seasons evenly, with the coldest in the middle of the first">✨ Line up with the curve</button><button class="small" id="cl-addseason">＋ Season</button></div>
         <p class="muted small" style="margin:4px 0 0">Start days are for the northern hemisphere; south of the equator each season arrives about half a year later, and the chart and weather follow that automatically.</p>
         <div class="cl-seasons">${seasons.map((s, i) => `<div class="cl-season" data-si="${i}">
@@ -197,14 +197,14 @@ export function render(main, id) {
     // months of the calendar, or twelve equal parts
     const ticks = monthTicks().filter(m => !m.inter), parts = ticks.length ? ticks.map((m, i) => ({ name: m.name, a: m.t, z: i + 1 < ticks.length ? ticks[i + 1].t : 1 })) : Array.from({ length: 12 }, (_, i) => ({ name: `month ${i + 1}`, a: i / 12, z: (i + 1) / 12 }));
     const vals = parts.map(p => { let s = 0, n = 0; for (let t = p.a; t < p.z; t += 1 / 360) { s += P.day[Math.min(359, Math.floor(t * 360))]; n++; } return (n ? s / n : 0) * (p.z - p.a) * len; });
-    const max = Math.max(10, ...vals), pl = 34, bw = (Wd - pl - 6) / parts.length;
-    g.font = '10px Inter, sans-serif'; g.fillStyle = 'rgba(160,170,190,.8)'; g.textAlign = 'right';
-    for (const f of [0, 0.5, 1]) { const y = 8 + (H - 30) * (1 - f); g.fillText(Math.round(max * f) + '', pl - 4, y + 3); g.strokeStyle = 'rgba(160,170,190,.15)'; g.beginPath(); g.moveTo(pl, y); g.lineTo(Wd, y); g.stroke(); }
-    parts.forEach((p, i) => { const h = (H - 30) * vals[i] / max, x = pl + i * bw;
-      g.fillStyle = '#4f9bd6'; g.fillRect(x + bw * 0.15, 8 + (H - 30) - h, bw * 0.7, h);
+    const max = Math.max(10, ...vals), pl = 40, bw = (Wd - pl - 6) / parts.length;
+    g.font = '10px Inter, sans-serif'; g.fillStyle = 'rgba(160,170,190,.8)'; g.textAlign = 'right'; g.save(); g.textAlign = 'left'; g.fillText('mm / month', 2, 8); g.restore();
+    for (const f of [0, 0.5, 1]) { const y = 16 + (H - 38) * (1 - f); g.fillText(Math.round(max * f) + '', pl - 4, y + 3); g.strokeStyle = 'rgba(160,170,190,.15)'; g.beginPath(); g.moveTo(pl, y); g.lineTo(Wd, y); g.stroke(); }
+    parts.forEach((p, i) => { const h = (H - 38) * vals[i] / max, x = pl + i * bw;
+      g.fillStyle = '#4f9bd6'; g.fillRect(x + bw * 0.15, 16 + (H - 38) - h, bw * 0.7, h);
       g.fillStyle = 'rgba(200,210,230,.85)'; g.textAlign = 'center'; g.fillText(p.name.replace(/^month /, '').slice(0, bw < 40 ? 3 : 9), x + bw / 2, H - 8); });
     const yr = P.year * len, wet = parts[vals.indexOf(Math.max(...vals))], dry = parts[vals.indexOf(Math.min(...vals))];
-    main.querySelector('#cl-rain-sub').textContent = `at ${latFmt(lat)} · ${Math.round(yr).toLocaleString()} mm a year (${rainWords(yr * 365 / len)}) · mm per month`;
+    const sub = main.querySelector('#cl-rain-sub'); sub.textContent = `at ${latFmt(lat)} · ${Math.round(yr).toLocaleString()} mm a year (${rainWords(yr * 365 / len)})`; sub.title = sub.textContent;
     const wind = windAt(b, lat) > 0 ? 'westerlies (from the west)' : 'easterlies (from the east)';
     main.querySelector('#cl-rain-note').textContent = `Wettest in ${wet.name}, driest in ${dry.name}. Winds here are mostly ${wind}: coasts and slopes facing them get more, and the land behind mountains far less (see a map’s 🌡 Climate card for rain shadows). This is the average for open lowland at this latitude.`;
   }

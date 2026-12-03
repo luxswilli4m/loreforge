@@ -348,6 +348,33 @@ function setPartner(b, id, again) {
   if (!id) { if (sy.pair && [sy.pair.a, sy.pair.b].includes(b.id)) delete sy.pair; }
   else sy.pair = { a: b.id, b: id, sepAU: sy.pair?.sepAU || 0.2 };
   save(); again();
+  if (id) pairWorldsDialog(sy, () => scienceDialog(b));
+}
+// where a world sits around a pair of stars: far enough out to circle both, close enough to stay with one, or in between (unstable)
+export function pairZone(w, sy) {
+  const pr = sy?.pair; if (!pr || !w?.sci?.v) return null;
+  const a = +w.sci.v.aAU, gap = +pr.sepAU || 0.2; if (!(a > 0)) return null;
+  const both = a >= E.circumbinaryMinAU(gap), one = a <= E.sTypeMaxAU(gap);
+  return { a, gap, both, one, around: w.sci.v.around === 'pair' ? 'pair' : 'one', unstable: w.sci.v.around === 'pair' ? !both : !one };
+}
+// after pairing two stars: choose, world by world, whether each circles both stars or stays with one
+export function pairWorldsDialog(sy, onDone) {
+  const pr = sy.pair; if (!pr) return;
+  const A = cz().bodies.find(x => x.id === pr.a), B = cz().bodies.find(x => x.id === pr.b); if (!A || !B) return;
+  const worlds = [...orbitChildren(A), ...orbitChildren(B)].filter(w => WORLDISH.includes(w.kind) && !isMoonBody(w));
+  if (!worlds.length) return;
+  worlds.forEach(ensureSci);
+  const gap = +pr.sepAU || 0.2, lo = E.sTypeMaxAU(gap), hi = E.circumbinaryMinAU(gap);
+  openModal(`<h2>☀️☀️ ${esc(A.name)} and ${esc(B.name)} are a pair</h2>
+    <p class="muted small" style="margin-top:0">They sit ${E.fmt(gap)} AU apart. Worlds further out than <b>${E.fmt(hi)} AU</b> can circle both stars; worlds closer than <b>${E.fmt(lo)} AU</b> can keep circling one, with the other as a bright second sun. In between, the two stars’ pull would fling a world away over time.</p>
+    <div class="pw-list">${worlds.map(w => { const a = +w.sci.v.aAU || 0, host = orbitParent(w), zone = a >= hi ? 'both' : a <= lo ? 'one' : 'mid';
+      return `<div class="pw-row"><div style="flex:1"><b>${esc(w.name)}</b> <span class="muted small">${E.fmt(a)} AU from ${esc(host?.name || '?')}</span>
+        <div class="small ${zone === 'mid' ? 'pw-bad' : 'muted'}">${zone === 'both' ? 'Far enough out to circle both.' : zone === 'one' ? `Close enough to stay with ${esc(host?.name || 'its star')}.` : `⚠ In the unstable zone. Move it beyond ${E.fmt(hi)} AU or inside ${E.fmt(lo)} AU, or change the gap between the stars.`}</div></div>
+        <select data-pw="${w.id}" style="width:auto"><option value="pair" ${(w.sci.v.around === 'pair' || (zone === 'both' && w.sci.v.around !== 'one')) ? 'selected' : ''}>Circles both</option><option value="one" ${!(w.sci.v.around === 'pair' || (zone === 'both' && w.sci.v.around !== 'one')) ? 'selected' : ''}>Circles ${esc(host?.name || 'one')} only</option></select></div>`; }).join('')}</div>
+    <div class="modal-actions"><button data-a="no">Leave them as they are</button><button class="primary" data-a="yes">Apply</button></div>`, m => {
+    m.querySelector('[data-a=no]').onclick = () => { closeModal(); onDone?.(); };
+    m.querySelector('[data-a=yes]').onclick = () => { m.querySelectorAll('[data-pw]').forEach(sel => { const w = cz().bodies.find(x => x.id === sel.dataset.pw); if (w) w.sci.v.around = sel.value; }); save(); closeModal(); onDone?.(); };
+  });
 }
 function addCompanion(b, again) {
   const sy = systemOf(b); if (!sy) return;
@@ -355,10 +382,8 @@ function addCompanion(b, again) {
     x: (b.x || 0) + 30 + (b.size || 6) * 5, y: b.y || 0, z: (b.z || 0) + 12, sci: { mode: '', v: { massSun: 0.5 }, anchor: { star: 'massSun' }, over: {} } };
   cz().bodies.push(nb);
   sy.pair = { a: b.id, b: nb.id, sepAU: 0.2 };
-  // worlds already far enough out now circle both stars, which is the stable choice
-  let moved = 0;
-  for (const w of orbitChildren(b)) if (WORLDISH.includes(w.kind) && (ensureSci(w), +w.sci.v.aAU >= E.circumbinaryMinAU(0.2))) { w.sci.v.around = 'pair'; moved++; }
-  save(); toast(`${nb.name} added beside ${b.name}${moved ? ` · ${moved} world${moved === 1 ? ' now circles' : 's now circle'} both stars` : ''}`); again();
+  save(); toast(`${nb.name} added beside ${b.name}`); again();
+  pairWorldsDialog(sy, () => scienceDialog(b));
 }
 async function applyTemplate(b, key, again) {
   const t = E.TEMPLATES[key]; if (!t) return;

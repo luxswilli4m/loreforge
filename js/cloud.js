@@ -79,9 +79,20 @@ async function download(id) {
   const w = await res.json();
   return { w, updated };
 }
-const lastPush = {}, pending = {};
-export async function pushWorld(w, { force = false } = {}) {
+const lastPush = {}, pending = {}, inFlight = {};
+// one upload per world at a time: a second save waits for the first, then sends the latest copy with the fresh base
+export function pushWorld(w, opts = {}) {
+  if (!connected() || !w) return Promise.resolve();
+  const prev = inFlight[w.id] || Promise.resolve();
+  const run = prev.catch(() => {}).then(() => pushNow(state.worlds.find(x => x.id === w.id) || w, opts));
+  const chained = run.catch(() => {}).finally(() => { if (inFlight[w.id] === chained) delete inFlight[w.id]; });
+  inFlight[w.id] = chained;
+  return run;
+}
+async function pushNow(w, { force = false } = {}) {
   if (!connected() || !w) return;
+  // already sent exactly this version: nothing to do
+  if (!force && baseOf(w.id) != null && baseOf(w.id) === w.updated) { emit({ state: 'idle', at: Date.now(), msg: 'All changes saved to the cloud' }); return; }
   emit({ state: 'syncing', msg: `Saving “${w.name}” to the cloud…` });
   const base = baseOf(w.id);
   const res = await api(`/api/worlds/${w.id}${force ? '?force=1' : ''}`, {
@@ -115,14 +126,18 @@ let conflictUI = null;          // set by the UI layer: async (localWorld, cloud
 export function onConflict(fn) { conflictUI = fn; }
 async function resolveConflict(local) {
   const { w: remote, updated } = await download(local.id);
+  // the "other" copy is this very version (two uploads crossed, or two windows of this app): already in sync
+  if (remote && (remote.updated === local.updated || updated === local.updated || JSON.stringify(remote) === JSON.stringify(local))) {
+    setBase(local.id, updated || local.updated); emit({ state: 'idle', at: Date.now(), msg: 'All changes saved to the cloud' }); return;
+  }
   const choice = conflictUI ? await conflictUI(local, remote) : 'both';
-  if (choice === 'local') { setBase(local.id, updated); await pushWorld(local, { force: true }); }
+  if (choice === 'local') { setBase(local.id, updated); await pushNow(local, { force: true }); }
   else if (choice === 'cloud') { await putWorldRecord(remote); setBase(local.id, updated); emit({ state: 'idle', at: Date.now(), msg: 'Using the cloud version', reload: local.id }); }
   else {
     const copy = { ...remote, id: uid(), name: remote.name + ' (from other device)' };
     await putWorldRecord(copy); setBase(copy.id, null);
-    await pushWorld(state.worlds.find(x => x.id === copy.id));
-    setBase(local.id, updated); await pushWorld(local, { force: true });
+    await pushNow(state.worlds.find(x => x.id === copy.id));
+    setBase(local.id, updated); await pushNow(local, { force: true });
     emit({ state: 'idle', at: Date.now(), msg: 'Kept both versions', reload: local.id });
   }
 }

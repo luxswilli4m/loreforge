@@ -2,6 +2,7 @@
 import { W, TYPES, recordKinds, mentionsIn, getEntry, getMap, newEntry, deleteEntry, save, uid } from '../store.js';
 import { esc, query, go, rerender, toast, openModal, closeModal, confirmDialog, promptDialog, contextMenu, closeContextMenu, editorHTML, attachEditor, REL_SUGGESTIONS, typeColor, sliderHTML, bindSlider, pct } from '../util.js';
 import { renderTree } from './placetree.js';
+import { loosePlaces, fileLooseDialog } from '../loose.js';
 import { categoryEditItems } from './entries.js';
 import { REL_KINDS, relKind, relColor, familyLink, parentOf, mapHref, relKindPicker, wireRelKindPicker } from '../hierarchy.js';
 
@@ -403,6 +404,9 @@ export function render(main) {
       // the world sits at the very centre; every category (the cosmos included) is a master node off it
       else if (opt.masters) parent[e.id] = TN(e.type);
     }
+    // places outside every world gather under one node off Locations, so they're easy to spot and file
+    const LOOSE = '__t:~loose', looseIds = opt.masters && opt.nest && W().cosmos?.rootId && !hidden.has('location') ? new Set(loosePlaces().map(e => e.id)) : new Set();
+    if (looseIds.size) { for (const id of looseIds) if (parent[id] === TN('location')) parent[id] = LOOSE; parent[LOOSE] = TN('location'); }
     // every category gets its master node, even before it has entries (right-click it to add the first)
     // record kinds only get a master node when they have something in them (like the Encyclopaedia's bar)
     const types = [...Object.keys(TYPES), ...Object.keys(RK()).filter(k => recKinds.has(k))].filter(t => !hidden.has(t));
@@ -433,6 +437,10 @@ export function render(main) {
         nodes.push(Object.assign(st, { id: TN(t), virt: 'type', type: t, name: CAT(t).plural, deg: 0, fixed: false }));
       });
     }
+    if (looseIds.size && !folded(LOOSE) && nodes.some(n => n.id === TN('location'))) {
+      let st = live.get(LOOSE); if (!st) { const lp = live.get(TN('location')) || { x: 0, y: 0 }; st = { x: lp.x * 1.4 + 60, y: lp.y * 1.4 + 60, vx: 0, vy: 0 }; live.set(LOOSE, st); }
+      nodes.push(Object.assign(st, { id: LOOSE, virt: 'type', loose: true, type: 'location', name: 'Not in the Cosmos yet', deg: 0, fixed: false }));
+    }
     byId = Object.fromEntries(nodes.map(n => [n.id, n]));
     // entries: parents first so children can start next to them
     const order = [...ents].sort((a, b) => depth(a.id) - depth(b.id));
@@ -455,7 +463,7 @@ export function render(main) {
         if (Math.hypot(n.x - par.x, n.y - par.y) > 220) { const k = ring[par.id] = (ring[par.id] || 0) + 1, a = k * 2.399; n.x = par.x + Math.cos(a) * (70 + k * 6); n.y = par.y + Math.sin(a) * (70 + k * 6); n.vx = n.vy = 0; }
       }
     }
-    for (const n of nodes) { n.desc = countDesc(n.id); n.hiddenKids = collapsed.has(n.id) || (!opened.has(n.id) && ((!n.virt && levelOf(n.id) + lvlOff() >= opt.depth && !(kidsOf[n.id] || []).some(c => byId[c])) || (n.virt === 'type' && opt.depth <= 1))) ? n.desc : 0; if (n.virt === 'type') n.total = ents.filter(e => e.type === n.type).length; }
+    for (const n of nodes) { n.desc = countDesc(n.id); n.hiddenKids = collapsed.has(n.id) || (!opened.has(n.id) && ((!n.virt && levelOf(n.id) + lvlOff() >= opt.depth && !(kidsOf[n.id] || []).some(c => byId[c])) || (n.virt === 'type' && opt.depth <= 1))) ? n.desc : 0; if (n.virt === 'type') n.total = n.loose ? looseIds.size : ents.filter(e => e.type === n.type).length; }
     tree = [];
     for (const [c, p] of Object.entries(parent)) if (byId[c] && byId[p]) tree.push({ s: byId[c], t: byId[p], tree: true, master: p === ROOT || p.startsWith('__t:') });
     links = [];
@@ -719,9 +727,9 @@ export function render(main) {
         ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, Math.PI * 2); ctx.fillStyle = HALO; ctx.fill();
         ctx.lineWidth = 3; ctx.strokeStyle = col; ctx.stroke();
         ctx.font = `${n.virt === 'root' ? 28 : 20}px "Segoe UI Emoji","Apple Color Emoji",sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        const pic = n.virt === 'type' && CAT(n.type)?.img ? iconImg(CAT(n.type).img) : null;
+        const pic = n.virt === 'type' && !n.loose && CAT(n.type)?.img ? iconImg(CAT(n.type).img) : null;
         if (pic?.complete && pic.naturalWidth) { const s2 = r * 1.25; ctx.save(); ctx.beginPath(); ctx.arc(n.x, n.y, r - 2, 0, Math.PI * 2); ctx.clip(); ctx.drawImage(pic, n.x - s2 / 2, n.y - s2 / 2, s2, s2); ctx.restore(); }
-        else { ctx.fillStyle = TEXT; ctx.fillText(n.virt === 'root' ? '🌍' : CAT(n.type).icon, n.x, n.y + 1); }
+        else { ctx.fillStyle = TEXT; ctx.fillText(n.virt === 'root' ? '🌍' : n.loose ? '📍' : CAT(n.type).icon, n.x, n.y + 1); }
         ctx.textBaseline = 'alphabetic';
       } else {
         ctx.fillStyle = col;
@@ -1140,6 +1148,7 @@ export function render(main) {
     if (linkMode) { endLink(); return; }
     const p = toWorld(ev.clientX, ev.clientY);
     const n = hitNode(p);
+    if (n?.loose) return contextMenu(ev.clientX, ev.clientY, [{ header: 'Not in the Cosmos yet' }, { icon: '📍', label: 'File these places onto worlds…', action: () => fileLooseDialog(rebuild) }]);
     if (n) return nodeMenu(n, ev.clientX, ev.clientY);
     const l = hitLink(p);
     if (l) return linkMenu(l, ev.clientX, ev.clientY);
@@ -1226,6 +1235,7 @@ export function render(main) {
     if (opt.mode === 'family') { const id = famHit(p); if (id) go(`#/entry/${id}`); return; }
     const n = hitNode(p); if (!n) return;
     if (n.desc || (kidsOf[n.id] || []).length) { toggleFold(n.id); return; }
+    if (n.loose) { fileLooseDialog(rebuild); return; }
     if (n.virt) { if (n.virt === 'root') go('#/'); return; }
     if (n.e?.rec) { go(n.e.href); return; }
     const mh = mapHref(n.e);

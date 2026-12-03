@@ -140,6 +140,7 @@ export function normalizeWorld(w) {
   if (!Array.isArray(out.cosmos.systems)) out.cosmos.systems = [];
   // every body belongs to a solar system; older worlds get one "Home system" holding everything
   if (out.cosmos.bodies.length && !out.cosmos.systems.length) out.cosmos.systems.push({ id: uid(), name: 'Home system', color: '#f4b740', x: 0, y: 0, z: 0, entryId: '' });
+  ensureDimensions(out);
   for (const b of out.cosmos.bodies) if (!out.cosmos.systems.some(s => s.id === b.systemId)) b.systemId = out.cosmos.systems[0].id;
   if (!out.hierV) { migrateHierarchy(out); out.hierV = 1; }
   // realms and cities filed as factions become places, each ruled by its own faction
@@ -369,11 +370,55 @@ export function fromDayIndex(n, cal) {
 }
 const hoursOf = cal => +cal.hoursPerDay > 0 ? +cal.hoursPerDay : 24;
 // a date in one calendar, as the same moment in another
+// ---------- dimensions: each its own universe, with a standard clock and a time flow against the Material Plane ----------
+export const TIME_UNITS = [['second', 'seconds'], ['minute', 'minutes'], ['hour', 'hours'], ['day', 'days'], ['week', 'weeks'], ['month', 'months'], ['year', 'years'], ['decade', 'decades'], ['century', 'centuries']];
+export const DEFAULT_CLOCK = { sm: 60, mh: 60, hd: 24, dw: 7, dm: 30, my: 12, dy: 365 };
+export const clockOf = d => ({ ...DEFAULT_CLOCK, ...(d?.clock || {}) });
+// seconds in one of a unit, by a clock
+export function unitSec(clock, unit) {
+  const c = { ...DEFAULT_CLOCK, ...clock }, m = c.sm, h = m * c.mh, day = h * c.hd, yr = day * c.dy;
+  return { second: 1, minute: m, hour: h, day, week: day * c.dw, month: day * c.dm, year: yr, decade: yr * 10, century: yr * 100 }[unit] || 1;
+}
+// every world has the Material Plane as its first dimension; each plane is a dimension of its own
+export function ensureDimensions(w) {
+  const cz = w.cosmos; if (!cz) return;
+  if (!Array.isArray(cz.dimensions)) cz.dimensions = [];
+  let mat = cz.dimensions.find(d => d.material);
+  if (!mat) { mat = { id: 'material', material: true, name: 'The Material Plane', color: '#5fa8d3', opacity: 0.5, notes: '', clock: { ...DEFAULT_CLOCK } }; cz.dimensions.unshift(mat); }
+  for (const sy of cz.systems || []) {
+    if (sy.dimId && cz.dimensions.some(d => d.id === sy.dimId)) continue;
+    if (sy.kind === 'plane') { const d = { id: uid(), name: sy.name, color: sy.color || '#c77dff', opacity: 0.5, notes: '', clock: { ...DEFAULT_CLOCK }, flow: { n1: 1, u1: 'day', n2: 1, u2: 'day' } }; cz.dimensions.push(d); sy.dimId = d.id; }
+    else sy.dimId = mat.id;
+  }
+  cz.dimensions.forEach((d, i) => { if (d.order == null) d.order = i; if (d.opacity == null) d.opacity = 0.5; });
+}
+export const dimsOf = (w = W()) => (w.cosmos?.dimensions || []);
+export const materialDim = (w = W()) => dimsOf(w).find(d => d.material) || null;
+// Material Plane seconds that pass for every second in this dimension
+export function dimRatio(dim, w = W()) {
+  if (!dim || dim.material || !dim.flow) return 1;
+  const f = dim.flow, mat = clockOf(materialDim(w));
+  const here = (+f.n1 || 1) * unitSec(clockOf(dim), f.u1 || 'day'), there = (+f.n2 || 1) * unitSec(mat, f.u2 || 'day');
+  return there / here || 1;
+}
+// which dimension a calendar's world sits in
+export function dimOfCalendar(cal, w = W()) {
+  cal = calOf(cal); const cz = w.cosmos || {};
+  const b = cal?.planetId && (cz.bodies || []).find(x => x.entryId === cal.planetId);
+  const sy = b && (cz.systems || []).find(x => x.id === b.systemId);
+  return (sy?.dimId && dimsOf(w).find(d => d.id === sy.dimId)) || null;
+}
+// Material Plane hours per hour of this calendar (its hours are its dimension's standard hours)
+export function flowOf(cal, w = W()) {
+  const dim = dimOfCalendar(cal, w); if (!dim || dim.material) return 1;
+  return dimRatio(dim, w) * unitSec(clockOf(dim), 'hour') / unitSec(clockOf(materialDim(w)), 'hour');
+}
 export function convertDate(d, from, to) {
   from = calOf(from); to = calOf(to);
   if (!d || from === to) return d;
-  const hours = dayIndex(d, from) * hoursOf(from) + (+from.epoch || 0);
-  return fromDayIndex(Math.floor((hours - (+to.epoch || 0)) / hoursOf(to)), to);
+  // every calendar's hours are turned into Material Plane hours (time runs differently in other dimensions)
+  const hours = dayIndex(d, from) * hoursOf(from) * flowOf(from) + (+from.epoch || 0);
+  return fromDayIndex(Math.floor((hours - (+to.epoch || 0)) / (hoursOf(to) * flowOf(to))), to);
 }
 // The day-count spine: every date is really "day N since the start of year 1". When the main calendar's months change,
 // relabel stored dates so each thing stays on the same day (unless you choose to keep dates as written).

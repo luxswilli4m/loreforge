@@ -1,6 +1,7 @@
 // Cosmos: a spinnable 3D star chart of worlds, moons, stars and planes, with portals between them.
 // Bodies can open their maps; everything lives in world.cosmos = { bodies: [], links: [] }.
-import { W, uid, save, getMap, getEntry, newEntry, TYPES } from '../store.js';
+import { W, uid, save, getMap, getEntry, newEntry, TYPES, ensureDimensions, dimsOf, materialDim } from '../store.js';
+import { clockDialog } from './dimensions.js';
 import { esc, md, openModal, closeModal, confirmDialog, editorHTML, attachEditor, typeColor, toast, contextMenu, closeContextMenu, go } from '../util.js';
 import * as A from '../assets.js';
 import { ensureCosmosRoots, ensureSystemEntries, ensureBodyEntries, separatePlanes, makePlace, linkBodyMaps, kindOf as placeKind } from '../places.js';
@@ -11,7 +12,9 @@ import { rng } from '../gen/core.js';
 import { scienceDialog, hasScience, quickFacts } from '../science/panel.js';
 import { openMapGlobe, globeable } from './globe.js';
 import { truePos, lyBetween, solveDistances, seenFrom, magWords, lyForMag, brightestStar, SPEEDS, travelTime, KM_PER_LY, KM_PER_AU, isPlane } from '../science/space.js';
-import { isMoonBody, orbitParent } from '../science/panel.js';
+import { isMoonBody, orbitParent, starStats, pairZone } from '../science/panel.js';
+import { worldMapOf } from '../science/climateData.js';
+import { mapTexture } from './globe.js';
 
 // what a celestial body can be (the label is also its Kind in the Encyclopaedia)
 const KINDS = { star: ['☀️', 'Star'], planet: ['🪐', 'Planet'], gasgiant: ['🟠', 'Gas giant'], dwarf: ['🌑', 'Dwarf planet'], moon: ['🌙', 'Moon'], asteroids: ['☄️', 'Asteroid belt'], comet: ['💫', 'Comet'],
@@ -34,6 +37,12 @@ export function render(main) {
   if (cz.bodies.some(b => !getEntry(b.entryId)) && ensureBodyEntries(w) >= 0) save();
   if (linkBodyMaps(w)) save();
   for (const b of cz.bodies) if (cz.systems.length && !cz.systems.some(x => x.id === b.systemId)) b.systemId = cz.systems[0].id;
+  ensureDimensions(w);
+  // arriving from the Dimension view: a world (or realm) to focus, and the way back
+  let focusTarget = null, backTo = null;
+  try { focusTarget = JSON.parse(sessionStorage.getItem('lf-cz-focus') || 'null'); sessionStorage.removeItem('lf-cz-focus'); backTo = sessionStorage.getItem('lf-cz-back'); } catch { /* ignore */ }
+  if (focusTarget) cz.current = 'all';
+  const dimOfSys = sy => dimsOf().find(d => d.id === sy?.dimId);
   // which solar system is on screen ('all' = the whole universe)
   let cur = cz.current === 'all' || cz.systems.some(x => x.id === cz.current) ? cz.current : (cz.systems[0]?.id || 'all');
   const sysOf = id => cz.systems.find(x => x.id === id);
@@ -52,7 +61,21 @@ export function render(main) {
   };
   let kNow = { k: 1, t: [0, 0, 0], a: [0, 0, 0] };
   const SY = sy => cz.layout === 'sci' && sy && !isPlane(sy) ? truePos(cz, sy).map((v, i) => kNow.a[i] + (v - kNow.t[i]) * kNow.k) : [sy?.x || 0, sy?.y || 0, sy?.z || 0];
-  const P = b => { if (cur !== 'all') return [b.x, b.y, b.z]; const [sx, sy_, sz] = SY(sysOf(b.systemId)); return [sx + b.x * U, sy_ + b.y * U, sz + b.z * U]; };
+  // ---------- a pair of stars: the lighter one circles the heavier at the pair's gap, scaled like the system's own orbits ----------
+  let tNow = 0;
+  const orbitHostOf = b => { const l = cz.links.find(x => x.kind === 'orbit' && x.b === b.id); return l && cz.bodies.find(x => x.id === l.a); };
+  function unitsPerAU(sy) {
+    const ks = cz.bodies.filter(o => o.systemId === sy.id && +o.sci?.v?.aAU > 0).map(o => { const h = orbitHostOf(o); return h ? Math.hypot(o.x - h.x, o.y - h.y, o.z - h.z) / +o.sci.v.aAU : 0; }).filter(k => k > 0).sort((a, b) => a - b);
+    return ks.length ? ks[Math.floor(ks.length / 2)] : 60;
+  }
+  function pairInfo(sy) {
+    const pr = sy?.pair; if (!pr) return null;
+    const A = cz.bodies.find(x => x.id === pr.a), B = cz.bodies.find(x => x.id === pr.b); if (!A || !B) return null;
+    const mA = starStats(A).mass || 1, mB = starStats(B).mass || 1, heavy = mA >= mB ? A : B, light = heavy === A ? B : A;
+    return { heavy, light, mH: Math.max(mA, mB), mL: Math.min(mA, mB), gapU: Math.max(16, (+pr.sepAU || 0.2) * unitsPerAU(sy)) };
+  }
+  const lightPos = (pi, t) => { const a = t * 0.35 + (pi.light.id.charCodeAt(0) % 7); return [pi.heavy.x + Math.cos(a) * pi.gapU, pi.heavy.y, pi.heavy.z + Math.sin(a) * pi.gapU]; };
+  const P = b => { if (cur !== 'all') { if (b.kind === 'star') { const pi = pairInfo(sysOf(b.systemId)); if (pi && pi.light === b) return lightPos(pi, tNow); } return [b.x, b.y, b.z]; } const [sx, sy_, sz] = SY(sysOf(b.systemId)); return [sx + b.x * U, sy_ + b.y * U, sz + b.z * U]; };
   const byName = () => [...cz.systems].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
   const sysBar = () => `<div class="cz-systems" id="sysbar">
       <button data-sys="all" class="${cur === 'all' ? 'on' : ''}" title="Every star system and plane at once">🌌 Whole cosmos</button>
@@ -60,10 +83,11 @@ export function render(main) {
         <div class="sys-drop hidden" id="sysdrop"><input id="sysq" placeholder="🔍 Search ${cz.systems.length} star system${cz.systems.length === 1 ? '' : 's'} and planes…" autocomplete="off"><div class="sys-list" id="syslist"></div></div></div>` : ''}
       <button id="cz-addsys" title="A new star system, with its own star and worlds">＋ Star system</button><button id="cz-addplane" title="A plane or dimension of its own: the Feywild, the Shadowfell, a demiplane…">＋ Plane</button></div>`;
   main.innerHTML = `
-    <div class="page-head"><h1>Cosmos</h1>${sysBar()}<span style="flex:1"></span>
+    <div class="page-head">${backTo ? `<a class="btn" id="cz-back" href="${esc(backTo)}" title="Back to the Dimension view">← Dimensions</a>` : ''}<h1>Cosmos</h1>${sysBar()}<span style="flex:1"></span>
       ${cur === 'all' ? `<div class="seg small shrink" style="width:auto" title="Where the star systems sit"><button data-lay="art" class="${cz.layout !== 'sci' ? 'on' : ''}" title="Where you placed them">🎨 Artistic</button><button data-lay="sci" class="${cz.layout === 'sci' ? 'on' : ''}" title="At their true distances in light-years">🔬 True distances</button></div>
         <label class="row shrink" style="margin:0;gap:4px;font-weight:400" title="Dashed lines with the light-years between nearby systems"><input type="checkbox" id="cz-ly" ${cz.showLy ? 'checked' : ''} style="width:auto"> ly</label><button id="cz-dist" title="Set the distances between star systems">📐 Distances</button>` : ''}
-      <button id="cz-measure" title="Click two things to measure between them">📏 Measure</button>
+      <button id="cz-measure" title="Click two things to measure between them">📏 Measure</button><button id="cz-clock" title="Each dimension’s minutes, hours, days and years, and how fast time runs there">🕰 Standard clock</button>
+      <a class="btn" href="#/dimensions" title="Every dimension as slices of a cylinder or a wheel">🛢 Dimensions</a><label class="row shrink" style="margin:0;gap:4px;font-weight:400" title="Name each dimension in the whole-cosmos view"><input type="checkbox" id="cz-dimnames" ${cz.showDimNames !== false ? 'checked' : ''} style="width:auto"> Dimension names</label>
       <button id="cz-spin">${cam.spin ? '⏸ Pause' : '▶ Spin'}</button><button id="cz-link">＋ Connection</button><button class="primary" id="cz-add" title="A star, planet, moon, comet, station… in the system on screen">＋ Celestial body</button></div>
     <div class="cosmos-shell">
       <div class="cosmos-stage" id="stage"><canvas></canvas><div class="tl-tip hidden" id="tip"></div>
@@ -109,7 +133,7 @@ export function render(main) {
     const Wd = stage.clientWidth, Hd = stage.clientHeight, dpr = devicePixelRatio || 1;
     if (cv.width !== Math.round(Wd * dpr) || cv.height !== Math.round(Hd * dpr)) { cv.width = Math.round(Wd * dpr); cv.height = Math.round(Hd * dpr); cv.style.width = Wd + 'px'; cv.style.height = Hd + 'px'; }
     const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const time = (now - t0) / 1000;
+    const time = (now - t0) / 1000; tNow = time;
     c.drawImage(spaceBg(Wd, Hd), 0, 0);
     for (const [x, y, z, sz, tw] of stars) {
       const p = project(x + cam.tx, y + cam.ty, z + cam.tz, Wd, Hd); if (!p) continue;
@@ -121,6 +145,20 @@ export function render(main) {
     kNow = sciK();
     proj = new Map();
     for (const b of vis()) { const [bx, by, bz] = P(b), p = project(bx, by, bz, Wd, Hd); if (p) proj.set(b.id, { ...p, r: Math.max(2, bodyR(b) * p.s * (cur === 'all' ? 1.6 : 1)), b }); }
+    // in the universe view, every dimension other than the Material Plane is a bubble of its own beside the star sphere
+    if (cur === 'all') for (const d of dimsOf()) {
+      if (d.material) continue; const ss = cz.systems.filter(x => x.dimId === d.id); if (!ss.length) continue;
+      const pts = ss.map(SY), m = [0, 1, 2].map(i => pts.reduce((a, p) => a + p[i], 0) / pts.length), spread = Math.max(0, ...pts.map(p => Math.hypot(p[0] - m[0], p[1] - m[1], p[2] - m[2])));
+      const q = project(m[0], m[1], m[2], Wd, Hd); if (!q) continue;
+      const R = (spread + 190) * q.s, col = d.color || '#c77dff', op = d.opacity ?? 0.5, ah = v => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, '0');
+      const g = c.createRadialGradient(q.x - R * 0.3, q.y - R * 0.3, R * 0.1, q.x, q.y, R); g.addColorStop(0, col + ah(op * 0.18)); g.addColorStop(0.85, col + ah(op * 0.1)); g.addColorStop(1, col + ah(op * 0.4));
+      c.fillStyle = g; c.beginPath(); c.arc(q.x, q.y, R, 0, Math.PI * 2); c.fill(); c.strokeStyle = col; c.globalAlpha = 0.5; c.lineWidth = 1.4; c.stroke(); c.globalAlpha = 1;
+      if (cz.showDimNames !== false) { c.font = '600 13px Inter, sans-serif'; c.textAlign = 'center'; c.fillStyle = col; c.strokeStyle = 'rgba(0,0,0,.7)'; c.lineWidth = 3; c.strokeText(d.name, q.x, q.y - R - 8); c.fillText(d.name, q.x, q.y - R - 8); }
+    }
+    if (cur === 'all' && cz.showDimNames !== false && materialDim() && cz.systems.some(x => x.dimId === materialDim().id)) {
+      const ms = cz.systems.filter(x => x.dimId === materialDim().id).map(SY), top = ms.reduce((a, p) => p[1] < a[1] ? p : a, ms[0]), q = project(ms.reduce((a, p) => a + p[0], 0) / ms.length, top[1] - 160, ms.reduce((a, p) => a + p[2], 0) / ms.length, Wd, Hd);
+      if (q) { c.font = '600 13px Inter, sans-serif'; c.textAlign = 'center'; c.fillStyle = materialDim().color || '#5fa8d3'; c.strokeStyle = 'rgba(0,0,0,.7)'; c.lineWidth = 3; c.strokeText(materialDim().name, q.x, q.y - 40); c.fillText(materialDim().name, q.x, q.y - 40); }
+    }
     // in the universe view, name each solar system under its cluster
     if (cur === 'all') for (const sy of cz.systems) {
       const [SX, SYy, SZ] = SY(sy), p = project(SX, SYy - 70, SZ, Wd, Hd); if (!p) continue;
@@ -154,7 +192,7 @@ export function render(main) {
     // the measuring tape
     if (measure?.a && measure.b) { const A1 = proj.get(measure.a.id), B1 = proj.get(measure.b.id); if (A1 && B1) { c.strokeStyle = '#ffd27a'; c.lineWidth = 2; c.setLineDash([8, 4]); c.beginPath(); c.moveTo(A1.x, A1.y); c.lineTo(B1.x, B1.y); c.stroke(); c.setLineDash([]); } }
     // connections
-    linkProj = [];
+    linkProj = []; unstable.clear();
     for (const l of cz.links) {
       const pa = proj.get(l.a), pb = proj.get(l.b);
       const A0 = cz.bodies.find(b => b.id === l.a), B0 = cz.bodies.find(b => b.id === l.b);
@@ -165,12 +203,15 @@ export function render(main) {
       c.save();
       if (l.kind === 'orbit') {
         // a ring around the first body through the second; a world circling both stars of a pair rings their shared centre
-        const pr = sysOf(A0.systemId)?.pair, mate = pr && B0.sci?.v?.around === 'pair' && [pr.a, pr.b].includes(A0.id) ? cz.bodies.find(x => x.id === (pr.a === A0.id ? pr.b : pr.a)) : null;
-        if (mate) { const [mx, my, mz] = P(mate); A_.x = (A_.x + mx) / 2; A_.y = (A_.y + my) / 2; A_.z = (A_.z + mz) / 2; }
+        const syA = sysOf(A0.systemId), pr = syA?.pair, inPr = pr && [pr.a, pr.b].includes(A0.id);
+        const mate = inPr && B0.sci?.v?.around === 'pair' ? cz.bodies.find(x => x.id === (pr.a === A0.id ? pr.b : pr.a)) : null;
+        if (mate) { const pi = pairInfo(syA); if (pi) { const [hx, hy, hz] = P(pi.heavy), [lx, ly, lz] = P(pi.light), f = pi.mL / (pi.mH + pi.mL); A_.x = hx + (lx - hx) * f; A_.y = hy + (ly - hy) * f; A_.z = hz + (lz - hz) * f; } }
+        const zone = inPr ? pairZone(B0, syA) : null; if (zone?.unstable) { unstable.add(B0.id); }
         const rad = Math.hypot(B_.x - A_.x, B_.y - A_.y, B_.z - A_.z), ring = [];
         for (let k = 0; k <= 72; k++) { const a = k / 72 * Math.PI * 2; const p = project(A_.x + Math.cos(a) * rad, A_.y + Math.sin(a) * rad * 0.08, A_.z + Math.sin(a) * rad, Wd, Hd); if (p) ring.push(p); }
         c.beginPath(); ring.forEach((p, k) => k ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y));
-        c.strokeStyle = col; c.globalAlpha = isSel || isHov ? 0.8 : 0.32; c.lineWidth = isSel || isHov ? 2 : 1; c.setLineDash([2, 5]); c.stroke();
+        const bad = unstable.has(B0.id);
+        c.strokeStyle = bad ? '#ff6b5b' : col; c.globalAlpha = isSel || isHov ? 0.85 : bad ? 0.7 : 0.32; c.lineWidth = isSel || isHov || bad ? 1.8 : 1; c.setLineDash(bad ? [6, 4] : [2, 5]); c.stroke();
         linkProj.push({ l, pts: ring });
       } else if (pa && pb) {
         const mx = (pa.x + pb.x) / 2, my = (pa.y + pb.y) / 2, dx = pb.x - pa.x, dy = pb.y - pa.y, L = Math.hypot(dx, dy) || 1;
@@ -191,10 +232,8 @@ export function render(main) {
     }
     // a pair of stars at a system's heart: a small ring through both, around their shared centre
     for (const sy of cz.systems) {
-      const pr = sy.pair; if (!pr) continue;
-      const A1 = cz.bodies.find(x => x.id === pr.a), B1 = cz.bodies.find(x => x.id === pr.b);
-      if (!A1 || !B1 || !inView(A1) || !inView(B1)) continue;
-      const [ax, ay, az] = P(A1), [bx, by, bz] = P(B1), cx0 = (ax + bx) / 2, cy0 = (ay + by) / 2, cz0 = (az + bz) / 2, rr = Math.hypot(ax - cx0, ay - cy0, az - cz0), ring = [];
+      const pi = pairInfo(sy); if (!pi || !inView(pi.heavy) || !inView(pi.light)) continue;
+      const [ax, ay, az] = P(pi.heavy), [bx, by, bz] = P(pi.light), cx0 = cur === 'all' ? (ax + bx) / 2 : ax, cy0 = cur === 'all' ? (ay + by) / 2 : ay, cz0 = cur === 'all' ? (az + bz) / 2 : az, rr = Math.hypot(bx - cx0, by - cy0, bz - cz0), ring = [];
       for (let k = 0; k <= 48; k++) { const a = k / 48 * Math.PI * 2, q = project(cx0 + Math.cos(a) * rr, cy0, cz0 + Math.sin(a) * rr, Wd, Hd); if (q) ring.push(q); }
       c.beginPath(); ring.forEach((q, k) => k ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y)); c.strokeStyle = '#ffd27a'; c.globalAlpha = 0.45; c.lineWidth = 1; c.setLineDash([4, 4]); c.stroke(); c.setLineDash([]); c.globalAlpha = 1;
     }
@@ -211,8 +250,53 @@ export function render(main) {
       c.strokeText(p.b.name, p.x, p.y + p.r + 16); c.fillText(p.b.name, p.x, p.y + p.r + 16);
     }
     c.globalAlpha = 1;
+    // worlds in a pair's unstable zone
+    for (const id of unstable) { const p = proj.get(id); if (!p) continue; c.font = '700 14px Inter, sans-serif'; c.fillStyle = '#ff8a7a'; c.strokeStyle = 'rgba(0,0,0,.7)'; c.lineWidth = 3; c.strokeText('⚠', p.x + p.r + 6, p.y - p.r); c.fillText('⚠', p.x + p.r + 6, p.y - p.r); }
   }
+  const unstable = new Set();
 
+  // ---------- globes for worlds with a whole-world map ----------
+  const globeTex = new Map(); // mapId -> 'loading' | { w, h, px } | null
+  const GLOBE_KINDS = ['planet', 'gasgiant', 'dwarf', 'moon'];
+  function globeOf(b) {
+    if (!GLOBE_KINDS.includes(b.kind) || !b.mapIds?.length) return null;
+    const m = worldMapOf(b); if (!m) return null;
+    const t = globeTex.get(m.id);
+    if (t === undefined) {
+      globeTex.set(m.id, 'loading');
+      mapTexture(m).then(res => {
+        const src = res?.tex?.canvas; if (!src) { globeTex.set(m.id, null); return; }
+        const w = 256, h = 128, cc = document.createElement('canvas'); cc.width = w; cc.height = h; const g = cc.getContext('2d'); g.drawImage(src, 0, 0, w, h);
+        globeTex.set(m.id, { w, h, px: new Uint32Array(g.getImageData(0, 0, w, h).data.buffer), id: m.id }); poke++;
+      }).catch(() => globeTex.set(m.id, null));
+      return null;
+    }
+    return t && t !== 'loading' ? t : null;
+  }
+  const orbitStarOf = b => { let h = orbitHostOf(b), n = 0; while (h && h.kind !== 'star' && n++ < 5) h = orbitHostOf(h); return h || cz.bodies.find(x => x.kind === 'star' && x.systemId === b.systemId); };
+  const spriteCache = new Map();
+  // render a lit, turning sphere of the map texture (cached by size, turn and light direction)
+  function globeSprite(tex, R, rot, lx, ly) {
+    const rs = Math.round(((rot % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) / (Math.PI * 2) * 180), la = Math.round(Math.atan2(ly, lx) * 18 / Math.PI);
+    const key = `${tex.id}|${R}|${rs}|${la}`; let cv2 = spriteCache.get(key); if (cv2) return cv2;
+    if (spriteCache.size > 400) spriteCache.clear();
+    const D = R * 2; cv2 = document.createElement('canvas'); cv2.width = D; cv2.height = D;
+    const g = cv2.getContext('2d'), img = g.createImageData(D, D), out = new Uint32Array(img.data.buffer);
+    const rr = rs / 180 * Math.PI * 2, L = [Math.cos(la * Math.PI / 18) * 0.85, Math.sin(la * Math.PI / 18) * 0.85, 0.52], Ll = Math.hypot(...L);
+    for (let py = 0; py < D; py++) for (let px = 0; px < D; px++) {
+      const nx = (px + 0.5 - R) / R, ny = (py + 0.5 - R) / R, q = nx * nx + ny * ny; if (q > 1) continue;
+      const nz = Math.sqrt(1 - q), lat = Math.asin(-ny), lon = Math.atan2(nx, nz) + rr;
+      const u = ((lon / (Math.PI * 2) + 0.5) % 1 + 1) % 1, v = 0.5 - lat / Math.PI;
+      const c0 = tex.px[Math.min(tex.h - 1, Math.floor(v * tex.h)) * tex.w + Math.min(tex.w - 1, Math.floor(u * tex.w))];
+      const lit = Math.max(0, (nx * L[0] + ny * L[1] + nz * L[2]) / Ll), k = 0.14 + 0.86 * lit, edge = q > 0.94 ? 0.85 : 1;
+      const r0 = (c0 & 255) * k * edge, g0 = ((c0 >> 8) & 255) * k * edge, b0 = ((c0 >> 16) & 255) * k * edge;
+      out[py * D + px] = (255 << 24) | (Math.min(255, b0) << 16) | (Math.min(255, g0) << 8) | Math.min(255, r0);
+    }
+    g.putImageData(img, 0, 0);
+    // a thin sky-blue rim
+    g.strokeStyle = 'rgba(150,200,255,.45)'; g.lineWidth = Math.max(1, R * 0.06); g.beginPath(); g.arc(R, R, R - g.lineWidth / 2, 0, Math.PI * 2); g.stroke();
+    spriteCache.set(key, cv2); return cv2;
+  }
   function drawBody(c, p, time) {
     const { x, y, r, b } = p;
     const col = b.color || '#9aa4b8';
@@ -255,6 +339,16 @@ export function render(main) {
       c.strokeStyle = '#c8d0e0'; c.lineWidth = Math.max(1, r * 0.25); c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.stroke();
       c.fillStyle = col; c.fillRect(-r * 0.35, -r * 0.35, r * 0.7, r * 0.7);
       c.fillStyle = Math.sin(time * 4) > 0 ? '#ff6a6a' : '#6aff9a'; c.beginPath(); c.arc(r, 0, Math.max(1.2, r * 0.18), 0, Math.PI * 2); c.fill();
+    } else if (cur !== 'all' && globeOf(b)) {
+      // a world with a whole-world map: drawn as its globe, lit from its star, turning with its day
+      const gl = globeOf(b), star = orbitStarOf(b), sp = star && proj.get(star.id);
+      const lx = sp ? sp.x - x : -1, ly = sp ? sp.y - y : -1, ll = Math.hypot(lx, ly) || 1;
+      const dayH = b.sci?.v?.locked ? 1e9 : (+b.sci?.v?.dayHours || 24), rot = time * 0.35 * 24 / Math.max(1, dayH);
+      const g0 = c.createRadialGradient(x, y, r, x, y, r * 1.5); g0.addColorStop(0, col + '44'); g0.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = g0; c.beginPath(); c.arc(x, y, r * 1.5, 0, Math.PI * 2); c.fill();
+      const spr = globeSprite(gl, Math.min(80, Math.max(6, Math.round(r))), rot, lx / ll, ly / ll);
+      c.drawImage(spr, x - r, y - r, r * 2, r * 2);
+      if (b.rings) { c.strokeStyle = col; c.globalAlpha = 0.7; c.lineWidth = Math.max(1, r * 0.12); c.beginPath(); c.ellipse(x, y, r * 1.8, r * 0.45, -0.35, 0, Math.PI * 2); c.stroke(); }
     } else {
       const g0 = c.createRadialGradient(x, y, r, x, y, r * 1.6); g0.addColorStop(0, col + '55'); g0.addColorStop(1, 'rgba(0,0,0,0)');
       c.fillStyle = g0; c.beginPath(); c.arc(x, y, r * 1.6, 0, Math.PI * 2); c.fill();
@@ -452,6 +546,8 @@ export function render(main) {
         <h2 style="margin:0 0 6px;font-family:var(--display)"><span class="cz-dot" style="background:${esc(sel.color)}"></span>${esc(sel.name)}</h2>
         ${sel.desc ? `<div class="prose small">${md(sel.desc)}</div>` : ''}
         ${hasScience(sel) && quickFacts(sel) ? `<p class="small cz-sci-facts">🔭 ${esc(quickFacts(sel))}</p>` : ''}
+        ${(() => { const h = orbitHostOf(sel), sy = sysOf(sel.systemId), z = h && sy?.pair && [sy.pair.a, sy.pair.b].includes(h.id) ? pairZone(sel, sy) : null; if (!z?.unstable) return '';
+          return `<p class="small sci-warn">⚠ Unstable orbit: at ${z.a} AU it sits between the two stars’ zones. ${z.around === 'pair' ? `To circle both stars it needs to be beyond ${+(z.gap * 3).toFixed(3)} AU.` : `To stay with one star it needs to be inside ${+(z.gap / 3).toFixed(3)} AU.`} Move it in 🔭 Science, switch which star(s) it circles, or narrow the gap between the stars.</p>`; })()}
         ${ent ? `<p class="small">📖 <a class="mention" style="--tc:${typeColor(ent.type)}" href="#/entry/${ent.id}">${esc(ent.name)}</a></p>` : ''}
         <label>Maps${maps.some(globeable) ? ` <button class="small" id="b-globe" style="margin-left:6px" title="See ${esc(sel.name)} as a spinning globe">🌐 Globe view</button>` : ''}</label>
         ${maps.length ? `<div class="cz-maps">${maps.map(m => `<a class="cz-map" href="#/map/${m.id}"><img ${A.src(m.image)} alt=""><span>${esc(m.name)}</span></a>`).join('')}</div>` : '<p class="small muted" style="margin:0">No maps linked yet — use Edit to attach some.</p>'}
@@ -782,19 +878,22 @@ export function render(main) {
     openModal(`<h2>${isNew ? (plane ? '🌀 New plane or dimension' : '☀️ New star system') : 'Edit ' + esc(sys.name)}</h2>
       ${plane && isNew ? '<p class="muted small">A plane sits apart from the star systems of the Material Plane, as its own realm in the chart: the Feywild, the Shadowfell, an elemental plane, a demiplane. Its places sit inside it in the Encyclopaedia.</p>' : ''}
       <label>Name</label><input id="sn" value="${esc(sys?.name || '')}" placeholder="${plane ? 'e.g. The Feywild, the Plane of Fire, the Dreaming' : 'e.g. The Verdant Reach, the Twin Suns'}" autofocus>
+      <label>Dimension</label><select id="sdim">${isNew && plane ? '<option value="__own">A dimension of its own</option>' : ''}${dimsOf().map(d => `<option value="${d.id}" ${(sys ? sys.dimId === d.id : !plane && d.material) ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select>
       <div class="row"><div><label>${plane ? 'Colour' : 'Star colour'}</label><input type="color" id="sc" value="${esc(sys?.color || (plane ? ['#c77dff', '#4cc9a0', '#6a7bd8', '#e05a8a'][cz.systems.length % 4] : ['#f4b740', '#ff7a4a', '#8ec5ff', '#ffe9a8', '#c77dff'][cz.systems.length % 5]))}"></div><div></div></div>
       ${isNew ? `<label class="check"><input type="checkbox" id="sstar" checked> ${plane ? 'Show the plane itself at its centre' : 'Put a star at its centre'}</label>
       <p class="muted small" style="margin:6px 0 0">📖 It gets an Encyclopaedia entry ${plane ? 'inside the Cosmos, beside the Material Plane' : 'inside the Material Plane'}, and so does everything you add to it.</p>` : ''}
       <div class="modal-actions"><button data-a="no">Cancel</button><button class="primary" data-a="yes">${isNew ? 'Create' : 'Save'}</button></div>`, m => {
       const done = () => {
         const name = m.querySelector('#sn').value.trim() || (plane ? 'New plane' : 'New system'), color = m.querySelector('#sc').value;
-        if (!isNew) { sys.name = name; sys.color = color; const e = getEntry(sys.entryId); if (e && e.name !== name && confirm(`Rename its Encyclopaedia entry to “${name}” too?`)) e.name = name; save(); closeModal(); render(main); return; }
+        const dimSel = m.querySelector('#sdim').value;
+        if (!isNew) { sys.name = name; sys.color = color; if (dimSel && dimSel !== '__own') sys.dimId = dimSel; const e = getEntry(sys.entryId); if (e && e.name !== name && confirm(`Rename its Encyclopaedia entry to “${name}” too?`)) e.name = name; save(); closeModal(); render(main); return; }
         if (!plane) ensureSystem();
         // star systems spread round the middle; planes float apart, in a ring above
         const i = cz.systems.length, a = i * 2.4, R = plane ? 1000 + i * 60 : 420 + i * 120;
         const ns = { id: uid(), name, color, kind: plane ? 'plane' : 'system', x: Math.cos(a) * R, y: plane ? -300 - (i % 3) * 90 : (i % 2 ? 1 : -1) * 40, z: Math.sin(a) * R, entryId: '' };
         ensureCosmosRoots(w); const e = newEntry('location', name); const kf = e.fields.find(f => f.k === 'Kind'); if (kf) kf.v = plane ? 'Plane' : 'Star system'; e.parentId = plane ? cz.rootId : cz.materialId; ns.entryId = e.id;
-        cz.systems.push(ns);
+        if (dimSel && dimSel !== '__own') ns.dimId = dimSel;
+        cz.systems.push(ns); ensureDimensions(w);
         if (m.querySelector('#sstar').checked) {
           if (plane) cz.bodies.push({ id: uid(), name, kind: 'plane', color, size: 7, rings: false, mapIds: [], entryId: ns.entryId, desc: '', systemId: ns.id, x: 0, y: 0, z: 0 });
           else cz.bodies.push({ id: uid(), name: name.replace(/\b(system|reach)\b/i, '').trim() ? `${name.replace(/^the\s+/i, '').replace(/\s+system$/i, '')} Star` : 'New star', kind: 'star', color, size: 6, rings: false, mapIds: [], entryId: '', desc: '', systemId: ns.id, x: 0, y: 0, z: 0 });
@@ -833,6 +932,15 @@ export function render(main) {
   main.querySelector('#cz-dist')?.addEventListener('click', () => distancesDialog());
   main.querySelector('#cz-measure').onclick = e => { measure = measure ? null : { a: null, b: null }; e.target.classList.toggle('on', !!measure); poke++; drawMeasure(); };
   main.querySelector('#cz-add2')?.addEventListener('click', () => bodyDialog(null));
+  main.querySelector('#cz-clock').onclick = () => clockDialog(selected?.kind === 'body' ? dimOfSys(sysOf(cz.bodies.find(b => b.id === selected.id)?.systemId))?.id : cur !== 'all' ? sysOf(cur)?.dimId : null);
+  main.querySelector('#cz-dimnames').onchange = e => { cz.showDimNames = e.target.checked; save(); poke++; };
+  main.querySelector('#cz-back')?.addEventListener('click', () => { try { sessionStorage.removeItem('lf-cz-back'); } catch { /* ignore */ } });
+  if (focusTarget) {
+    kNow = sciK();
+    const b = focusTarget.bodyId && cz.bodies.find(x => x.id === focusTarget.bodyId), sy = b ? sysOf(b.systemId) : sysOf(focusTarget.systemId);
+    if (b) { selected = { kind: 'body', id: b.id }; cam.focus = P(b); cam.dist = 380; }
+    else if (sy) { cam.focus = SY(sy); cam.dist = 600; }
+  }
   drawSide();
   raf = requestAnimationFrame(loop);
   return () => cancelAnimationFrame(raf);

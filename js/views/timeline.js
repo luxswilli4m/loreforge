@@ -1,6 +1,7 @@
 import { isCelestial, kindOf as kindOfPlace } from '../places.js';
 import { erasFor, eraCovers, eraStartIn, ERA_COLORS } from '../store.js';
-import { W, uid, save, formatDate, dateKey, eraFor, dayIndex, fromDayIndex, monthDays, isLeapYear, daysBeforeYear, yearDays, relabelDates, calendarShapeChanged, yearLength, getEntry, mentionsIn, allCalendars, calOf, convertDate, epochFor, TYPES } from '../store.js';
+import { W, uid, save, formatDate, dateKey, eraFor, dayIndex, fromDayIndex, monthDays, isLeapYear, daysBeforeYear, yearDays, relabelDates, calendarShapeChanged, yearLength, getEntry, mentionsIn, allCalendars, calOf, convertDate, epochFor, TYPES, flowOf, clockOf, materialDim } from '../store.js';
+import { calendarFlowMaths } from './dimensions.js';
 import { VERSIONS, versionOf, orbitFor, outOfDate } from '../science/calendars.js';
 import { versionDialog } from '../science/versionDialog.js';
 import { weatherOn, bodyForCalendar, seasonAtT } from '../science/climateData.js';
@@ -74,11 +75,12 @@ export function render(main) {
       <div class="seg small" id="tlmode"><button data-tm="list" class="${tlMode === 'list' ? 'on' : ''}">☰ List</button><button data-tm="chart" class="${tlMode === 'chart' ? 'on' : ''}">⟷ Overview</button><button data-tm="cosmos" class="${tlMode === 'cosmos' ? 'on' : ''}" title="Every world's calendar side by side">🪐 Cosmos timeline</button></div>
       <label class="row shrink" style="margin:0;gap:6px;color:var(--text)"><input type="checkbox" id="ss" ${showSessions ? 'checked' : ''}> Show sessions</label>
       <button id="calset">🗓 Calendar settings</button><button class="primary" id="add">＋ Event</button></div>
-    <p class="row" style="gap:10px;align-items:center;flex-wrap:wrap"><span><span class="muted">Today in-world:</span> <b>${esc(formatDate(conv(cal.current), true, vc))}</b>${seasonOf(conv(cal.current), vc) ? ` <span class="tag">${esc(seasonOf(conv(cal.current), vc))}</span>` : ''}</span>${eraSwitch()}${allCalendars().length > 1 ? `<label class="row shrink" style="margin:0;gap:6px"><span class="muted small">Show dates in</span><select id="vcal" style="width:auto">${allCalendars().map(c => `<option value="${c.id}" ${c === vc ? 'selected' : ''}>${esc(calLabel(c))}</option>`).join('')}</select></label>` : ''}${versionSeg(vc)}</p>
+    <p class="row" style="gap:10px;align-items:center;flex-wrap:wrap"><span><span class="muted">Today in-world:</span> <b>${esc(formatDate(conv(cal.current), true, vc))}</b>${seasonOf(conv(cal.current), vc) ? ` <span class="tag">${esc(seasonOf(conv(cal.current), vc))}</span>` : ''}</span>${allCalendars().length > 1 ? `<label class="row shrink" style="margin:0;gap:6px"><span class="muted small">Show dates in</span><select id="vcal" style="width:auto">${allCalendars().map(c => `<option value="${c.id}" ${c === vc ? 'selected' : ''}>${esc(calLabel(c))}</option>`).join('')}</select></label>` : ''}${versionSeg(vc)}<span class="tl-bars">${eraSwitch()}${calSwitch()}</span></p>
     ${tlMode === 'cosmos' ? `
-      <div class="card tl-chart-card"><div class="tl-chart-tools"><span class="muted small">Compare</span><span id="ctpick" class="filters" style="margin:0"></span><span style="flex:1"></span>
+      <div class="card tl-chart-card"><div class="tl-chart-tools"><span class="muted small">${esc(calViewLabel())} · click a calendar’s name to see dates in it</span><span style="flex:1"></span>
         <button class="small" id="ct-out">－</button><button class="small" id="ct-in">＋</button><button class="small" id="ct-fit">⤢ Fit</button></div>
-        <div class="tl-chart ct-chart" id="cchart"><canvas></canvas><div class="tl-tip hidden" id="ctip"></div></div>
+        <div class="ct-scroll" id="ct-scroll"><div class="tl-chart ct-chart" id="cchart"><canvas></canvas><div class="tl-tip hidden" id="ctip"></div></div></div>
+        <div class="ct-grip" id="ct-grip" title="Drag to make the timeline taller or shorter"></div>
         <p class="muted small" style="margin:6px 0 0">Each band is one calendar. An event sits at the same moment in all of them: hover it to see its date in each. Scroll to zoom, drag to move. ${allCalendars().length < 2 ? 'Add planet calendars in 🗓 Calendar settings (or from a planet in the Cosmos) to compare worlds.' : ''}</p></div>
       <div class="tl-under">${sideHTML}</div>`
     : tlMode === 'chart' ? `
@@ -93,7 +95,8 @@ export function render(main) {
   main.querySelectorAll('[data-tm]').forEach(b => b.onclick = () => { tlMode = b.dataset.tm; render(main); });
   main.querySelector('#add').onclick = () => eventDialog(null, main);
   main.querySelector('#calset').onclick = () => calendarDialog(main);
-  main.querySelectorAll('[data-ev]').forEach(b => b.onclick = () => { const v = eraView(); if (b.dataset.ev === 'some') return pickCalsDialog(main); v.mode = b.dataset.ev; save(); render(main); });
+  main.querySelectorAll('[data-ev]').forEach(b => b.onclick = () => { const v = eraView(); if (b.dataset.ev === 'some') return pickErasDialog(main); v.mode = b.dataset.ev; save(); render(main); });
+  main.querySelectorAll('[data-cv]').forEach(b => b.onclick = () => { const v = calFilter(); if (b.dataset.cv === 'some') return pickCalsDialog(main); v.mode = b.dataset.cv; save(); render(main); });
   main.querySelector('#era-add')?.addEventListener('click', () => eraDialog(null, main));
   main.querySelectorAll('[data-era-ed]').forEach(b => b.onclick = () => eraDialog(W().eras.find(e => e.id === b.dataset.eraEd), main));
   main.querySelectorAll('[data-ver]').forEach(b => b.onclick = () => versionDialog(vc, () => { calView = null; render(main); }, b.dataset.ver));
@@ -114,22 +117,47 @@ function versionSeg(cal) {
 
 // ---------- eras: their own layer over every calendar ----------
 // the Eras switch: every era, the ones on the calendar you're viewing, or the ones on calendars you pick
-export function eraView() { const st = W().settings; if (!st.eraView) st.eraView = { mode: 'all', cals: [] }; return st.eraView; }
-const eraViewLabel = () => { const v = eraView(); return v.mode === 'this' ? `on ${calLabel(vcal())}` : v.mode === 'some' ? `on ${v.cals.map(id => allCalendars().find(c => c.id === id)).filter(Boolean).map(calLabel).join(', ') || 'no calendars'}` : 'all calendars'; };
+export function eraView() { const st = W().settings; if (!st.eraView) st.eraView = { mode: 'all', eras: [] }; const v = st.eraView; if (!Array.isArray(v.eras)) { v.eras = []; if (v.mode === 'some') v.mode = 'all'; } return v; }
+export function calFilter() { const st = W().settings; if (!st.calView) st.calView = { mode: 'all', cals: [] }; return st.calView; }
+const eraViewLabel = () => { const v = eraView(); return v.mode === 'this' ? `${calLabel(vcal())}’s eras` : v.mode === 'some' ? `${v.eras.length} chosen era${v.eras.length === 1 ? '' : 's'}` : 'all eras'; };
+const calViewLabel = () => { const v = calFilter(), n = shownCalendars().length; return v.mode === 'this' ? `Showing ${calLabel(vcal())}` : v.mode === 'some' ? `Showing ${n} chosen calendar${n === 1 ? '' : 's'}` : `Showing all ${n} calendars`; };
 function shownEras() {
   const v = eraView(), all = W().eras || [], vc = vcal();
-  const list = v.mode === 'this' ? all.filter(e => eraCovers(e, vc)) : v.mode === 'some' ? all.filter(e => v.cals.some(id => eraCovers(e, id))) : all;
+  const list = v.mode === 'this' ? all.filter(e => eraCovers(e, vc)) : v.mode === 'some' ? all.filter(e => v.eras.includes(e.id)) : all;
   return [...list].sort((a, b) => (eraCovers(a, vc) ? eraStartIn(a, vc) : eraStartIn(a, 'main')) - (eraCovers(b, vc) ? eraStartIn(b, vc) : eraStartIn(b, 'main')));
 }
+// which calendars the Cosmos timeline shows: all, the one you're viewing, or the ones you tick
+export function shownCalendars() {
+  const v = calFilter(), cals = allCalendars();
+  const list = v.mode === 'this' ? [vcal()] : v.mode === 'some' ? cals.filter(c => v.cals.includes(c.id)) : cals;
+  return list.length ? list : cals;
+}
 const scopeText = e => e.scope === 'all' ? 'all calendars' : (e.cals || []).map(id => allCalendars().find(c => c.id === id)).filter(Boolean).map(calLabel).join(', ') || 'no calendars';
+const barHTML = (key, label, opts, v, title) => `<span class="seg small shrink tl-bar" title="${title}"><span class="muted small tl-bar-l">${label}:</span>${opts.map(([k, l]) => `<button data-${key}="${k}" class="${v.mode === k ? 'on' : ''}">${l}</button>`).join('')}</span>`;
 function eraSwitch() {
   const v = eraView();
-  return `<span class="seg small shrink era-switch" title="Which eras to show, and which calendars a new era covers"><span class="muted small era-sw-l">Eras:</span>${[['all', 'All calendars'], ['this', 'This calendar'], ['some', 'Select calendars…']].map(([k, l]) => `<button data-ev="${k}" class="${v.mode === k ? 'on' : ''}">${k === 'some' && v.mode === 'some' ? `Select (${v.cals.length})…` : l}</button>`).join('')}</span>`;
+  return barHTML('ev', 'Eras', [['all', 'All eras'], ['this', 'This calendar’s eras'], ['some', v.mode === 'some' ? `Select eras (${v.eras.length})…` : 'Select eras…']], v, 'Which eras to show: in the Eras box and as shading on the timelines');
+}
+function calSwitch() {
+  const v = calFilter();
+  if (allCalendars().length < 2) return '';
+  return barHTML('cv', 'Calendars', [['all', 'All calendars'], ['this', 'This calendar'], ['some', v.mode === 'some' ? `Select calendars (${v.cals.length})…` : 'Select calendars…']], v, 'Which calendars the Cosmos timeline shows, one band each');
+}
+function pickErasDialog(main) {
+  const v = eraView(), all = W().eras || [], cur = new Set(v.mode === 'some' ? v.eras : all.map(e => e.id));
+  if (!all.length) return toast('No eras yet: add one with ＋ Era');
+  openModal(`<h2>Show these eras</h2>
+    <p class="muted small" style="margin-top:0">Ticked eras appear in the Eras box and as shading on the timelines. Year labels still use every era on a calendar.</p>
+    <div class="era-cals">${all.map(e => `<label class="row" style="gap:8px;font-weight:400;margin:4px 0"><input type="checkbox" data-pe="${e.id}" ${cur.has(e.id) ? 'checked' : ''} style="width:auto"> <span class="era-sw" style="--ec:${esc(e.color || 'var(--accent)')};margin:0"></span> ${esc(e.name)} <span class="muted small">· ${esc(scopeText(e))}</span></label>`).join('')}</div>
+    <div class="modal-actions"><button data-a="no">Cancel</button><button class="primary" data-a="yes">Show these</button></div>`, m => {
+    m.querySelector('[data-a=no]').onclick = closeModal;
+    m.querySelector('[data-a=yes]').onclick = () => { const ids = [...m.querySelectorAll('[data-pe]:checked')].map(x => x.dataset.pe); if (!ids.length) return toast('Tick at least one era'); v.mode = 'some'; v.eras = ids; save(); closeModal(); render(main); };
+  });
 }
 function pickCalsDialog(main) {
-  const v = eraView(), cals = allCalendars(), cur = new Set(v.mode === 'some' && v.cals.length ? v.cals : [vcal().id]);
-  openModal(`<h2>Eras on these calendars</h2>
-    <p class="muted small" style="margin-top:0">Show the eras of the calendars you tick, and new eras will cover them. Handy when one kingdom rules several worlds: its era spans their calendars, while each world still counts its own days and years.</p>
+  const v = calFilter(), cals = allCalendars(), cur = new Set(v.mode === 'some' && v.cals.length ? v.cals : cals.map(c => c.id));
+  openModal(`<h2>Show these calendars</h2>
+    <p class="muted small" style="margin-top:0">Each ticked calendar gets a band on the Cosmos timeline.</p>
     <div class="era-cals">${cals.map(c => `<label class="row" style="gap:8px;font-weight:400;margin:4px 0"><input type="checkbox" data-pc="${c.id}" ${cur.has(c.id) ? 'checked' : ''} style="width:auto"> ${c.id === 'main' ? '🗓' : '🪐'} ${esc(calLabel(c))}</label>`).join('')}</div>
     <div class="modal-actions"><button data-a="no">Cancel</button><button class="primary" data-a="yes">Show these</button></div>`, m => {
     m.querySelector('[data-a=no]').onclick = closeModal;
@@ -140,7 +168,7 @@ function pickCalsDialog(main) {
 function eraDialog(era, main) {
   const w = W(), isNew = !era, v = eraView(), vc = vcal(), cals = allCalendars();
   const d = era ? { ...era, cals: [...(era.cals || [])] } : { id: uid(), name: '', abbr: '', color: ERA_COLORS[(w.eras || []).length % ERA_COLORS.length], notes: '', startCal: vc.id,
-    start: +conv(w.calendar.current).year || 1, scope: v.mode === 'all' ? 'all' : 'cals', cals: v.mode === 'some' ? [...v.cals] : [vc.id] };
+    start: +conv(w.calendar.current).year || 1, scope: 'cals', cals: [vc.id] };
   const draw = m => {
     m.innerHTML = `<h2>${isNew ? '＋ New era' : '✎ ' + esc(era.name)}</h2>
       <div class="row" style="gap:8px"><div style="flex:2"><label>Name</label><input id="en" value="${esc(d.name)}" placeholder="e.g. The Second Reign, the Drowned Years" autofocus></div>
@@ -463,7 +491,7 @@ function calendarDialog(main) {
       const d = cals[sel], t = e.target.dataset;
       if (t.tab) { sel = +t.tab; draw(m); return; }
       if (t.verdlg) { const real = allCalendars().find(c => c.id === d.id); closeModal(); if (real) versionDialog(real, () => { calView = null; render(main); }, null, { label: 'Calendar settings', fn: () => calendarDialog(main) }); return; }
-      if (e.target.id === 'addcal') { cals.push({ id: uid(), name: '', planetId: '', hoursPerDay: 24, epoch: 0, months: JSON.parse(JSON.stringify(mainCal().months)), weekdays: [...mainCal().weekdays], eras: [] }); sel = cals.length - 1; draw(m); return; }
+      if (e.target.id === 'addcal') { cals.push({ id: uid(), name: '', planetId: '', hoursPerDay: clockOf(materialDim()).hd || 24, epoch: 0, months: JSON.parse(JSON.stringify(mainCal().months)), weekdays: [...mainCal().weekdays], eras: [] }); sel = cals.length - 1; draw(m); return; }
       if (e.target.id === 'delcal' && sel > 0) { cals.splice(sel, 1); sel = 0; draw(m); return; }
       if (t.mdel && d.months.length > 1) { d.months.splice(+t.mdel, 1); draw(m); }
       if (t.edel) { d.eras.splice(+t.edel, 1); draw(m); }
@@ -499,18 +527,24 @@ export function seasonOf(d, cal) {
 }
 
 // ---------- the cosmos timeline: one band per world, the same moments lined up ----------
-let ctView = null, ctShow = null;
+let ctView = null;
 function drawCosmosChart(main, list) {
   const cals = allCalendars();
-  if (!ctShow || !ctShow.some(id => cals.some(c => c.id === id))) ctShow = cals.map(c => c.id);
-  const shownCals = () => cals.filter(c => ctShow.includes(c.id));
-  const hpd = c => +c.hoursPerDay > 0 ? +c.hoursPerDay : 24;
+  const shownCals = () => shownCalendars();
+  const hpdRaw = c => +c.hoursPerDay > 0 ? +c.hoursPerDay : 24;
+  // a day's length in Material Plane hours: a world in a slower or faster dimension stretches or squeezes its band
+  const hpd = c => hpdRaw(c) * flowOf(c);
   const ylen = c => yearLength(c);
   const abs = (d, c) => dayIndex(d, c) * hpd(c) + (+c.epoch || 0); // hours since the main calendar's year 1
   const main0 = W().calendar;
-  const pick = main.querySelector('#ctpick');
-  pick.innerHTML = cals.map(c => `<button class="chip ${ctShow.includes(c.id) ? 'on' : ''}" data-ct="${c.id}">${c.id === 'main' ? '🗓' : '🪐'} ${esc(calLabel(c))}</button>`).join('');
-  pick.onclick = e => { const b = e.target.closest('[data-ct]'); if (!b) return; const id = b.dataset.ct; ctShow = ctShow.includes(id) ? (ctShow.length > 1 ? ctShow.filter(x => x !== id) : ctShow) : [...ctShow, id]; drawCosmosChart(main, list); };
+  // the box can be dragged taller or shorter; the bands scroll inside it
+  const scroller = main.querySelector('#ct-scroll'), grip = main.querySelector('#ct-grip');
+  const setH = () => { const want = +W().settings.ctHeight || 0; scroller.style.maxHeight = want ? want + 'px' : ''; };
+  setH();
+  grip.onpointerdown = e => { e.preventDefault(); const y0 = e.clientY, h0 = scroller.getBoundingClientRect().height; grip.setPointerCapture(e.pointerId);
+    grip.onpointermove = ev => { const full = main.querySelector('#cchart').offsetHeight; W().settings.ctHeight = Math.max(120, Math.min(full, h0 + ev.clientY - y0)); setH(); };
+    grip.onpointerup = () => { grip.onpointermove = null; save(); }; };
+  grip.ondblclick = () => { delete W().settings.ctHeight; setH(); save(); };
   const host = main.querySelector('#cchart'), cv = host.querySelector('canvas'), tip = main.querySelector('#ctip');
   const pts = list.map(it => ({ it, t: abs(it.date, main0) }));
   const fit = () => { const ts = pts.map(p => p.t); const yl = ylen(main0) * hpd(main0); let a = ts.length ? Math.min(...ts) : 0, b = ts.length ? Math.max(...ts) : yl * 10; if (b - a < yl * 4) { const m = (a + b) / 2; a = m - yl * 2; b = m + yl * 2; } const pad = (b - a) * 0.08; ctView = { t0: a - pad, t1: b + pad }; };
@@ -541,7 +575,8 @@ function drawCosmosChart(main, list) {
       // the calendar's name: click it to view everything in that calendar
       if (c.id === vcId) { g.fillStyle = acc; g.globalAlpha = 0.14; g.fillRect(4, y0, LEFT - 8, BAND - 6); g.globalAlpha = 1; g.fillStyle = acc; g.fillRect(4, y0, 3, BAND - 6); }
       g.fillStyle = c.id === vcId ? acc : ink; g.font = '600 13px Inter, sans-serif'; g.textAlign = 'right'; g.fillText(calLabel(c).slice(0, 22), LEFT - 10, y0 + BAND / 2 - 8);
-      g.fillStyle = mut; g.font = '11px Inter, sans-serif'; g.fillText(`${ylen(c)} days · ${hpd(c)} h`, LEFT - 10, y0 + BAND / 2 + 9);
+      g.fillStyle = mut; g.font = '11px Inter, sans-serif'; g.fillText(`${ylen(c)} days · ${hpdRaw(c)} h`, LEFT - 10, y0 + BAND / 2 + 9);
+      { const mth = calendarFlowMaths(c); if (mth) { g.font = '11px Inter, sans-serif'; g.textAlign = 'right'; const tw = g.measureText('⏳ ' + mth).width; g.fillStyle = 'rgba(10,11,20,.7)'; g.fillRect(W2 - 18 - tw - 6, y0 + 16, tw + 10, 16); g.fillStyle = '#d9c8ff'; g.fillText('⏳ ' + mth, W2 - 16, y0 + 24); } }
       // year ticks in this calendar
       const yh = ylen(c) * hpd(c), ep = +c.epoch || 0;
       const span = ctView.t1 - ctView.t0, px = (W2 - LEFT - 12) / (span / yh);

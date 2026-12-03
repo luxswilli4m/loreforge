@@ -21,6 +21,7 @@ import * as forge from './views/forge.js';
 import * as cloudView from './views/cloud.js';
 import * as gallery from './views/gallery.js';
 import * as cosmos from './views/cosmos.js';
+import * as dimensionsView from './views/dimensions.js';
 import * as climateView from './views/climate.js';
 import * as tidesView from './views/tides.js';
 import * as skyView from './views/sky.js';
@@ -43,7 +44,7 @@ const NAV = [
   { href: '#/', icon: '🏠', label: 'Overview', match: /^$/ },
   { href: '#/entries', icon: '📚', label: 'Encyclopaedia', match: /^(entries|entry|codex)/ },
   { href: '#/graph', icon: '🕸️', label: 'Web', match: /^graph/ },
-  { href: '#/cosmos', icon: '🌌', label: 'Cosmos', match: /^(cosmos|climate|tides|sky)/ },
+  { href: '#/cosmos', icon: '🌌', label: 'Cosmos', match: /^(cosmos|climate|tides|sky|dimensions)/ },
   { href: '#/maps', icon: '🗺️', label: 'Maps', match: /^(maps|map)(\/|$)/ },
   { href: '#/generate', icon: '✨', label: 'Map generator', match: /^generate/ },
   { href: '#/art', icon: '🖼️', label: 'Scene art', match: /^art(\?|$)/ },
@@ -175,6 +176,7 @@ export function route() {
     map: () => maps.renderMap(main, a),
     gallery: () => gallery.render(main, a),
     cosmos: () => cosmos.render(main),
+    dimensions: () => dimensionsView.render(main, a),
     climate: () => climateView.render(main, a),
     tides: () => tidesView.render(main, a),
     sky: () => skyView.render(main, a, b),
@@ -434,7 +436,7 @@ $('#u-ms').onclick = () => settings.milestoneDialog();
 // ---------- full-height tools fill the window ----------
 // Big workspaces (maps, the web, the generator, the cosmos…) stretch down to just above the bottom edge,
 // whatever sits above them on the page, instead of guessing with fixed heights.
-const FILL = '.map-shell, .web-body, .codex, .gen-shell, .gallery-shell, .cosmos-shell, .af-shell, .dice-page, .bm, .enc, .ptree-stage';
+const FILL = '.map-shell, .web-body, .codex, .gen-shell, .gallery-shell, .cosmos-shell, .dm-wrap, .af-shell, .dice-page, .bm, .enc, .ptree-stage';
 let fillRaf = 0;
 function fitFill() {
   cancelAnimationFrame(fillRaf);
