@@ -8,7 +8,7 @@ import { ensureSheet, speedText } from './sheet.js';
 const st = { lib: 'dnd5e', q: '', type: '', min: '', max: '', sel: null };
 
 export function render(main) {
-  main.innerHTML = `<div class="page-head"><h1>Bestiary</h1><span class="muted small">Every creature here can go straight into a fight or into your Cosmos Encyclopaedia.</span><span style="flex:1"></span>
+  main.innerHTML = `<div class="page-head"><h1>Bestiary</h1><span class="muted small">Every creature here can go straight into a fight or into your Encyclopaedia.</span><span style="flex:1"></span>
       <button class="primary" id="bs-make">＋ Make a creature</button></div>
     <div class="bs-tabs">${Object.entries(LIBRARIES).map(([k, l]) => `<button data-lib="${k}" class="${st.lib === k ? 'on' : ''}">${l.label}</button>`).join('')}<button data-lib="mine" class="${st.lib === 'mine' ? 'on' : ''}">🐉 My creatures</button></div>
     <div class="bs-shell">
@@ -31,7 +31,7 @@ export function render(main) {
   async function load() {
     if (isMine()) {
       list = W().entries.filter(e => e.type === 'creature' || (e.type === 'character' && e.sheet?.cr !== undefined && e.sheet?.src)).map(e => ({ entry: e, name: e.name, cr: e.sheet?.cr ?? '', type: e.sheet?.ctype || 'creature', sys: '5e', lib: 'mine', id: e.id }));
-      $('#bs-credit').textContent = 'Creatures from your Cosmos Encyclopaedia. Make new ones with ＋ Make a creature, or copy any library creature in.';
+      $('#bs-credit').textContent = 'Creatures from your Encyclopaedia. Make new ones with ＋ Make a creature, or copy any library creature in.';
     } else {
       list = await loadLibrary(st.lib);
       $('#bs-credit').textContent = LIBRARIES[st.lib].credit;
@@ -60,7 +60,7 @@ export function render(main) {
       return;
     }
     $('#bs-view').innerHTML = `<div class="bs-actions"><label class="small">How many <input id="bs-n" type="number" min="1" max="30" value="1" style="width:60px"></label>
-        <button class="primary" data-act="combat">⚔️ Add to combat</button><button data-act="bible">📚 Copy to Cosmos Encyclopaedia</button></div>
+        <button class="primary" data-act="combat">⚔️ Add to combat</button><button data-act="bible">📚 Copy to Encyclopaedia</button></div>
       ${statblockHTML(m, { unit: v => speedText(v) })}`;
   }
   // ---------- events ----------
@@ -75,7 +75,7 @@ export function render(main) {
     const a = e.target.closest('[data-act]')?.dataset.act; if (!a) return;
     const m = list.find(x => x.id === st.sel); if (!m) return;
     if (a === 'combat') go(`#/combat?bst=${m.lib}:${m.id}&n=${Math.max(1, +$('#bs-n').value || 1)}`);
-    if (a === 'bible') { const ent = copyToBible(m); toast(`${ent.name} is in your Cosmos Encyclopaedia, with a sheet`); go(`#/entry/${ent.id}`); }
+    if (a === 'bible') { const ent = copyToBible(m); toast(`${ent.name} is in your Encyclopaedia, with a sheet`); go(`#/entry/${ent.id}`); }
   });
   $('#bs-make').onclick = () => makeCreatureDialog();
   load();

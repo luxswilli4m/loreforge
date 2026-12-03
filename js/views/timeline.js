@@ -1,4 +1,5 @@
 import { isCelestial, kindOf as kindOfPlace } from '../places.js';
+import { erasFor, eraCovers, eraStartIn, ERA_COLORS } from '../store.js';
 import { W, uid, save, formatDate, dateKey, eraFor, dayIndex, fromDayIndex, monthDays, isLeapYear, daysBeforeYear, yearDays, relabelDates, calendarShapeChanged, yearLength, getEntry, mentionsIn, allCalendars, calOf, convertDate, epochFor, TYPES } from '../store.js';
 import { VERSIONS, versionOf, orbitFor, outOfDate } from '../science/calendars.js';
 import { versionDialog } from '../science/versionDialog.js';
@@ -49,7 +50,7 @@ export function render(main) {
   let lastEra;
   const listHTML = list.length ? `<div class="timeline">${list.map(it => {
           const era = eraFor(+conv(it.date).year, vc);
-          const head = era !== lastEra ? `<div class="tl-era">${esc(era ? era.name : 'Before recorded eras')}</div>` : '';
+          const head = era?.id !== lastEra?.id || (!era && lastEra === undefined) ? `<div class="tl-era" ${era ? `style="--ec:${esc(era.color || 'var(--accent)')}"` : ''}>${esc(era ? era.name : 'Before recorded eras')}${era ? ` <button class="icon small shrink tl-era-ed" data-era-ed="${era.id}" title="Edit this era">✎</button>` : ''}</div>` : '';
           lastEra = era;
           if (it.kind === 'session') return head + `<div class="tl-item" style="--tc:var(--accent)"><a class="card" href="#/session/${it.s.id}" style="display:block;text-decoration:none;color:inherit">
             <div class="tl-date">${esc(formatDate(conv(it.date), true, vc))}</div><b>🎲 Session ${it.s.number}: ${esc(it.s.title)}</b>
@@ -62,13 +63,18 @@ export function render(main) {
             <b>${esc(ev.title)}</b><div class="prose">${md(ev.desc)}</div></div></div>`;
         }).join('')}</div>` : `<div class="empty"><div class="big">⏳</div>Record wars, births, coronations and prophecies. Sessions with an in-world date appear here too.</div>`;
   const sideHTML = `<div class="card side-box" id="cal"></div>
-        <div class="card side-box"><h4>Eras</h4>${vc.eras.map(e => `<p style="margin:0 0 4px"><b>${esc(e.name)}</b> <span class="muted small">(${esc(e.abbr)}) from year ${e.start}</span></p>`).join('') || '<p class="muted small">None</p>'}</div>`;
+        <div class="card side-box era-box"><div class="row" style="align-items:center;gap:6px"><h4 style="margin:0;flex:1">Eras <span class="muted small" style="font-weight:400;text-transform:none;letter-spacing:0">· ${esc(eraViewLabel())}</span></h4><button class="small shrink" id="era-add" title="Add an era">＋ Era</button></div>
+          ${shownEras().length ? shownEras().map(e => { const on = eraCovers(e, vc), st = on ? eraStartIn(e, vc) : +e.start, sc = on ? vc : calOf(e.startCal);
+            return `<div class="era-row" style="--ec:${esc(e.color || 'var(--accent)')}"><span class="era-sw"></span><div style="flex:1;min-width:0"><b>${esc(e.name)}</b>${e.abbr ? ` <span class="muted small">(${esc(e.abbr)})</span>` : ''}
+              <div class="muted small">from year ${st}${sc !== vc ? ` of ${esc(calLabel(sc))}` : ''} · ${esc(scopeText(e))}</div>${e.notes ? `<div class="prose small">${md(e.notes.split('\n')[0].slice(0, 160))}</div>` : ''}</div>
+              <button class="icon small shrink" data-era-ed="${e.id}" title="Edit">✎</button></div>`; }).join('')
+            : `<p class="muted small">${W().eras.length ? 'No eras in this view. Change the Eras switch at the top, or add one.' : 'None yet. Eras name stretches of history (the Age of Embers, the Second Reign) and label the years inside them.'}</p>`}</div>`;
   main.innerHTML = `
     <div class="page-head"><h1>Timeline</h1>
       <div class="seg small" id="tlmode"><button data-tm="list" class="${tlMode === 'list' ? 'on' : ''}">☰ List</button><button data-tm="chart" class="${tlMode === 'chart' ? 'on' : ''}">⟷ Overview</button><button data-tm="cosmos" class="${tlMode === 'cosmos' ? 'on' : ''}" title="Every world's calendar side by side">🪐 Cosmos timeline</button></div>
       <label class="row shrink" style="margin:0;gap:6px;color:var(--text)"><input type="checkbox" id="ss" ${showSessions ? 'checked' : ''}> Show sessions</label>
       <button id="calset">🗓 Calendar settings</button><button class="primary" id="add">＋ Event</button></div>
-    <p class="row" style="gap:10px;align-items:center;flex-wrap:wrap"><span><span class="muted">Today in-world:</span> <b>${esc(formatDate(conv(cal.current), true, vc))}</b>${seasonOf(conv(cal.current), vc) ? ` <span class="tag">${esc(seasonOf(conv(cal.current), vc))}</span>` : ''}</span>${allCalendars().length > 1 ? `<label class="row shrink" style="margin:0;gap:6px"><span class="muted small">Show dates in</span><select id="vcal" style="width:auto">${allCalendars().map(c => `<option value="${c.id}" ${c === vc ? 'selected' : ''}>${esc(calLabel(c))}</option>`).join('')}</select></label>` : ''}${versionSeg(vc)}</p>
+    <p class="row" style="gap:10px;align-items:center;flex-wrap:wrap"><span><span class="muted">Today in-world:</span> <b>${esc(formatDate(conv(cal.current), true, vc))}</b>${seasonOf(conv(cal.current), vc) ? ` <span class="tag">${esc(seasonOf(conv(cal.current), vc))}</span>` : ''}</span>${eraSwitch()}${allCalendars().length > 1 ? `<label class="row shrink" style="margin:0;gap:6px"><span class="muted small">Show dates in</span><select id="vcal" style="width:auto">${allCalendars().map(c => `<option value="${c.id}" ${c === vc ? 'selected' : ''}>${esc(calLabel(c))}</option>`).join('')}</select></label>` : ''}${versionSeg(vc)}</p>
     ${tlMode === 'cosmos' ? `
       <div class="card tl-chart-card"><div class="tl-chart-tools"><span class="muted small">Compare</span><span id="ctpick" class="filters" style="margin:0"></span><span style="flex:1"></span>
         <button class="small" id="ct-out">－</button><button class="small" id="ct-in">＋</button><button class="small" id="ct-fit">⤢ Fit</button></div>
@@ -87,6 +93,9 @@ export function render(main) {
   main.querySelectorAll('[data-tm]').forEach(b => b.onclick = () => { tlMode = b.dataset.tm; render(main); });
   main.querySelector('#add').onclick = () => eventDialog(null, main);
   main.querySelector('#calset').onclick = () => calendarDialog(main);
+  main.querySelectorAll('[data-ev]').forEach(b => b.onclick = () => { const v = eraView(); if (b.dataset.ev === 'some') return pickCalsDialog(main); v.mode = b.dataset.ev; save(); render(main); });
+  main.querySelector('#era-add')?.addEventListener('click', () => eraDialog(null, main));
+  main.querySelectorAll('[data-era-ed]').forEach(b => b.onclick = () => eraDialog(W().eras.find(e => e.id === b.dataset.eraEd), main));
   main.querySelectorAll('[data-ver]').forEach(b => b.onclick = () => versionDialog(vc, () => { calView = null; render(main); }, b.dataset.ver));
   main.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => eventDialog(w.events.find(e => e.id === b.dataset.edit), main));
   main.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
@@ -101,6 +110,72 @@ function versionSeg(cal) {
   const cur = versionOf(cal), o = orbitFor(cal);
   if (o.why && cur === 'yours') return '';
   return `<span class="seg small shrink tl-ver" title="Count the days your way, kept in step with the orbit, or as the orbit says">${Object.entries(VERSIONS).map(([k, l]) => `<button data-ver="${k}" class="${cur === k ? 'on' : ''}">${l}</button>`).join('')}</span>${outOfDate(cal) ? '<span class="sci-warn small" title="The orbit changed since this version was built">⚠ orbit changed</span>' : ''}`;
+}
+
+// ---------- eras: their own layer over every calendar ----------
+// the Eras switch: every era, the ones on the calendar you're viewing, or the ones on calendars you pick
+export function eraView() { const st = W().settings; if (!st.eraView) st.eraView = { mode: 'all', cals: [] }; return st.eraView; }
+const eraViewLabel = () => { const v = eraView(); return v.mode === 'this' ? `on ${calLabel(vcal())}` : v.mode === 'some' ? `on ${v.cals.map(id => allCalendars().find(c => c.id === id)).filter(Boolean).map(calLabel).join(', ') || 'no calendars'}` : 'all calendars'; };
+function shownEras() {
+  const v = eraView(), all = W().eras || [], vc = vcal();
+  const list = v.mode === 'this' ? all.filter(e => eraCovers(e, vc)) : v.mode === 'some' ? all.filter(e => v.cals.some(id => eraCovers(e, id))) : all;
+  return [...list].sort((a, b) => (eraCovers(a, vc) ? eraStartIn(a, vc) : eraStartIn(a, 'main')) - (eraCovers(b, vc) ? eraStartIn(b, vc) : eraStartIn(b, 'main')));
+}
+const scopeText = e => e.scope === 'all' ? 'all calendars' : (e.cals || []).map(id => allCalendars().find(c => c.id === id)).filter(Boolean).map(calLabel).join(', ') || 'no calendars';
+function eraSwitch() {
+  const v = eraView();
+  return `<span class="seg small shrink era-switch" title="Which eras to show, and which calendars a new era covers"><span class="muted small era-sw-l">Eras:</span>${[['all', 'All calendars'], ['this', 'This calendar'], ['some', 'Select calendars…']].map(([k, l]) => `<button data-ev="${k}" class="${v.mode === k ? 'on' : ''}">${k === 'some' && v.mode === 'some' ? `Select (${v.cals.length})…` : l}</button>`).join('')}</span>`;
+}
+function pickCalsDialog(main) {
+  const v = eraView(), cals = allCalendars(), cur = new Set(v.mode === 'some' && v.cals.length ? v.cals : [vcal().id]);
+  openModal(`<h2>Eras on these calendars</h2>
+    <p class="muted small" style="margin-top:0">Show the eras of the calendars you tick, and new eras will cover them. Handy when one kingdom rules several worlds: its era spans their calendars, while each world still counts its own days and years.</p>
+    <div class="era-cals">${cals.map(c => `<label class="row" style="gap:8px;font-weight:400;margin:4px 0"><input type="checkbox" data-pc="${c.id}" ${cur.has(c.id) ? 'checked' : ''} style="width:auto"> ${c.id === 'main' ? '🗓' : '🪐'} ${esc(calLabel(c))}</label>`).join('')}</div>
+    <div class="modal-actions"><button data-a="no">Cancel</button><button class="primary" data-a="yes">Show these</button></div>`, m => {
+    m.querySelector('[data-a=no]').onclick = closeModal;
+    m.querySelector('[data-a=yes]').onclick = () => { const ids = [...m.querySelectorAll('[data-pc]:checked')].map(x => x.dataset.pc); if (!ids.length) return toast('Tick at least one calendar'); v.mode = 'some'; v.cals = ids; save(); closeModal(); render(main); };
+  });
+}
+// add or edit an era: when it starts, which calendars it covers, its colour and its story
+function eraDialog(era, main) {
+  const w = W(), isNew = !era, v = eraView(), vc = vcal(), cals = allCalendars();
+  const d = era ? { ...era, cals: [...(era.cals || [])] } : { id: uid(), name: '', abbr: '', color: ERA_COLORS[(w.eras || []).length % ERA_COLORS.length], notes: '', startCal: vc.id,
+    start: +conv(w.calendar.current).year || 1, scope: v.mode === 'all' ? 'all' : 'cals', cals: v.mode === 'some' ? [...v.cals] : [vc.id] };
+  const draw = m => {
+    m.innerHTML = `<h2>${isNew ? '＋ New era' : '✎ ' + esc(era.name)}</h2>
+      <div class="row" style="gap:8px"><div style="flex:2"><label>Name</label><input id="en" value="${esc(d.name)}" placeholder="e.g. The Second Reign, the Drowned Years" autofocus></div>
+        <div style="flex:1"><label>Abbreviation</label><input id="ea" value="${esc(d.abbr)}" placeholder="e.g. SR" maxlength="8"></div>
+        <div style="flex:0 0 70px"><label>Colour</label><input type="color" id="ec" value="${esc(d.color || '#d4a24c')}"></div></div>
+      <label>Starts in</label>
+      <div class="row" style="gap:8px;align-items:center"><span>year</span><input id="es" type="number" value="${d.start}" style="max-width:110px"><span>of</span>
+        <select id="esc" style="flex:1">${cals.map(c => `<option value="${c.id}" ${c.id === d.startCal ? 'selected' : ''}>${esc(calLabel(c))}</option>`).join('')}</select></div>
+      <p class="muted small" style="margin:4px 0 0">It begins at that one moment everywhere. Each calendar it covers counts its years from there in its own way${cals.length > 1 ? `: ${cals.filter(c => d.scope === 'all' || d.cals.includes(c.id)).slice(0, 4).map(c => `year ${eraStartIn(d, c)} of ${esc(calLabel(c))}`).join(', ')}` : ''}.</p>
+      <label>Covers</label>
+      <div class="seg small" style="margin-bottom:6px"><button data-sc="all" class="${d.scope === 'all' ? 'on' : ''}">All calendars</button><button data-sc="one" class="${d.scope !== 'all' && d.cals.length === 1 && d.cals[0] === vc.id ? 'on' : ''}">Only ${esc(calLabel(vc))}</button><button data-sc="some" class="${d.scope !== 'all' && !(d.cals.length === 1 && d.cals[0] === vc.id) ? 'on' : ''}">Selected calendars</button></div>
+      ${d.scope !== 'all' ? `<div class="era-cals">${cals.map(c => `<label class="row" style="gap:8px;font-weight:400;margin:3px 0"><input type="checkbox" data-ec="${c.id}" ${d.cals.includes(c.id) ? 'checked' : ''} style="width:auto"> ${c.id === 'main' ? '🗓' : '🪐'} ${esc(calLabel(c))}</label>`).join('')}</div>` : '<p class="muted small" style="margin:0">Every calendar, including ones you add later.</p>'}
+      <label>Notes</label><textarea id="eno" rows="4" placeholder="What defines this age: who ruled, what changed, how it began and ended…">${esc(d.notes || '')}</textarea>
+      <div class="modal-actions">${isNew ? '' : '<button class="danger" data-a="del" style="margin-right:auto">Delete</button>'}<button data-a="no">Cancel</button><button class="primary" data-a="yes">${isNew ? 'Add era' : 'Save'}</button></div>`;
+  };
+  const read = m => { d.name = m.querySelector('#en').value; d.abbr = m.querySelector('#ea').value.trim(); d.color = m.querySelector('#ec').value; d.start = +m.querySelector('#es').value || 0; d.startCal = m.querySelector('#esc').value; d.notes = m.querySelector('#eno').value; if (d.scope !== 'all') d.cals = [...m.querySelectorAll('[data-ec]:checked')].map(x => x.dataset.ec); };
+  openModal('', m => {
+    draw(m);
+    m.addEventListener('change', e => { if (e.target.id === 'es' || e.target.id === 'esc' || e.target.dataset.ec) { read(m); draw(m); } });
+    m.addEventListener('click', async e => {
+      const t = e.target.closest('[data-sc],[data-a]'); if (!t) return;
+      if (t.dataset.sc) { read(m); if (t.dataset.sc === 'all') d.scope = 'all'; else { d.scope = 'cals'; if (t.dataset.sc === 'one') d.cals = [vc.id]; else if (!d.cals.length) d.cals = [vc.id]; } draw(m); return; }
+      const a = t.dataset.a;
+      if (a === 'no') return closeModal();
+      if (a === 'del') { if (!(await confirmDialog(`Delete the era “${era.name}”? Years are just labelled differently; no events change.`))) return; w.eras = w.eras.filter(x => x.id !== era.id); save(); closeModal(); render(main); return; }
+      if (a === 'yes') {
+        read(m);
+        d.name = d.name.trim() || 'New era';
+        if (d.scope !== 'all' && !d.cals.length) return toast('Tick at least one calendar, or choose All calendars');
+        const clean = { id: d.id, name: d.name, abbr: d.abbr, color: d.color, notes: d.notes, start: d.start, startCal: d.startCal, scope: d.scope, cals: d.scope === 'all' ? [] : d.cals };
+        if (isNew) w.eras.push(clean); else Object.assign(era, clean);
+        save(); closeModal(); render(main);
+      }
+    });
+  });
 }
 
 const yearLabel = (y, cal = vcal()) => { const era = eraFor(+y, cal); return era ? `${+y - era.start + 1} ${era.abbr || era.name}` : `Year ${y}`; };
@@ -159,7 +234,6 @@ function drawCal(main) {
 }
 
 // ---------- the horizontal overview ----------
-const ERA_COLORS = ['#d4a24c', '#5fa8d3', '#c77dff', '#81b29a', '#e07a5f', '#e9c46a', '#6d9dc5', '#b5838d'];
 function drawChart(main, list) {
   const w = W(), cal = w.calendar, months = cal.months, ylen = yearLength();
   const host = main.querySelector('#chart'), cv = host.querySelector('canvas'), tip = main.querySelector('#tip');
@@ -167,7 +241,7 @@ function drawChart(main, list) {
   const tOf = d => +d.year + (dayIndex(d, cal) - daysBeforeYear(cal, +d.year)) / yearDays(cal, +d.year);
   const fromT = t => { const year = Math.floor(t); return fromDayIndex(daysBeforeYear(cal, year) + Math.floor((t - year) * yearDays(cal, year)), cal); };
   const pts = list.map(it => ({ ...it, t: tOf(it.date) }));
-  const eras = [...cal.eras].sort((a, b) => a.start - b.start);
+  const showIds = new Set(shownEras().map(e => e.id)), eras = erasFor(cal).filter(e => showIds.has(e.id));
   const now = tOf(cal.current);
   // fit around the events themselves (era starts can be ages earlier)
   const all = pts.length ? [...pts.map(p => p.t), now] : [now, ...eras.map(e => e.start)];
@@ -193,10 +267,10 @@ function drawChart(main, list) {
     c.clearRect(0, 0, W2, H2);
     // era bands
     eras.forEach((e, i) => {
-      const a = X(e.start), b = X(eras[i + 1]?.start ?? t1 + (t1 - t0));
-      c.fillStyle = ERA_COLORS[i % ERA_COLORS.length] + '1c'; c.fillRect(a, 0, b - a, H2);
-      c.fillStyle = ERA_COLORS[i % ERA_COLORS.length] + 'aa'; c.fillRect(a, axisY - 3, b - a, 6);
-      c.font = '600 15px "Cormorant Garamond", Georgia, serif'; c.fillStyle = ERA_COLORS[i % ERA_COLORS.length];
+      const a = X(e.start), b = X(eras[i + 1]?.start ?? t1 + (t1 - t0)), col = e.color || ERA_COLORS[i % ERA_COLORS.length];
+      c.fillStyle = col + '1c'; c.fillRect(a, 0, b - a, H2);
+      c.fillStyle = col + 'aa'; c.fillRect(a, axisY - 3, b - a, 6);
+      c.font = '600 15px "Cormorant Garamond", Georgia, serif'; c.fillStyle = col;
       const lx = Math.max(a, 0) + 8, room = Math.min(b, W2) - lx - 8;
       if (room > 30) { c.save(); c.beginPath(); c.rect(lx, 0, room, 40); c.clip(); c.fillText(e.name, lx, 22); c.restore(); }
     });
@@ -350,9 +424,8 @@ function calendarDialog(main) {
           <label class="row" style="gap:6px;margin:2px 0 0;font-weight:400"><input type="radio" name="keepm" value="label" ${keepMoment ? '' : 'checked'}> Keep their dates exactly as written</label></div>` : ''}
         <label>Weekdays (comma separated)</label><input id="wds" value="${esc(d.weekdays.join(', '))}">
         <label>Seasons (comma separated, in order from the first month)</label><input id="csea" value="${esc((d.seasons || []).join(', '))}" placeholder="e.g. Winter, Spring, Summer, Autumn (leave empty for none)">
-        <label>Eras (name · abbreviation · starts in year)</label>
-        <div id="eras">${d.eras.map((x, i) => `<div class="field-row" style="grid-template-columns:2fr 1fr 1fr auto"><input data-en="${i}" value="${esc(x.name)}"><input data-ea="${i}" value="${esc(x.abbr)}"><input data-es="${i}" type="number" value="${x.start}"><button class="icon" data-edel="${i}">✕</button></div>`).join('')}</div>
-        <button class="small" id="adde">＋ Era</button>
+        <label>Eras</label>
+        <p class="muted small" style="margin:0">${(W().eras || []).filter(x => eraCovers(x, d.id)).map(x => `<b>${esc(x.name)}</b>`).join(', ') || 'None on this calendar.'} Eras live in the <b>Eras</b> box on the Timeline page, where one era can cover several calendars.</p>
         ${isMain ? `<label>Today’s in-world date</label>${datePickerHTML('cur', d.current)}
           <p class="muted small">Years count continuously; eras just change how they're labelled (e.g. year 1201 shown as “1 SR” if the Second Reign starts in 1201).</p>`
           : `<label>Year 1, day 1 of this calendar fell on (main calendar)</label>${datePickerHTML('start', startOf(d))}
@@ -451,10 +524,23 @@ function drawCosmosChart(main, list) {
     const LEFT = 150, X = t => LEFT + (t - ctView.t0) / (ctView.t1 - ctView.t0) * (W2 - LEFT - 12);
     const css = getComputedStyle(document.body), ink = css.getPropertyValue('--text') || '#ddd', mut = css.getPropertyValue('--muted') || '#999', line = css.getPropertyValue('--line') || '#444', acc = css.getPropertyValue('--accent') || '#d4a24c';
     g.font = '12px Inter, sans-serif'; g.textBaseline = 'middle';
+    const showIds = new Set(shownEras().map(e => e.id)), vcId = vcal().id;
     shown.forEach((c, i) => {
       const y0 = TOP + i * BAND;
       g.fillStyle = i % 2 ? 'rgba(255,255,255,.025)' : 'rgba(255,255,255,.05)'; g.fillRect(LEFT, y0, W2 - LEFT - 12, BAND - 6);
-      g.fillStyle = ink; g.font = '600 13px Inter, sans-serif'; g.textAlign = 'right'; g.fillText(calLabel(c).slice(0, 22), LEFT - 10, y0 + BAND / 2 - 8);
+      // this calendar's eras, shaded behind its band
+      { const yh0 = ylen(c) * hpd(c), ep0 = +c.epoch || 0, es = erasFor(c).filter(e => showIds.has(e.id));
+        g.save(); g.beginPath(); g.rect(LEFT, y0, W2 - LEFT - 12, BAND - 6); g.clip();
+        es.forEach((e, k) => {
+          const a = X(ep0 + (e.start - 1) * yh0), b = k + 1 < es.length ? X(ep0 + (es[k + 1].start - 1) * yh0) : W2, col = e.color || ERA_COLORS[k % ERA_COLORS.length];
+          g.fillStyle = col + '26'; g.fillRect(a, y0, b - a, BAND - 6);
+          g.fillStyle = col + 'bb'; g.fillRect(a, y0 + BAND - 9, b - a, 3);
+          const lx = Math.max(a, LEFT) + 6; if (Math.min(b, W2 - 12) - lx > 50) { g.font = 'italic 600 12px "Cormorant Garamond", Georgia, serif'; g.fillStyle = col; g.textAlign = 'left'; g.fillText(e.name, lx, y0 + BAND - 18); }
+        });
+        g.restore(); }
+      // the calendar's name: click it to view everything in that calendar
+      if (c.id === vcId) { g.fillStyle = acc; g.globalAlpha = 0.14; g.fillRect(4, y0, LEFT - 8, BAND - 6); g.globalAlpha = 1; g.fillStyle = acc; g.fillRect(4, y0, 3, BAND - 6); }
+      g.fillStyle = c.id === vcId ? acc : ink; g.font = '600 13px Inter, sans-serif'; g.textAlign = 'right'; g.fillText(calLabel(c).slice(0, 22), LEFT - 10, y0 + BAND / 2 - 8);
       g.fillStyle = mut; g.font = '11px Inter, sans-serif'; g.fillText(`${ylen(c)} days · ${hpd(c)} h`, LEFT - 10, y0 + BAND / 2 + 9);
       // year ticks in this calendar
       const yh = ylen(c) * hpd(c), ep = +c.epoch || 0;
@@ -481,8 +567,11 @@ function drawCosmosChart(main, list) {
     }
   }
   const ro = new ResizeObserver(draw); ro.observe(host);
+  const labelAt = e => { const r = host.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top; if (mx > 150) return null; const i = Math.floor((my - TOP) / BAND); return shownCals()[i] || null; };
+  host.onclick = e => { const c = labelAt(e); if (c && c.id !== vcal().id) { viewCalId = c.id; calView = null; render(main); } };
   host.onmousemove = e => {
     const r = host.getBoundingClientRect(), mx = e.clientX - r.left;
+    const lab = labelAt(e); host.style.cursor = lab ? 'pointer' : ''; if (lab) { tip.innerHTML = lab.id === vcal().id ? `<b>${esc(calLabel(lab))}</b><br><span class="muted">Dates, the month and the eras below are shown in this calendar</span>` : `Show dates, the month and eras in <b>${esc(calLabel(lab))}</b>`; tip.style.left = '150px'; tip.style.top = '8px'; tip.classList.remove('hidden'); return; }
     const h = hits.reduce((b, x) => Math.abs(x.x - mx) < 6 && (!b || Math.abs(x.x - mx) < Math.abs(b.x - mx)) ? x : b, null);
     if (!h) { tip.classList.add('hidden'); return; }
     const it = h.p.it, title = it.kind === 'session' ? `🎲 Session ${it.s.number}: ${it.s.title}` : it.ev.title;
@@ -492,7 +581,7 @@ function drawCosmosChart(main, list) {
   host.onmouseleave = () => tip.classList.add('hidden');
   host.onwheel = e => { e.preventDefault(); const r = host.getBoundingClientRect(), f = e.deltaY > 0 ? 1.2 : 1 / 1.2, LEFT = 150, frac = Math.max(0, Math.min(1, (e.clientX - r.left - LEFT) / (r.width - LEFT - 12))), at = ctView.t0 + frac * (ctView.t1 - ctView.t0); ctView = { t0: at - (at - ctView.t0) * f, t1: at + (ctView.t1 - at) * f }; draw(); };
   let dragX = null;
-  host.onpointerdown = e => { dragX = { x: e.clientX, v: { ...ctView } }; host.setPointerCapture(e.pointerId); };
+  host.onpointerdown = e => { if (labelAt(e)) return; dragX = { x: e.clientX, v: { ...ctView } }; host.setPointerCapture(e.pointerId); };
   host.onpointermove = e => { if (!dragX) return; const r = host.getBoundingClientRect(), dt = (e.clientX - dragX.x) / (r.width - 162) * (dragX.v.t1 - dragX.v.t0); ctView = { t0: dragX.v.t0 - dt, t1: dragX.v.t1 - dt }; draw(); };
   host.onpointerup = () => { dragX = null; };
   main.querySelector('#ct-in').onclick = () => { const m = (ctView.t0 + ctView.t1) / 2, h = (ctView.t1 - ctView.t0) / 2 / 1.5; ctView = { t0: m - h, t1: m + h }; draw(); };

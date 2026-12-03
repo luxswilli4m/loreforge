@@ -1,8 +1,8 @@
 import { dbAll, dbPut, dbDel, assetGet, assetPut } from './db.js';
 import { migrateRealms } from './realms.js';
-import { migrateCosmos, tidyPlaces } from './places.js';
+import { migrateCosmos, tidyPlaces, ensureBodyEntries } from './places.js';
 
-// The built-in categories (the Cosmos Web's master nodes). Each world can rename, recolour, reorder and add to them (world.categories).
+// The built-in categories (the Web's master nodes). Each world can rename, recolour, reorder and add to them (world.categories).
 export const DEFAULT_TYPES = {
   character: { label: 'Character', plural: 'Characters', icon: '🧙', color: 'var(--c-character)', hex: '#e07a5f',
     fields: ['Race', 'Role', 'Age', 'Alignment', 'Status'] },
@@ -43,7 +43,7 @@ export function applyCategories(w = state.world) {
 }
 applyCategories(null);
 
-// the Cosmos Encyclopaedia also lists your other records; their names, icons and colours can be changed too (not removed)
+// the Encyclopaedia also lists your other records; their names, icons and colours can be changed too (not removed)
 export const DEFAULT_RECORDS = {
   journal: { label: 'Journal', plural: 'Journals', icon: '✒️', hex: '#9a9488', href: '#/journals' },
   quest: { label: 'Quest', plural: 'Quests', icon: '🧭', hex: '#d4a24c', href: '#/quests' },
@@ -125,6 +125,13 @@ export function normalizeWorld(w) {
   if (!out.calendar.id) out.calendar.id = 'main';
   if (!Array.isArray(out.calendars)) out.calendars = [];
   for (const c of out.calendars) { c.id = c.id || uid(); c.months = c.months?.length ? c.months : [{ name: 'Month', days: 30 }]; c.weekdays = c.weekdays?.length ? c.weekdays : ['Day']; c.eras = c.eras || []; }
+  // eras are their own layer: each one starts at a moment (a year of one calendar) and covers every calendar, or the ones it lists.
+  // Older worlds kept them inside each calendar; they move across unchanged, each covering just its own calendar.
+  if (!Array.isArray(out.eras)) {
+    out.eras = [];
+    for (const c of [out.calendar, ...out.calendars]) for (const e of c.eras || []) out.eras.push({ id: uid(), name: e.name || 'Era', abbr: e.abbr || '', color: ERA_COLORS[out.eras.length % ERA_COLORS.length], notes: '', start: +e.start || 0, startCal: c.id || 'main', scope: 'cals', cals: [c.id || 'main'] });
+  }
+  for (const c of [out.calendar, ...out.calendars]) c.eras = [];
   out.settings = Object.assign(blankWorld('').settings, w.settings || {});
   out.combat = Object.assign({ round: 1, turn: 0, list: [] }, w.combat || {});
   out.cosmos = { bodies: [], links: [], ...(w.cosmos || {}) };
@@ -141,11 +148,13 @@ export function normalizeWorld(w) {
   if (out.hierV < 3) { migrateCosmos(out); out.hierV = 3; }
   // a second pass: star systems get entries so their worlds sit inside them, and stray realms go onto their world
   if (out.hierV < 4) { tidyPlaces(out); out.hierV = 4; }
+  // every star, planet and moon in the star chart gets its own entry
+  if (out.hierV < 5) { ensureBodyEntries(out); out.hierV = 5; }
   return out;
 }
 
 // One-time upgrade: places linked by "part of" / "located in" become real sub-places (entry.parentId),
-// and every place remembers the map it sits on (entry.mapId), so the Cosmos Web can nest them.
+// and every place remembers the map it sits on (entry.mapId), so the Web can nest them.
 function migrateHierarchy(w) {
   const byId = Object.fromEntries(w.entries.map(e => [e.id, e]));
   const PART = new Set(['part of', 'located in', 'lies in', 'inside', 'within', 'district of', 'province of', 'town in', 'city in', 'region of']);
@@ -285,10 +294,25 @@ export function dateKey(d) {
 // day its year 1 began on, so any date can be shown in any calendar.
 export const allCalendars = () => [W().calendar, ...(W().calendars || [])];
 export const calOf = c => !c ? W().calendar : typeof c === 'string' ? (allCalendars().find(x => x.id === c) || W().calendar) : c;
+export const ERA_COLORS = ['#d4a24c', '#5fa8d3', '#c77dff', '#81b29a', '#e07a5f', '#e9c46a', '#6d9dc5', '#b5838d'];
+// does an era cover this calendar?
+export const eraCovers = (e, cal) => e.scope === 'all' || (e.cals || []).includes(calOf(cal).id);
+// the year an era starts in, counted in any calendar (it starts at one moment: year `start` of its own calendar)
+export function eraStartIn(e, cal) {
+  cal = calOf(cal);
+  const own = allCalendars().find(c => c.id === e.startCal) || W().calendar;
+  if (own === cal) return +e.start || 0;
+  return +convertDate({ year: +e.start || 0, month: 0, day: 1 }, own, cal).year;
+}
+// every era covering a calendar, oldest first, each with `start` counted in that calendar's years
+export function erasFor(cal) {
+  cal = calOf(cal);
+  return (W().eras || []).filter(e => eraCovers(e, cal)).map(e => ({ ...e, start: eraStartIn(e, cal), era: e })).sort((a, b) => a.start - b.start);
+}
+// the era a year falls in, in that calendar: the latest one to have started (a later era takes over the year labels)
 export function eraFor(year, cal) {
-  const eras = [...calOf(cal).eras].sort((a, b) => a.start - b.start);
   let era = null;
-  for (const e of eras) if (year >= e.start) era = e;
+  for (const e of erasFor(cal)) if (year >= e.start) era = e;
   return era;
 }
 export function formatDate(d, withWeekday = false, cal) {

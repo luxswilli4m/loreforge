@@ -55,7 +55,7 @@ export function statblockHTML(m, { unit = v => `${v} ft.`, rollable = true } = {
     ${(m.traits || []).map(act).join('')}${sec('Actions', m.actions)}${sec('Reactions', m.reactions)}${sec('Legendary Actions', m.legendary)}${m.lore ? `<p class="sb-lore">${esc(m.lore)}</p>` : ''}</div>`;
 }
 
-// ---------- a creature as a character sheet (for the Cosmos Encyclopaedia) ----------
+// ---------- a creature as a character sheet (for the Encyclopaedia) ----------
 const SKILL_KEYS = { 'Animal Handling': 'animal', 'Sleight of Hand': 'sleight' };
 const PORTRAIT_BY_TYPE = t => /dragon/.test(t) ? 'dragon' : /undead/.test(t) ? 'undead' : /beast/.test(t) ? 'beast' : /fiend/.test(t) ? 'fiend' : /aberration|mythos/.test(t) ? 'aberration' : /elemental/.test(t) ? 'elemental' : '';
 export function monsterToSheet(m, base = {}) {

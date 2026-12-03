@@ -89,10 +89,10 @@ export function migrateCosmos(w) {
 }
 
 // Put places that aren't inside anything where they most likely belong:
-// every star system and plane in the chart gets a Cosmos Encyclopaedia entry (so its worlds sit inside it),
+// every star system and plane in the chart gets a Encyclopaedia entry (so its worlds sit inside it),
 // and realms, cities and the like that float at the top go onto the world they're drawn on
 // (the only planet, or the one planet with maps).
-// every star system and plane in the star chart gets a Cosmos Encyclopaedia entry, so the worlds drawn in it sit inside it
+// every star system and plane in the star chart gets a Encyclopaedia entry, so the worlds drawn in it sit inside it
 export function ensureSystemEntries(w) {
   const cz = w.cosmos || {}, systems = cz.systems || [];
   if (!systems.length && !(cz.bodies || []).length) return 0;
@@ -105,6 +105,37 @@ export function ensureSystemEntries(w) {
     const e = w.entries.find(x => x.type === 'location' && x.name.toLowerCase() === (sy.name || '').toLowerCase()) || (made++, makePlace(w, sy.name || 'Star system', kind));
     sy.entryId = e.id;
     if (!e.parentId) e.parentId = sy.kind === 'plane' ? root.id : material.id;
+  }
+  return made;
+}
+// Every body in the star chart (stars, planets, moons, comets…) has its own Encyclopaedia entry:
+// stars and planets sit inside their system, moons inside the world they orbit.
+const BODY_KINDS = { star: 'Star', planet: 'Planet', gasgiant: 'Gas giant', dwarf: 'Dwarf planet', moon: 'Moon', asteroids: 'Asteroid belt', comet: 'Comet', nebula: 'Nebula', blackhole: 'Black hole', station: 'Space station', plane: 'Plane', demiplane: 'Demiplane', other: 'Other' };
+export const bodyKindName = b => b.typeName || BODY_KINDS[b.kind] || 'Other';
+export function ensureBodyEntries(w) {
+  const cz = w.cosmos || {}, bodies = cz.bodies || [], systems = cz.systems || [];
+  if (!bodies.length) return 0;
+  ensureSystemEntries(w);
+  const byId = id => id && w.entries.find(e => e.id === id);
+  const taken = new Set([...bodies.map(b => b.entryId), ...systems.map(x => x.entryId)].filter(id => byId(id)));
+  const orbitOf = b => { const l = (cz.links || []).find(x => x.kind === 'orbit' && x.b === b.id); return l && bodies.find(x => x.id === l.a); };
+  let made = 0;
+  // stars first, then worlds, then what orbits them, so each one's parent already has its entry
+  const rank = b => b.kind === 'star' || b.kind === 'blackhole' ? 0 : b.kind === 'moon' || b.kind === 'station' ? 2 : 1;
+  for (const b of [...bodies].sort((x, y) => rank(x) - rank(y))) {
+    if (byId(b.entryId)) continue;
+    const sy = systems.find(x => x.id === b.systemId);
+    // a plane's body is the plane's own realm: they share one entry
+    if ((b.kind === 'plane' || b.kind === 'demiplane') && byId(sy?.entryId)) { b.entryId = sy.entryId; continue; }
+    const host = orbitOf(b), hostEnt = host && host.kind !== 'star' && host.kind !== 'blackhole' ? byId(host.entryId) : null;
+    const parentId = hostEnt?.id || (byId(sy?.entryId) ? sy.entryId : '');
+    // an unlinked place of the same name (and a sky kind) is reused rather than doubled
+    const same = w.entries.find(e => e.type === 'location' && !taken.has(e.id) && e.name.toLowerCase() === (b.name || '').toLowerCase() && (isCelestial(e) || !kindOf(e)));
+    const e = same || (made++, makePlace(w, b.name || bodyKindName(b), bodyKindName(b), parentId));
+    if (same && !kindOf(same)) { const kf = same.fields.find(f => /^kind$/i.test(f.k)); if (kf) kf.v = bodyKindName(b); }
+    if (same && !same.parentId && parentId && parentId !== same.id) same.parentId = parentId;
+    if (!e.summary && b.desc) e.summary = b.desc.split('\n')[0].slice(0, 200);
+    b.entryId = e.id; taken.add(e.id);
   }
   return made;
 }

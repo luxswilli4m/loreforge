@@ -3,7 +3,8 @@
 import { W, uid, save, getMap, getEntry, newEntry, TYPES } from '../store.js';
 import { esc, md, openModal, closeModal, confirmDialog, editorHTML, attachEditor, typeColor, toast, contextMenu, closeContextMenu, go } from '../util.js';
 import * as A from '../assets.js';
-import { ensureCosmosRoots, ensureSystemEntries, separatePlanes, makePlace, linkBodyMaps, kindOf as placeKind } from '../places.js';
+import { ensureCosmosRoots, ensureSystemEntries, ensureBodyEntries, separatePlanes, makePlace, linkBodyMaps, kindOf as placeKind } from '../places.js';
+import { deleteEntry } from '../store.js';
 import { parentOf } from '../hierarchy.js';
 import { continentName, realmBase } from '../gen/names.js';
 import { rng } from '../gen/core.js';
@@ -12,7 +13,7 @@ import { openMapGlobe, globeable } from './globe.js';
 import { truePos, lyBetween, solveDistances, seenFrom, magWords, lyForMag, brightestStar, SPEEDS, travelTime, KM_PER_LY, KM_PER_AU, isPlane } from '../science/space.js';
 import { isMoonBody, orbitParent } from '../science/panel.js';
 
-// what a celestial body can be (the label is also its Kind in the Cosmos Encyclopaedia)
+// what a celestial body can be (the label is also its Kind in the Encyclopaedia)
 const KINDS = { star: ['☀️', 'Star'], planet: ['🪐', 'Planet'], gasgiant: ['🟠', 'Gas giant'], dwarf: ['🌑', 'Dwarf planet'], moon: ['🌙', 'Moon'], asteroids: ['☄️', 'Asteroid belt'], comet: ['💫', 'Comet'],
   nebula: ['🌫️', 'Nebula'], blackhole: ['⚫', 'Black hole'], station: ['🛰️', 'Space station'], plane: ['🌀', 'Plane'], demiplane: ['✨', 'Demiplane'], other: ['✦', 'Other'] };
 const LINKS = { portal: ['🌀', 'Portal', '#c77dff'], route: ['🚀', 'Route', '#5fa8d3'], orbit: ['🪐', 'Orbit', '#9aa4b8'], bond: ['🔗', 'Bond', '#d4a24c'] };
@@ -30,6 +31,7 @@ export function render(main) {
   cz.systems = cz.systems || [];
   const ensureSystem = () => { if (!cz.systems.length) cz.systems.push({ id: uid(), name: 'Home system', color: '#f4b740', x: 0, y: 0, z: 0, entryId: '' }); return cz.systems[0]; };
   if (cz.bodies.length) ensureSystem();
+  if (cz.bodies.some(b => !getEntry(b.entryId)) && ensureBodyEntries(w) >= 0) save();
   if (linkBodyMaps(w)) save();
   for (const b of cz.bodies) if (cz.systems.length && !cz.systems.some(x => x.id === b.systemId)) b.systemId = cz.systems[0].id;
   // which solar system is on screen ('all' = the whole universe)
@@ -394,8 +396,26 @@ export function render(main) {
     const nb = { id: uid(), name: moon ? `Moon of ${parent.name}` : 'New world', kind: moon ? 'moon' : 'planet', typeName: '', color: moon ? '#c8cdd8' : COLORS[cz.bodies.length % COLORS.length], size: moon ? 2 : 4, rings: false,
       mapIds: [], entryId: '', desc: '', systemId: parent.systemId, x: parent.x + Math.cos(a) * rad, y: parent.y + (Math.random() - 0.5) * 8, z: parent.z + Math.sin(a) * rad };
     cz.bodies.push(nb); cz.links.push({ id: uid(), a: parent.id, b: nb.id, kind: 'orbit', label: '', desc: '' });
-    save(); selected = { kind: 'body', id: nb.id }; drawSide();
+    ensureBodyEntries(w); save(); selected = { kind: 'body', id: nb.id }; drawSide();
     bodyDialog(nb);
+  }
+  // removing a body asks what happens to its Encyclopaedia entry
+  function removeBody(b) {
+    const ent = getEntry(b.entryId), shared = ent && (cz.systems.some(s2 => s2.entryId === ent.id) || cz.bodies.some(o => o !== b && o.entryId === ent.id));
+    const kids = ent ? w.entries.filter(e => e.parentId === ent.id).length : 0;
+    openModal(`<h2>Remove ${esc(b.name)} from the cosmos?</h2>
+      <p class="muted small">Its maps are kept either way.${ent ? ` It has an Encyclopaedia entry, <b>${esc(ent.name)}</b>${kids ? `, with ${kids} place${kids > 1 ? 's' : ''} inside it` : ''}.` : ''}</p>
+      <div class="modal-actions"><button data-a="no">Cancel</button>${ent && !shared ? `<button class="danger" data-a="both" title="${kids ? 'The places inside it move up a level' : ''}">Remove and delete the entry</button>` : ''}<button class="${ent && !shared ? '' : 'danger'}" data-a="keep">${ent && !shared ? 'Remove, keep the entry' : 'Remove'}</button></div>`, m => {
+      m.addEventListener('click', e => {
+        const a = e.target.dataset.a; if (!a) return;
+        if (a !== 'no') {
+          cz.bodies = cz.bodies.filter(x => x !== b); cz.links = cz.links.filter(l => l.a !== b.id && l.b !== b.id);
+          if (a === 'both' && ent) { for (const k of w.entries) if (k.parentId === ent.id) k.parentId = ent.parentId || ''; deleteEntry(ent.id); toast(`${b.name} and its entry are gone`); }
+          save(); selected = null; drawSide();
+        }
+        closeModal();
+      });
+    });
   }
   function bodyMenu(b, x, y) {
     selected = { kind: 'body', id: b.id }; drawSide();
@@ -411,15 +431,11 @@ export function render(main) {
       { icon: '🔗', label: 'Connect to…', hint: 'portal, route, orbit', action: () => linkDialog(null, b.id) },
       { icon: '🎯', label: 'Focus', action: () => { if (cur === 'all') switchTo(b.systemId); cam.focus = [b.x, b.y, b.z]; cam.dist = Math.max(120, Math.min(cam.dist, 260)); } },
       '-',
-      ent ? { icon: '📖', label: `Open “${ent.name}”`, action: () => go(`#/entry/${ent.id}`) }
-        : { icon: '📖', label: 'Add to the Cosmos Encyclopaedia', action: () => { ensureSystemEntries(w); const e2 = newEntry('location', b.name); const kf = e2.fields.find(f => f.k === 'Kind'); if (kf) kf.v = kindOf(b)[1]; e2.summary = (b.desc || '').split('\n')[0].slice(0, 200); b.entryId = e2.id; save(); drawSide(); toast(`Added ${b.name} to the Cosmos Encyclopaedia`); } },
+      { icon: '📖', label: 'Open in Encyclopaedia', action: () => { let e2 = getEntry(b.entryId); if (!e2) { ensureBodyEntries(w); save(); e2 = getEntry(b.entryId); } if (e2) go(`#/entry/${e2.id}`); } },
       ...maps.slice(0, 3).map(m => ({ icon: '🗺️', label: `Open map: ${m.name}`, action: () => go(`#/map/${m.id}`) })),
       ...(others.length ? ['-', ...others.slice(0, 6).map(s2 => ({ icon: '☀️', label: `Move to ${isPlaneSys(s2) ? '🌀 ' : ''}${s2.name}`, action: () => { b.systemId = s2.id; save(); toast(`${b.name} moved to ${s2.name}`); render(main); } }))] : []),
       '-',
-      { icon: '🗑', label: 'Remove from the cosmos', danger: true, action: async () => {
-        if (!(await confirmDialog(`Remove “${b.name}” from the cosmos? (Its maps are kept.)`))) return;
-        cz.bodies = cz.bodies.filter(x => x !== b); cz.links = cz.links.filter(l => l.a !== b.id && l.b !== b.id); save(); selected = null; drawSide();
-      } },
+      { icon: '🗑', label: 'Remove from the cosmos', danger: true, action: () => removeBody(b) },
     ]);
   }
   cv.addEventListener('wheel', e => { e.preventDefault(); cam.dist = Math.max(60, Math.min(4000, cam.dist * Math.exp(e.deltaY * 0.0012))); }, { passive: false });
@@ -448,10 +464,7 @@ export function render(main) {
       side.querySelector('#b-sci')?.addEventListener('click', () => scienceDialog(sel, () => { drawSide(); poke++; }));
       side.querySelector('#b-link').onclick = () => linkDialog(null, sel.id);
       side.querySelector('#b-focus').onclick = () => { if (cur === 'all') switchTo(sel.systemId); cam.focus = [sel.x, sel.y, sel.z]; cam.dist = Math.max(120, Math.min(cam.dist, 260)); };
-      side.querySelector('#b-del').onclick = async () => {
-        if (!(await confirmDialog(`Remove “${sel.name}” from the cosmos? (Its maps are kept.)`))) return;
-        cz.bodies = cz.bodies.filter(b => b !== sel); cz.links = cz.links.filter(l => l.a !== sel.id && l.b !== sel.id); save(); selected = null; drawSide();
-      };
+      side.querySelector('#b-del').onclick = () => removeBody(sel);
     } else if (lnk) {
       const k = LINKS[lnk.kind] || LINKS.route, a = cz.bodies.find(b => b.id === lnk.a), b = cz.bodies.find(b => b.id === lnk.b);
       side.innerHTML = `<h4>${k[0]} ${esc(k[1])}</h4><h2 style="margin:0 0 6px;font-family:var(--display)">${esc(lnk.label || k[1])}</h2>
@@ -472,14 +485,14 @@ export function render(main) {
         const ent = getEntry(sy?.entryId);
         side.innerHTML = `<h4>${isPlaneSys(sy) ? '🌀 Plane' : '☀️ Star system'}</h4>
           <h2 style="margin:0 0 6px;font-family:var(--display)"><span class="cz-dot" style="background:${esc(sy?.color || '#f4b740')}"></span>${esc(sy?.name || 'This system')}</h2>
-          ${ent ? `<p class="small">📖 <a class="mention" style="--tc:${typeColor(ent.type)}" href="#/entry/${ent.id}">${esc(ent.name)}</a></p>` : sy ? `<p class="small muted" style="margin:0 0 6px">Not in the Cosmos Encyclopaedia yet. <button class="small" id="sys-entry">＋ Add it</button></p>` : ''}
+          ${ent ? `<p class="small">📖 <a class="mention" style="--tc:${typeColor(ent.type)}" href="#/entry/${ent.id}">${esc(ent.name)}</a></p>` : sy ? `<p class="small muted" style="margin:0 0 6px">Not in the Encyclopaedia yet. <button class="small" id="sys-entry">＋ Add it</button></p>` : ''}
           ${list.length ? `<ul class="link-list">${list.map(b => `<li><a href="#" data-sel-body="${b.id}"><span class="cz-dot" style="background:${esc(b.color)}"></span>${kindOf(b)[0]} ${esc(b.name)}</a>${b.mapIds?.length ? ` <span class="muted small">· ${b.mapIds.length} map${b.mapIds.length > 1 ? 's' : ''}</span>` : ''}</li>`).join('')}</ul>` : '<p class="small muted">Nothing charted in this system yet — use ＋ World or plane.</p>'}
           ${sy && !isPlaneSys(sy) && cz.systems.filter(x => !isPlaneSys(x)).length > 1 ? seenHTML(sy) : ''}
           ${sy ? `<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px"><button class="small" id="sys-edit">✎ Rename / colour</button>${cz.systems.length > 1 ? '<button class="small danger" id="sys-del">Delete system</button>' : ''}</div>` : ''}
           <label>Key</label>
           <p class="small" style="margin:0">${Object.values(LINKS).map(([i, n, c]) => `<span style="color:${c}">━</span> ${i} ${n}`).join(' &nbsp; ')}</p>
           <p class="small muted">A gold dot on a world means it has maps attached. Click any world to see them.</p>`;
-        side.querySelector('#sys-entry')?.addEventListener('click', () => { ensureCosmosRoots(w); const e = newEntry('location', sy.name); const kf = e.fields.find(f => f.k === 'Kind'); if (kf) kf.v = sy.kind === 'plane' ? 'Plane' : 'Star system'; sy.entryId = e.id; save(); drawSide(); toast(`Added ${sy.name} to the Cosmos Encyclopaedia`); });
+        side.querySelector('#sys-entry')?.addEventListener('click', () => { ensureCosmosRoots(w); const e = newEntry('location', sy.name); const kf = e.fields.find(f => f.k === 'Kind'); if (kf) kf.v = sy.kind === 'plane' ? 'Plane' : 'Star system'; sy.entryId = e.id; save(); drawSide(); toast(`Added ${sy.name} to the Encyclopaedia`); });
         side.querySelector('#sys-edit')?.addEventListener('click', () => systemDialog(sy));
         side.querySelector('#sys-del')?.addEventListener('click', async () => {
           const n = cz.bodies.filter(b => b.systemId === sy.id).length, other = cz.systems.find(x => x !== sy);
@@ -522,7 +535,7 @@ export function render(main) {
       <label>Maps of this place</label>
       <div class="picker" id="mp"><div class="chips" id="mchips"></div><input class="pick-search" id="msearch" placeholder="🔍 Search your maps to attach…" autocomplete="off"><div class="pick-results hidden" id="mres"></div></div>
 
-      <label>Cosmos Encyclopaedia entry</label>
+      <label>Encyclopaedia entry</label>
       <div class="picker" id="ep"><div id="echip"></div><input class="pick-search" id="esearch" placeholder="🔍 Search entries to link…" autocomplete="off"><div class="pick-results hidden" id="eres"></div></div>
 
       <label>Notes</label>${editorHTML('bd', d.desc, 4, 'What is this place like? Type @ to link entries.')}
@@ -549,7 +562,7 @@ export function render(main) {
       $('#msearch').addEventListener('focus', searchMaps);
       $('#msearch').addEventListener('input', searchMaps);
 
-      // ---- Cosmos Encyclopaedia entry: link an existing one or create it ----
+      // ---- Encyclopaedia entry: link an existing one or create it ----
       const drawEntry = () => {
         const ent = getEntry(d.entryId);
         if (ent) {
@@ -560,7 +573,7 @@ export function render(main) {
         const nm = $('#bn').value.trim();
         const same = nm && w.entries.find(e => e.name.toLowerCase() === nm.toLowerCase());
         $('#echip').innerHTML = same ? `<div class="pick-hint">📖 There’s already an entry called <b>${esc(same.name)}</b>. <button type="button" class="small primary" data-linkent="${same.id}">Link it</button></div>`
-          : nm ? `<div class="pick-hint">Not in the Cosmos Encyclopaedia yet. <button type="button" class="small" data-newent>＋ Create “${esc(nm)}”</button></div>` : '';
+          : nm ? `<div class="pick-hint">Not in the Encyclopaedia yet. <button type="button" class="small" data-newent>＋ Create “${esc(nm)}”</button></div>` : '';
       };
       const searchEntries = () => {
         const q = $('#esearch').value.trim().toLowerCase(), nm = $('#bn').value.trim();
@@ -600,7 +613,7 @@ export function render(main) {
             if (ent.type === 'location') ensureCosmosRoots(w);
             save();
             d.entryId = ent.id; $('#esearch').value = ''; $('#eres').classList.add('hidden'); drawEntry();
-            toast(`Created “${ent.name}” in the Cosmos Encyclopaedia`);
+            toast(`Created “${ent.name}” in the Encyclopaedia`);
           }
           return;
         }
@@ -619,6 +632,7 @@ export function render(main) {
           if (d.world) applyWorldDetails(isNew ? d : body);
           if (e.target.dataset.thenMap) { const ent = getEntry((isNew ? d : body).entryId); closeModal(); if (ent) go(`#/generate?planet=${ent.id}&continents=${d.world?.continents || 1}`); return; }
           const before = cz.systems.length; separatePlanes(cz); if (cz.systems.length > before) { cz.current = d.systemId; toast(`${d.name} is a plane, so it now has a realm of its own in the chart`); }
+          ensureBodyEntries(w); const be = getEntry((isNew ? d : body).entryId); if (be && be.name !== d.name && !isNew && /^(New world|Moon of |New star)/.test(be.name)) be.name = d.name;
           save(); selected = { kind: 'body', id: d.id };
         }
         closeModal();
@@ -673,7 +687,7 @@ export function render(main) {
     const L = (a, b, kind, label) => cz.links.push({ id: uid(), a: a.id, b: b.id, kind, label, desc: '' });
     L(sun, home, 'orbit', 'Home orbit'); L(home, moon, 'orbit', 'Lunar orbit'); L(sun, giant, 'orbit', 'Outer orbit');
     L(home, fey, 'portal', 'The fairy rings'); L(home, shadow, 'portal', 'The Drowned Gate'); L(fey, astral, 'portal', 'The Dream Stair'); L(shadow, astral, 'bond', 'Where the dead drift');
-    separatePlanes(cz); save(); selected = { kind: "body", id: home.id };
+    separatePlanes(cz); ensureBodyEntries(w); save(); selected = { kind: "body", id: home.id };
     render(main);
   }
 
@@ -762,30 +776,30 @@ export function render(main) {
     cam.tx = cam.ty = cam.tz = 0;
     selected = null; render(main);
   }
-  // a new solar system: its own star, its own place in the universe, and (optionally) a Cosmos Encyclopaedia entry
+  // a new solar system: its own star, its own place in the universe, and (optionally) a Encyclopaedia entry
   function systemDialog(sys, mode) {
     const isNew = !sys, plane = isNew ? mode === 'plane' : isPlaneSys(sys);
     openModal(`<h2>${isNew ? (plane ? '🌀 New plane or dimension' : '☀️ New star system') : 'Edit ' + esc(sys.name)}</h2>
-      ${plane && isNew ? '<p class="muted small">A plane sits apart from the star systems of the Material Plane, as its own realm in the chart: the Feywild, the Shadowfell, an elemental plane, a demiplane. Its places sit inside it in the Cosmos Encyclopaedia.</p>' : ''}
+      ${plane && isNew ? '<p class="muted small">A plane sits apart from the star systems of the Material Plane, as its own realm in the chart: the Feywild, the Shadowfell, an elemental plane, a demiplane. Its places sit inside it in the Encyclopaedia.</p>' : ''}
       <label>Name</label><input id="sn" value="${esc(sys?.name || '')}" placeholder="${plane ? 'e.g. The Feywild, the Plane of Fire, the Dreaming' : 'e.g. The Verdant Reach, the Twin Suns'}" autofocus>
       <div class="row"><div><label>${plane ? 'Colour' : 'Star colour'}</label><input type="color" id="sc" value="${esc(sys?.color || (plane ? ['#c77dff', '#4cc9a0', '#6a7bd8', '#e05a8a'][cz.systems.length % 4] : ['#f4b740', '#ff7a4a', '#8ec5ff', '#ffe9a8', '#c77dff'][cz.systems.length % 5]))}"></div><div></div></div>
       ${isNew ? `<label class="check"><input type="checkbox" id="sstar" checked> ${plane ? 'Show the plane itself at its centre' : 'Put a star at its centre'}</label>
-      <label class="check"><input type="checkbox" id="sent" checked> Add it to the Cosmos Encyclopaedia (${plane ? 'it sits inside the Cosmos, beside the Material Plane' : 'inside the Material Plane; its worlds sit inside it'})</label>` : ''}
+      <p class="muted small" style="margin:6px 0 0">📖 It gets an Encyclopaedia entry ${plane ? 'inside the Cosmos, beside the Material Plane' : 'inside the Material Plane'}, and so does everything you add to it.</p>` : ''}
       <div class="modal-actions"><button data-a="no">Cancel</button><button class="primary" data-a="yes">${isNew ? 'Create' : 'Save'}</button></div>`, m => {
       const done = () => {
         const name = m.querySelector('#sn').value.trim() || (plane ? 'New plane' : 'New system'), color = m.querySelector('#sc').value;
-        if (!isNew) { sys.name = name; sys.color = color; const e = getEntry(sys.entryId); if (e && e.name !== name && confirm(`Rename its Cosmos Encyclopaedia entry to “${name}” too?`)) e.name = name; save(); closeModal(); render(main); return; }
+        if (!isNew) { sys.name = name; sys.color = color; const e = getEntry(sys.entryId); if (e && e.name !== name && confirm(`Rename its Encyclopaedia entry to “${name}” too?`)) e.name = name; save(); closeModal(); render(main); return; }
         if (!plane) ensureSystem();
         // star systems spread round the middle; planes float apart, in a ring above
         const i = cz.systems.length, a = i * 2.4, R = plane ? 1000 + i * 60 : 420 + i * 120;
         const ns = { id: uid(), name, color, kind: plane ? 'plane' : 'system', x: Math.cos(a) * R, y: plane ? -300 - (i % 3) * 90 : (i % 2 ? 1 : -1) * 40, z: Math.sin(a) * R, entryId: '' };
-        if (m.querySelector('#sent').checked) { ensureCosmosRoots(w); const e = newEntry('location', name); const kf = e.fields.find(f => f.k === 'Kind'); if (kf) kf.v = plane ? 'Plane' : 'Star system'; ns.entryId = e.id; }
+        ensureCosmosRoots(w); const e = newEntry('location', name); const kf = e.fields.find(f => f.k === 'Kind'); if (kf) kf.v = plane ? 'Plane' : 'Star system'; e.parentId = plane ? cz.rootId : cz.materialId; ns.entryId = e.id;
         cz.systems.push(ns);
         if (m.querySelector('#sstar').checked) {
           if (plane) cz.bodies.push({ id: uid(), name, kind: 'plane', color, size: 7, rings: false, mapIds: [], entryId: ns.entryId, desc: '', systemId: ns.id, x: 0, y: 0, z: 0 });
           else cz.bodies.push({ id: uid(), name: name.replace(/\b(system|reach)\b/i, '').trim() ? `${name.replace(/^the\s+/i, '').replace(/\s+system$/i, '')} Star` : 'New star', kind: 'star', color, size: 6, rings: false, mapIds: [], entryId: '', desc: '', systemId: ns.id, x: 0, y: 0, z: 0 });
         }
-        save(); closeModal(); toast(`Created ${name}`); switchTo(ns.id);
+        ensureBodyEntries(w); save(); closeModal(); toast(`Created ${name}`); switchTo(ns.id);
       };
       m.addEventListener('click', e => { const a = e.target.dataset.a; if (a === 'no') closeModal(); if (a === 'yes') done(); });
       m.querySelector('#sn').addEventListener('keydown', e => { if (e.key === 'Enter') done(); });
@@ -846,7 +860,7 @@ function worldDetailsHTML(d) {
     <div class="row"><div><label>Days in a year</label><input id="wd-y" type="number" min="1" value="${v.yearDays}"></div><div><label>Months in a year</label><input id="wd-m" type="number" min="1" max="40" value="${v.months}"></div></div>
     <label>Seasons, in order <span class="muted small">(comma separated)</span></label><input id="wd-s" value="${esc(v.seasons.join(', '))}">
     <label>Calendar</label><select id="wd-cal"><option value="own" ${v.useMain ? '' : 'selected'}>Its own calendar (compare it on the Cosmos timeline)</option><option value="main" ${v.useMain ? 'selected' : ''}>The world's main calendar (this is the home world)</option></select>
-    <p class="muted small" style="margin:6px 0">Saving makes sure it has a Cosmos Encyclopaedia entry, adds any missing continents inside it and sets up its calendar. Month names and dates can be changed later in Timeline → 🗓 Calendar settings.</p>
+    <p class="muted small" style="margin:6px 0">Saving makes sure it has a Encyclopaedia entry, adds any missing continents inside it and sets up its calendar. Month names and dates can be changed later in Timeline → 🗓 Calendar settings.</p>
     <button type="button" class="small" id="wd-map">🗺️ Save, then generate a map with these continents</button></details>`;
 }
 function readWorldDetails(m) {
@@ -861,7 +875,7 @@ function shapeMonths(old, count, days, seed) {
 }
 function applyWorldDetails(b) {
   const w = W(), wd = b.world;
-  // a Cosmos Encyclopaedia entry for the world, inside its system
+  // a Encyclopaedia entry for the world, inside its system
   let ent = getEntry(b.entryId);
   ensureSystemEntries(w);
   if (!ent) { ensureCosmosRoots(w); ent = newEntry('location', b.name); const kf = ent.fields.find(f => f.k === 'Kind'); if (kf) kf.v = KINDS[b.kind]?.[1] || 'Planet'; b.entryId = ent.id; }

@@ -41,8 +41,8 @@ import { newEntryDialog } from './views/entries.js';
 
 const NAV = [
   { href: '#/', icon: '🏠', label: 'Overview', match: /^$/ },
-  { href: '#/entries', icon: '📚', label: 'Cosmos Encyclopaedia', match: /^(entries|entry|codex)/ },
-  { href: '#/graph', icon: '🕸️', label: 'Cosmos Web', match: /^graph/ },
+  { href: '#/entries', icon: '📚', label: 'Encyclopaedia', match: /^(entries|entry|codex)/ },
+  { href: '#/graph', icon: '🕸️', label: 'Web', match: /^graph/ },
   { href: '#/cosmos', icon: '🌌', label: 'Cosmos', match: /^(cosmos|climate|tides|sky)/ },
   { href: '#/maps', icon: '🗺️', label: 'Maps', match: /^(maps|map)(\/|$)/ },
   { href: '#/generate', icon: '✨', label: 'Map generator', match: /^generate/ },
@@ -358,7 +358,7 @@ const tray = initTray();
 function shortcutsHelp() {
   const groups = {}; for (const [id, g, label, , scope] of SC.ACTIONS) { const k = SC.keyOf(id); if (k) (groups[g] = groups[g] || []).push([k, label]); }
   openModal(`<h2>Keyboard shortcuts</h2><div class="sc-help">${Object.entries(groups).map(([g, rows]) => `<div><h4>${g}</h4><table class="fields-table">${rows.map(([k, v]) => `<tr><td>${SC.pretty(k)}</td><td>${v}</td></tr>`).join('')}</table></div>`).join('')}
-      <div><h4>Mouse</h4><table class="fields-table">${[['Ctrl + click a link', 'Open it in the side panel'], ['@ while typing', 'Link an entry'], ['Right-click', 'Options for whatever is under the cursor'], ['Shift + drag (Cosmos Web)', 'Connect two nodes']].map(([k, v]) => `<tr><td><kbd>${k}</kbd></td><td>${v}</td></tr>`).join('')}</table></div></div>
+      <div><h4>Mouse</h4><table class="fields-table">${[['Ctrl + click a link', 'Open it in the side panel'], ['@ while typing', 'Link an entry'], ['Right-click', 'Options for whatever is under the cursor'], ['Shift + drag (Web)', 'Connect two nodes']].map(([k, v]) => `<tr><td><kbd>${k}</kbd></td><td>${v}</td></tr>`).join('')}</table></div></div>
     <div class="modal-actions"><a class="btn" href="#/shortcuts" onclick="document.getElementById('modal-root').innerHTML=''">⌨️ Change shortcuts…</a><button class="primary" onclick="document.getElementById('modal-root').innerHTML=''">Got it</button></div>`, m => m.classList.add('modal-wide'));
 }
 // what each shortcut does (keys are set on the Shortcuts page)

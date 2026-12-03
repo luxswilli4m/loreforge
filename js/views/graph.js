@@ -1,4 +1,4 @@
-// Cosmos Web: an interactive relationship map of every entry, with right-click tools.
+// Web: an interactive relationship map of every entry, with right-click tools.
 import { W, TYPES, recordKinds, mentionsIn, getEntry, getMap, newEntry, deleteEntry, save, uid } from '../store.js';
 import { esc, query, go, rerender, toast, openModal, closeModal, confirmDialog, promptDialog, contextMenu, closeContextMenu, editorHTML, attachEditor, REL_SUGGESTIONS, typeColor, sliderHTML, bindSlider, pct } from '../util.js';
 import { renderTree } from './placetree.js';
@@ -189,7 +189,7 @@ export function render(main) {
   const sec = (key, title, body) => `<details class="wp-sec" data-sec="${key}" ${opt.secs[key] !== false ? 'open' : ''}><summary>${title}</summary><div class="wp-body">${body}</div></details>`;
   const relOpts = [['all', 'All relationships'], ['none', 'None (just the tree)'], ...Object.entries(REL_KINDS).map(([k, v]) => [k, v.label])];
   main.innerHTML = `
-    <div class="page-head"><h1>Cosmos Web</h1>
+    <div class="page-head"><h1>Web</h1>
       ${modeBar}
       <input id="find" placeholder="Find a node…" style="max-width:200px">
       <button id="freeze" title="${opt.frozen ? 'Let the web settle itself again' : 'Hold everything where it is: unfolding only places the new nodes, dragging moves a node and its branch'}">${opt.frozen ? '▶ Unfreeze' : '⏸ Freeze'}</button>
@@ -404,7 +404,7 @@ export function render(main) {
       else if (opt.masters) parent[e.id] = TN(e.type);
     }
     // every category gets its master node, even before it has entries (right-click it to add the first)
-    // record kinds only get a master node when they have something in them (like the Cosmos Encyclopaedia's bar)
+    // record kinds only get a master node when they have something in them (like the Encyclopaedia's bar)
     const types = [...Object.keys(TYPES), ...Object.keys(RK()).filter(k => recKinds.has(k))].filter(t => !hidden.has(t));
     if (opt.masters) for (const t of types) parent[TN(t)] = ROOT;
     kidsOf = {};
@@ -1040,7 +1040,7 @@ export function render(main) {
       { header: t.plural, headIcon: t.ih },
       ...(node ? [{ icon: collapsed.has(node.id) ? '⊕' : '⊖', label: collapsed.has(node.id) ? 'Unfold' : 'Fold away its entries', action: () => toggleFold(node.id) }] : []),
       ...(node?.vk ? [{ icon: '↔', label: `Spread of its ${node.vk} entries…`, action: () => nodeSpreadPop(node, x, y) }] : []),
-      { icon: '📚', label: `Open ${t.plural} in the Cosmos Encyclopaedia`, action: () => go(`#/entries/${type}`) },
+      { icon: '📚', label: `Open ${t.plural} in the Encyclopaedia`, action: () => go(`#/entries/${type}`) },
       rec ? { icon: '↗', label: `Go to ${t.plural}`, action: () => go(t.href) }
         : { icon: '＋', label: `New ${t.label.toLowerCase()}…`, action: () => { if (off) { hidden.delete(type); syncChips(); } newHere(at || centre(), type); } },
       off ? { icon: '👁️', label: `Show ${t.plural}`, action: () => { hidden.delete(type); syncChips(); savePrefs(); rebuild(); alpha = Math.max(alpha, 0.6); } }

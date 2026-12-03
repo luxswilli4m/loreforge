@@ -15,7 +15,7 @@ export function render(main) {
       <div class="page-head"><h1>Shortcuts</h1>
         <input id="scq" placeholder="Find an action or key…" value="${esc(filter)}" style="max-width:240px">
         <button id="screset" ${Object.keys(c).length ? '' : 'disabled'}>↺ All back to the defaults</button></div>
-      <p class="muted" style="max-width:80ch;margin-top:-6px">Click a key to change it, then press the keys you want. <kbd>Backspace</kbd> clears it, <kbd>Esc</kbd> cancels. Single keys (like <kbd>N</kbd>) never fire while you're typing in a box. Cosmos Web keys only work on the Cosmos Web, so they can share keys with other pages.</p>
+      <p class="muted" style="max-width:80ch;margin-top:-6px">Click a key to change it, then press the keys you want. <kbd>Backspace</kbd> clears it, <kbd>Esc</kbd> cancels. Single keys (like <kbd>N</kbd>) never fire while you're typing in a box. Web keys only work on the Web, so they can share keys with other pages.</p>
       <div class="sc-groups">${Object.entries(groups).map(([g, list]) => `<section class="card sc-group"><h3>${esc(g)}</h3>
         ${list.map(([id, , label, def]) => { const k = keyOf(id), changed = id in c;
           return `<div class="sc-row"><span>${esc(label)}</span>

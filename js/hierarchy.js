@@ -3,7 +3,7 @@
 // a map attached to a planet in the Cosmos, opened from a town's pin, or marked "This map shows…".
 import { W, getEntry, getMap } from './store.js';
 
-// ---------- relationship kinds (colours in the Cosmos Web) ----------
+// ---------- relationship kinds (colours in the Web) ----------
 export const REL_KINDS = {
   hostile: { label: 'Hostile', color: '#e5484d', words: ['hunt', 'enemy', 'enemies', 'rival', 'hate', 'kill', 'murder', 'betray', 'war', 'fight', 'nemesis', 'attack', 'oppose', 'curse', 'feud', 'threat', 'hostile', 'vengeance', 'revenge', 'stalk', 'prey', 'captor', 'imprison', 'wants dead', 'despise'] },
   love: { label: 'Love', color: '#f06aa6', words: ['love', 'lover', 'married', 'spouse', 'wife', 'husband', 'betrothed', 'engaged', 'crush', 'romance', 'romantic', 'sweetheart', 'courting', 'beloved', 'affair', 'partner of'] },

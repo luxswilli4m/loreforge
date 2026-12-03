@@ -1,4 +1,4 @@
-// 🎭 Cultures: a category of the Cosmos Encyclopaedia. A culture entry keeps a breakdown (values, family, faith, customs,
+// 🎭 Cultures: a category of the Encyclopaedia. A culture entry keeps a breakdown (values, family, faith, customs,
 // festivals, taboos, how it sees the sky) and a naming style. Places carry cultures with shares and inherit them from
 // the place they sit in. Presets live in a starter library rather than in every new world.
 import { W, save, getEntry, newEntry, TYPES } from '../store.js';

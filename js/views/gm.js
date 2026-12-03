@@ -96,7 +96,7 @@ export function render(main) {
   function drawParty() {
     $m('#plist').innerHTML = w.party.length ? `<table class="party-table"><tr><th>Name</th><th>Lv</th><th>AC</th><th>HP</th><th>Init</th><th>PP</th><th></th></tr>
       ${w.party.map(p => `<tr data-id="${p.id}">${['name', 'level', 'ac', 'hp', 'init', 'pp'].map(f => `<td><input data-f="${f}" value="${esc(p[f] ?? '')}" ${f === 'name' ? '' : 'class="num"'}></td>`).join('')}<td><button class="icon small" data-pdel>✕</button></td></tr>`).join('')}</table>
-      <p class="muted small" style="margin:6px 0 0">Lv = level (for encounter difficulty), PP = passive perception. Edits save automatically. Party members linked to the Cosmos Encyclopaedia use their character sheets in the combat tracker.</p>` : '<p class="muted small">Add your players’ characters for quick reference and one-click initiative.</p>';
+      <p class="muted small" style="margin:6px 0 0">Lv = level (for encounter difficulty), PP = passive perception. Edits save automatically. Party members linked to the Encyclopaedia use their character sheets in the combat tracker.</p>` : '<p class="muted small">Add your players’ characters for quick reference and one-click initiative.</p>';
   }
   $m('#padd').onclick = () => { w.party.push({ id: uid(), name: 'New hero', ac: '', hp: '', init: 0, pp: '' }); save(); drawParty(); };
   $m('#plist').addEventListener('input', e => { const tr = e.target.closest('tr'); const p = w.party.find(x => x.id === tr.dataset.id); p[e.target.dataset.f] = e.target.value; save(); });
@@ -106,13 +106,13 @@ export function render(main) {
   function showGen(g) {
     lastGen = g;
     $m('#genout').innerHTML = `<h4>${esc(g.title)}</h4><table class="fields-table">${g.lines.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</table>
-      <div class="row" style="margin-top:8px;gap:6px">${g.entry ? '<button class="small shrink" id="gsave">📚 Save to Cosmos Encyclopaedia</button>' : ''}<button class="small shrink" id="gcopy">📋 Copy</button></div>`;
+      <div class="row" style="margin-top:8px;gap:6px">${g.entry ? '<button class="small shrink" id="gsave">📚 Save to Encyclopaedia</button>' : ''}<button class="small shrink" id="gcopy">📋 Copy</button></div>`;
     const sv = $m('#gsave');
     if (sv) sv.onclick = () => {
       const e = newEntry(g.entry.type, g.entry.name);
       e.summary = g.entry.summary; e.body = g.entry.body || ''; e.secret = g.entry.secret || ''; e.tags = ['generated'];
       for (const [k, v] of Object.entries(g.entry.fields || {})) { const f = e.fields.find(x => x.k === k); if (f) f.v = v; else e.fields.push({ k, v }); }
-      save(); toast(`${e.name} added to the Cosmos Encyclopaedia`);
+      save(); toast(`${e.name} added to the Encyclopaedia`);
     };
     $m('#gcopy').onclick = () => { navigator.clipboard?.writeText(`${g.title}\n` + g.lines.map(([k, v]) => `${k}: ${v}`).join('\n')); toast('Copied'); };
   }

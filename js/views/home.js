@@ -78,7 +78,7 @@ export function render(main) {
       ${counts.map(c => c.t === 'culture' && !c.n ? `<button class="card stat stat-add" data-cult-newlib title="Start from ready-made cultures — each becomes an entry you can rewrite"><b style="color:${TYPES[c.t].color}">0</b>${TYPES[c.t].ih} ${TYPES[c.t].plural}<span class="small muted">📚 Add starter cultures</span></button>` : `<a class="card stat" href="#/entries/${c.t}" data-cat="${c.t}" title="Right-click to rename it, change its icon or colour" style="text-decoration:none;color:inherit"><b style="color:${TYPES[c.t].color}">${c.n}</b>${TYPES[c.t].ih} ${TYPES[c.t].plural}</a>`).join('')}
       <a class="card stat" href="#/maps" style="text-decoration:none;color:inherit"><b>${w.maps.filter(m => !m.layerOf).length}</b>🗺️ Maps</a>
       <a class="card stat" href="#/campaign" style="text-decoration:none;color:inherit"><b>${w.sessions.length}</b>🎲 Sessions</a>
-      <button class="card stat stat-add" id="addcat" title="Add a category to the Cosmos Encyclopaedia and the Cosmos Web"><b>＋</b>Add category</button>
+      <button class="card stat stat-add" id="addcat" title="Add a category to the Encyclopaedia and the Web"><b>＋</b>Add category</button>
     </div>
     <div class="entry-layout">
       <div>
@@ -86,7 +86,7 @@ export function render(main) {
         ${recent.length ? `<div class="grid">${recent.map(e => `
           <a class="card entry-card" href="#/entry/${e.id}" style="--tc:${typeColor(e.type)};text-decoration:none;color:inherit">
             ${typeBadge(e.type)}<h3>${esc(e.name)}</h3><p>${esc(e.summary)}</p></a>`).join('')}</div>`
-          : `<div class="empty"><div class="big">📚</div>Your Cosmos Encyclopaedia is empty. <a href="#/entries">Add your first entry</a>.</div>`}
+          : `<div class="empty"><div class="big">📚</div>Your Encyclopaedia is empty. <a href="#/entries">Add your first entry</a>.</div>`}
       </div>
       <div>
         <div class="card side-box">
