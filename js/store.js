@@ -418,7 +418,8 @@ export function convertDate(d, from, to) {
   if (!d || from === to) return d;
   // every calendar's hours are turned into Material Plane hours (time runs differently in other dimensions)
   const hours = dayIndex(d, from) * hoursOf(from) * flowOf(from) + (+from.epoch || 0);
-  return fromDayIndex(Math.floor((hours - (+to.epoch || 0)) / (hoursOf(to) * flowOf(to))), to);
+  // a hair of slack so 199.99999… days (floating point) still lands on day 200
+  return fromDayIndex(Math.floor((hours - (+to.epoch || 0)) / (hoursOf(to) * flowOf(to)) + 1e-9), to);
 }
 // The day-count spine: every date is really "day N since the start of year 1". When the main calendar's months change,
 // relabel stored dates so each thing stays on the same day (unless you choose to keep dates as written).
@@ -434,7 +435,7 @@ export function relabelDates(oldCal, newCal) {
 const sameShape = (a, b) => a.months.length === b.months.length && a.months.every((m, i) => +m.days === +b.months[i].days);
 export const calendarShapeChanged = (oldCal, newCal) => !sameShape(oldCal, newCal);
 // the hours offset that makes year 1, day 1 of a calendar fall on a given main-calendar date
-export const epochFor = mainDate => dayIndex(mainDate, W().calendar) * hoursOf(W().calendar);
+export const epochFor = mainDate => dayIndex(mainDate, W().calendar) * hoursOf(W().calendar) * flowOf(W().calendar);
 
 // ---------- Import / export ----------
 export function exportWorld() {

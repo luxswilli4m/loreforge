@@ -82,7 +82,7 @@ export function render(main, id, cultureArg) {
     if (st.view === 'dome') drawDome(); else drawChart();
     if (!light) { drawSide(); drawPole(); drawZodiac(); }
   };
-  const sizeCanvas = (cv, h) => { const wrap = cv.parentElement, Wd = wrap.clientWidth, dpr = devicePixelRatio || 1; cv.width = Wd * dpr; cv.height = h * dpr; cv.style.width = Wd + 'px'; cv.style.height = h + 'px'; const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); return { c, Wd }; };
+  const sizeCanvas = (cv, h) => { const wrap = cv.parentElement, Wd = wrap.clientWidth, dpr = devicePixelRatio || 1; cv.width = Wd * dpr; cv.height = h * dpr; cv.style.width = Wd + 'px'; cv.style.height = h + 'px'; const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.lineJoin = 'round'; return { c, Wd }; };
   const starR = m => Math.max(0.7, Math.min(5, 3.4 - 0.55 * m));
   const objsById = () => Object.fromEntries(ctx.objs.map(o => [o.id, o]));
 

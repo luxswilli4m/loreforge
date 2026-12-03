@@ -4,6 +4,18 @@
 // or, when an update brings several features, `sections`: one { title, icon, summary, added, improved, fixed } per feature.
 // The build stamp beside it (js/build.js) is written automatically by tools/build_precache.py.
 export const CHANGES = [
+  { v: '1.17.1', date: '2026-12-04', title: 'Bug check', icon: '🔧',
+    summary: 'Fixes from a careful check of the last update.',
+    fixed: ['Dates converted between worlds whose time runs at different speeds could land one day early because of a rounding slip. They now land on the right day every time.',
+      'If your main calendar’s world sits in a dimension where time runs differently, calendar start dates now line up with it correctly.',
+      'The ← Dimensions button in the Cosmos now goes away once you leave the Cosmos, instead of hanging around for the rest of the session.',
+      'Renaming a plane in the Cosmos now renames its dimension too.',
+      'In the Standard clock, changing days per month or months per year only updates days per year if the two matched before, so a 365-day year you set yourself stays put.',
+      'Times read naturally: “1 hour” rather than “1 hours”, and never “7 minutes 60 s”.',
+      'The wheel now fits its box after you switch views or resize the window, leaves room for the hint underneath, and no longer draws a stray line across a ring with only one dimension in it.',
+      'Changing a dimension’s colour or opacity, or deleting it, updates the wheel straight away.',
+      'Outlined names on the Cosmos, Dimensions, Timeline, Sky and Web canvases no longer show little spikes on letters like M and W.'],
+    improved: ['The wheel only redraws when something changes, which saves battery on laptops and phones.'] },
   { v: '1.17', date: '2026-12-04', title: 'Dimensions, paired stars and tidier timelines', icon: '🛢',
     summary: 'A big one: every universe in your world is now a dimension you can see as a cylinder or a wheel, with its own laws, clock and flow of time. Paired stars move properly, worlds with maps show as globes, the Timeline has new Eras and Calendars bars, and a handful of fixes.',
     sections: [

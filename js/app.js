@@ -149,6 +149,8 @@ export function route() {
   const oldMain = $('#main'), main = oldMain.cloneNode(false);
   oldMain.replaceWith(main);
   closeModal();
+  // the Cosmos' “← Dimensions” button only lasts while you stay in the Cosmos
+  if (view !== 'cosmos') { try { sessionStorage.removeItem('lf-cz-back'); } catch { /* storage unavailable */ } }
 
   // a world-specific background (one of its maps) follows the open world
   trackUndo();

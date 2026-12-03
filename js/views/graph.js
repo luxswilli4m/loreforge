@@ -221,7 +221,7 @@ export function render(main) {
 
   const cv = main.querySelector('#cv'), stage = main.querySelector('#stage');
   const card = main.querySelector('#card'), hint = main.querySelector('#hint'), legend = main.querySelector('#legend'), wopts = main.querySelector('#wopts');
-  const ctx = cv.getContext('2d');
+  const ctx = cv.getContext('2d'); ctx.lineJoin = 'round';
   const view = { x: 0, y: 0, k: 1, inited: false };
   let W_ = 0, H_ = 0, alpha = 1, hover = null, hoverLink = null, raf, selected = focusQ && getEntry(focusQ) ? focusQ : null;
   let nodes = [], links = [], tree = [], byId = {}, kidsOf = {}, wpanelReady = false, tops2 = () => nodes.filter(n => n.top === n), fresh = new Set(), follow = null, drawStamp = 0, lastKey = '';

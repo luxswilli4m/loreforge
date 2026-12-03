@@ -10,14 +10,15 @@ const dimById = id => dimsOf().find(d => d.id === id);
 const dimSystems = d => (cz().systems || []).filter(s => s.dimId === d.id);
 const bodyDim = b => { const sy = (cz().systems || []).find(s => s.id === b?.systemId); return sy && dimById(sy.dimId); };
 const UNIT_SING = Object.fromEntries(TIME_UNITS);
-const unitWord = (u, n) => (Math.abs(n - 1) < 1e-9 ? u : UNIT_SING[u] || u + 's');
+// singular when the number as shown is 1 (so 0.99997 hours, shown as “1”, is “1 hour”)
+const unitWord = (u, n) => (Math.abs(+(+n).toPrecision(3) - 1) < 1e-9 ? u : UNIT_SING[u] || u + 's');
 
 // ---------- time words ----------
 const nice = v => { const a = Math.abs(v); return a >= 1000 ? Math.round(v).toLocaleString() : a >= 10 ? (+v.toFixed(1)).toString() : a >= 0.0001 || a === 0 ? (+v.toPrecision(3)).toString() : v.toExponential(2); };
 // a Material Plane duration (seconds) in the friendliest unit
 export function humanSec(sec, clock = clockOf(materialDim())) {
   const order = ['century', 'decade', 'year', 'month', 'week', 'day', 'hour', 'minute', 'second'];
-  for (const u of order) { const s = unitSec(clock, u); if (sec >= s * 0.999) { const n = sec / s; if (u === 'minute' || u === 'hour') { const whole = Math.floor(n), rest = (n - whole) * (u === 'hour' ? clock.mh : clock.sm); return rest >= 1 ? `${whole} ${unitWord(u, whole)} ${Math.round(rest)} ${u === 'hour' ? 'min' : 's'}` : `${nice(n)} ${unitWord(u, n)}`; } return `${nice(n)} ${unitWord(u, n)}`; } }
+  for (const u of order) { const s = unitSec(clock, u); if (sec >= s * 0.999) { const n = sec / s; if (u === 'minute' || u === 'hour') { const per = u === 'hour' ? clock.mh : clock.sm; let whole = Math.floor(n), rest = Math.round((n - whole) * per); if (rest >= per) { whole++; rest = 0; } if (rest < 1) return `${whole} ${unitWord(u, whole)}`; return rest >= 1 ? `${whole} ${unitWord(u, whole)} ${rest} ${u === 'hour' ? 'min' : 's'}` : `${nice(n)} ${unitWord(u, n)}`; } return `${nice(n)} ${unitWord(u, n)}`; } }
   return `${nice(sec)} seconds`;
 }
 // "1 day in the Feywild = 0.01 days in the Material Plane" and what it means
@@ -65,7 +66,7 @@ export function clockDialog(dimId, onDone) {
     });
     m.addEventListener('change', e => {
       const t = e.target;
-      if (t.dataset.ck) { cur.clock = { ...clockOf(cur), [t.dataset.ck]: Math.max(0.0001, +t.value || DEFAULT_CLOCK[t.dataset.ck]) }; if (t.dataset.ck === 'dm' || t.dataset.ck === 'my') { const c = cur.clock; if (Math.abs(c.dy - DEFAULT_CLOCK.dy) < 1e-9 || c.dy === c.dm * c.my) c.dy = c.dm * c.my; } }
+      if (t.dataset.ck) { const old = clockOf(cur); cur.clock = { ...old, [t.dataset.ck]: Math.max(0.0001, +t.value || DEFAULT_CLOCK[t.dataset.ck]) }; if ((t.dataset.ck === 'dm' || t.dataset.ck === 'my') && Math.abs(old.dy - old.dm * old.my) < 1e-9) cur.clock.dy = cur.clock.dm * cur.clock.my; }
       if (['fn1', 'fn2', 'fu1', 'fu2'].includes(t.id)) cur.flow = { n1: +m.querySelector('#fn1').value || 1, u1: m.querySelector('#fu1').value, n2: +m.querySelector('#fn2').value || 1, u2: m.querySelector('#fu2').value };
       save(); draw(m);
     });
@@ -127,7 +128,7 @@ export function render(main, arg) {
   if (arg === 'wheel' || arg === 'cylinder') shape = arg;
   const c = cz(); if (!c.wheel) c.wheel = defaultWheel();
   if (selId && !dimById(selId)) selId = null;
-  let raf = 0, hits = [], hover = null, drag = null, wheelHit = null;
+  let raf = 0, hits = [], hover = null, drag = null, wheelHit = null, ro = null;
   const draw = () => {
     main.innerHTML = `
       <div class="page-head"><h1>Dimensions</h1>
@@ -140,10 +141,10 @@ export function render(main, arg) {
         <div class="dm-hint muted small">${shape === 'wheel' ? 'Drag a ring’s edge or a sector’s border to reshape · click a sector to choose its dimension · drag a dimension from the list onto a sector' : 'Drag to spin · scroll to zoom (closer shows the crossings) · click a slice'}</div></div>
         <aside class="dm-side" id="dm-side"></aside></div>`;
     bindTips(main);
-    main.querySelectorAll('[data-shape]').forEach(b => b.onclick = () => { shape = b.dataset.shape; wheelSel = null; draw(); });
-    main.querySelector('#dm-names').onchange = e => { c.showDimNames = e.target.checked; save(); };
+    main.querySelectorAll('[data-shape]').forEach(b => b.onclick = () => { shape = b.dataset.shape; wheelSel = null; draw(); paint(); });
+    main.querySelector('#dm-names').onchange = e => { c.showDimNames = e.target.checked; save(); paint(); };
     main.querySelector('#wh-ring')?.addEventListener('click', () => { const rs = c.wheel.rings, n = rs.length; rs.forEach((r, i) => { r.r = r.r * n / (n + 1); }); rs.push({ id: uid(), r: 1, sectors: [{ id: uid(), a: -90, dimId: '' }] }); save(); paint(); toast('Added an outer ring. Click it to choose its dimension, or split it into sectors.'); });
-    main.querySelector('#wh-dnd')?.addEventListener('click', async () => { if (!(await confirmDialog('Lay out the wheel as D&D 5e’s Great Wheel? Missing planes (the Feywild, the Elemental planes, the 16 Outer Planes…) are added as dimensions; ones you already have are reused.', 'Build the Great Wheel'))) return; greatWheel(); wheelSel = null; draw(); toast('The Great Wheel is laid out. Drag any border to make it your own.'); });
+    main.querySelector('#wh-dnd')?.addEventListener('click', async () => { if (!(await confirmDialog('Lay out the wheel as D&D 5e’s Great Wheel? Missing planes (the Feywild, the Elemental planes, the 16 Outer Planes…) are added as dimensions; ones you already have are reused.', 'Build the Great Wheel'))) return; greatWheel(); wheelSel = null; draw(); paint(); toast('The Great Wheel is laid out. Drag any border to make it your own.'); });
     main.querySelector('#dm-clock').onclick = () => clockDialog(selId, () => side());
     main.querySelector('#dm-add').onclick = () => { const d = { id: uid(), name: 'New dimension', color: ['#7be0a0', '#c77dff', '#ff9a6a', '#6ab0ff', '#e0c060'][dimsOf().length % 5], opacity: 0.5, notes: '', clock: { ...DEFAULT_CLOCK }, flow: { n1: 1, u1: 'day', n2: 1, u2: 'day' }, order: Math.max(0, ...dimsOf().map(x => x.order ?? 0)) + 1 }; c.dimensions.push(d); selId = d.id; save(); side(); toast('Added a dimension. Name it in the panel.'); };
     wire(); side();
@@ -176,8 +177,8 @@ export function render(main, arg) {
       ${d.material ? '' : '<button class="small danger" id="dm-del" style="margin-top:12px">Delete this dimension</button>'}`;
     el.querySelector('#dm-back').onclick = e => { e.preventDefault(); selId = null; side(); };
     el.querySelector('#dm-name').oninput = e => { d.name = e.target.value || 'Unnamed'; save(); };
-    el.querySelector('#dm-col').oninput = e => { d.color = e.target.value; save(); };
-    bindSlider(el, 'dm-op', { fmt: v => Math.round(v * 100) + '%', onInput: v => { d.opacity = v; }, onChange: () => save() });
+    el.querySelector('#dm-col').oninput = e => { d.color = e.target.value; save(); paint(); };
+    bindSlider(el, 'dm-op', { fmt: v => Math.round(v * 100) + '%', onInput: v => { d.opacity = v; paint(); }, onChange: () => save() });
     el.querySelector('#dm-notes').oninput = e => { d.notes = e.target.value; save(); };
     el.querySelector('#dm-clk').onclick = () => clockDialog(d.id, () => side());
     el.querySelectorAll('[data-body]').forEach(a => a.onclick = e => { e.preventDefault(); openInCosmos({ bodyId: a.dataset.body }); });
@@ -185,7 +186,7 @@ export function render(main, arg) {
     el.querySelector('#dm-del')?.addEventListener('click', async () => {
       if (!(await confirmDialog(`Delete the dimension “${d.name}”? Its realms move to the Material Plane; nothing else is deleted.`, 'Delete'))) return;
       for (const s of dimSystems(d)) s.dimId = materialDim()?.id; c.dimensions = c.dimensions.filter(x => x !== d);
-      for (const r of c.wheel.rings) for (const s of r.sectors) if (s.dimId === d.id) s.dimId = ''; selId = null; save(); side();
+      for (const r of c.wheel.rings) for (const s of r.sectors) if (s.dimId === d.id) s.dimId = ''; selId = null; save(); side(); paint();
     });
   }
   function openInCosmos(target) {
@@ -208,7 +209,7 @@ export function render(main, arg) {
 
   // ---------- canvas ----------
   const cv = () => main.querySelector('#dm-cv');
-  function size() { const st = main.querySelector('#dm-stage'), cnv = cv(), Wd = st.clientWidth, Hd = st.clientHeight, dpr = devicePixelRatio || 1; if (cnv.width !== Math.round(Wd * dpr) || cnv.height !== Math.round(Hd * dpr)) { cnv.width = Math.round(Wd * dpr); cnv.height = Math.round(Hd * dpr); cnv.style.width = Wd + 'px'; cnv.style.height = Hd + 'px'; } const g = cnv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); return { g, Wd, Hd }; }
+  function size() { const st = main.querySelector('#dm-stage'), cnv = cv(), Wd = st.clientWidth, Hd = st.clientHeight, dpr = devicePixelRatio || 1; if (cnv.width !== Math.round(Wd * dpr) || cnv.height !== Math.round(Hd * dpr)) { cnv.width = Math.round(Wd * dpr); cnv.height = Math.round(Hd * dpr); cnv.style.width = Wd + 'px'; cnv.style.height = Hd + 'px'; } const g = cnv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.lineJoin = 'round'; return { g, Wd, Hd }; }
   const alphaHex = a => Math.round(Math.max(0, Math.min(1, a)) * 255).toString(16).padStart(2, '0');
 
   // the cylinder: slices stacked top to bottom in list order
@@ -243,7 +244,7 @@ export function render(main, arg) {
         g.fillStyle = s.kind === 'plane' ? '#ffffff' : '#ffe9a8'; g.beginPath(); g.arc(p.x, p.y, 3 * Math.max(0.8, camC.dist), 0, Math.PI * 2); g.fill();
         if (camC.dist > 1.3) { g.font = '11px Inter, sans-serif'; g.fillStyle = 'rgba(230,235,255,.85)'; g.textAlign = 'center'; g.fillText(s.name, p.x, p.y - 8); } });
       slicePos.set(d.id, { top, spots, ring: topR, bot: botR });
-      if (c.showDimNames !== false) { const lp = pt(camC.yaw * 0 + 0, 1.04, top + TH / 2); const rx = Math.max(...topR.map(p => p.x)); g.font = `600 ${Math.max(11, 13 * Math.min(1.4, camC.dist))}px Inter, sans-serif`; g.textAlign = 'left'; g.fillStyle = sel ? '#ffd27a' : '#e8ecff'; g.strokeStyle = 'rgba(0,0,0,.6)'; g.lineWidth = 3; const ly = (Math.min(...topR.map(p => p.y)) + Math.max(...botR.map(p => p.y))) / 2; g.strokeText(d.name, rx + 12, ly + 4); g.fillText(d.name, rx + 12, ly + 4); hits.push({ d, label: { x: rx + 10, y: ly - 10, w: g.measureText(d.name).width + 8, h: 22 } }); void lp; }
+      if (c.showDimNames !== false) { const rx = Math.max(...topR.map(p => p.x)); g.font = `600 ${Math.max(11, 13 * Math.min(1.4, camC.dist))}px Inter, sans-serif`; g.textAlign = 'left'; g.fillStyle = sel ? '#ffd27a' : '#e8ecff'; g.strokeStyle = 'rgba(0,0,0,.6)'; g.lineWidth = 3; const ly = (Math.min(...topR.map(p => p.y)) + Math.max(...botR.map(p => p.y))) / 2; g.strokeText(d.name, rx + 12, ly + 4); g.fillText(d.name, rx + 12, ly + 4); hits.push({ d, label: { x: rx + 10, y: ly - 10, w: g.measureText(d.name).width + 8, h: 22 } }); }
       hits.push({ d, poly: topR, side: [botR, topR] });
     }
     // crossings: threads between slices, brighter as you zoom in
@@ -266,7 +267,8 @@ export function render(main, arg) {
   }
 
   // the wheel: rings from the centre out, each split into sectors
-  function wheelGeom(Wd, Hd) { const R = Math.min(Wd, Hd) / 2 - 30; return { cx: Wd / 2, cy: Hd / 2, R }; }
+  // leaves room under the wheel for the hint line
+function wheelGeom(Wd, Hd) { const H = Hd - 44, R = Math.max(40, Math.min(Wd, H) / 2 - 18); return { cx: Wd / 2, cy: H / 2 + 4, R }; }
   function wheel() {
     const { g, Wd, Hd } = size(); g.clearRect(0, 0, Wd, Hd);
     const bg = g.createRadialGradient(Wd / 2, Hd / 2, 0, Wd / 2, Hd / 2, Math.max(Wd, Hd) * 0.7); bg.addColorStop(0, '#1a1d33'); bg.addColorStop(1, '#0a0b14'); g.fillStyle = bg; g.fillRect(0, 0, Wd, Hd);
@@ -290,7 +292,7 @@ export function render(main, arg) {
       // borders: ring edge and sector lines (gold when hovered or dragged)
       const edgeHot = wheelHit?.edge === 'ring' && wheelHit.ring === ri;
       g.strokeStyle = edgeHot ? '#ffd27a' : 'rgba(230,235,255,.55)'; g.lineWidth = edgeHot ? 3 : 1.2; g.beginPath(); g.arc(cx, cy, r1, 0, Math.PI * 2); g.stroke();
-      if (!(r0 === 0 && secs.length === 1)) secs.forEach(s => { const hot = wheelHit?.edge === 'sector' && wheelHit.sector === s.id; g.strokeStyle = hot ? '#ffd27a' : 'rgba(230,235,255,.45)'; g.lineWidth = hot ? 3 : 1; g.beginPath(); g.moveTo(cx + Math.cos(s.a * D2R) * r0, cy + Math.sin(s.a * D2R) * r0); g.lineTo(cx + Math.cos(s.a * D2R) * r1, cy + Math.sin(s.a * D2R) * r1); g.stroke(); });
+      if (secs.length > 1) secs.forEach(s => { const hot = wheelHit?.edge === 'sector' && wheelHit.sector === s.id; g.strokeStyle = hot ? '#ffd27a' : 'rgba(230,235,255,.45)'; g.lineWidth = hot ? 3 : 1; g.beginPath(); g.moveTo(cx + Math.cos(s.a * D2R) * r0, cy + Math.sin(s.a * D2R) * r0); g.lineTo(cx + Math.cos(s.a * D2R) * r1, cy + Math.sin(s.a * D2R) * r1); g.stroke(); });
       r0 = r1;
     });
   }
@@ -333,6 +335,8 @@ export function render(main, arg) {
   function paint(t = performance.now() / 1000) { if (!cv()) return; if (shape === 'wheel') wheel(); else cylinder(t); }
   function wire() {
     const cnv = cv(), tip = main.querySelector('#dm-tip');
+    // repaint whenever the stage changes size (window resize, the page fitting itself to the window)
+    ro?.disconnect(); ro = new ResizeObserver(() => paint()); ro.observe(main.querySelector('#dm-stage'));
     const pos = e => { const r = cnv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
     cnv.addEventListener('pointerdown', e => {
       const [x, y] = pos(e);
@@ -372,7 +376,8 @@ export function render(main, arg) {
     cnv.addEventListener('dragover', e => { if (shape === 'wheel') e.preventDefault(); });
     cnv.addEventListener('drop', e => { if (shape !== 'wheel') return; e.preventDefault(); const [x, y] = pos(e), id = e.dataTransfer.getData('text/plain'), h = hitWheel(x, y); if (!h || h.edge || !dimById(id)) return; const s = c.wheel.rings[h.ring].sectors.find(q => q.id === h.sector); s.dimId = id; save(); paint(); toast(`${dimById(id).name} placed on the wheel`); });
   }
-  const loop = () => { if (!cv() || !document.body.contains(cv())) return; paint(); raf = requestAnimationFrame(loop); };
-  draw(); raf = requestAnimationFrame(loop);
-  return () => cancelAnimationFrame(raf);
+  const loop = () => { if (!cv() || !document.body.contains(cv())) return; if (shape !== 'wheel') paint(); raf = requestAnimationFrame(loop); };
+  draw(); paint();
+  raf = requestAnimationFrame(loop);
+  return () => { cancelAnimationFrame(raf); ro?.disconnect(); };
 }

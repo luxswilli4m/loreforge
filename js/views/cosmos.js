@@ -132,7 +132,7 @@ export function render(main) {
   function draw(now) {
     const Wd = stage.clientWidth, Hd = stage.clientHeight, dpr = devicePixelRatio || 1;
     if (cv.width !== Math.round(Wd * dpr) || cv.height !== Math.round(Hd * dpr)) { cv.width = Math.round(Wd * dpr); cv.height = Math.round(Hd * dpr); cv.style.width = Wd + 'px'; cv.style.height = Hd + 'px'; }
-    const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.lineJoin = 'round';
     const time = (now - t0) / 1000; tNow = time;
     c.drawImage(spaceBg(Wd, Hd), 0, 0);
     for (const [x, y, z, sz, tw] of stars) {
@@ -886,7 +886,7 @@ export function render(main) {
       const done = () => {
         const name = m.querySelector('#sn').value.trim() || (plane ? 'New plane' : 'New system'), color = m.querySelector('#sc').value;
         const dimSel = m.querySelector('#sdim').value;
-        if (!isNew) { sys.name = name; sys.color = color; if (dimSel && dimSel !== '__own') sys.dimId = dimSel; const e = getEntry(sys.entryId); if (e && e.name !== name && confirm(`Rename its Encyclopaedia entry to “${name}” too?`)) e.name = name; save(); closeModal(); render(main); return; }
+        if (!isNew) { const own = dimsOf().find(d => d.id === sys.dimId && !d.material && d.name === sys.name && cz.systems.filter(x => x.dimId === d.id).length === 1); if (own) own.name = name; sys.name = name; sys.color = color; if (dimSel && dimSel !== '__own') sys.dimId = dimSel; const e = getEntry(sys.entryId); if (e && e.name !== name && confirm(`Rename its Encyclopaedia entry to “${name}” too?`)) e.name = name; save(); closeModal(); render(main); return; }
         if (!plane) ensureSystem();
         // star systems spread round the middle; planes float apart, in a ring above
         const i = cz.systems.length, a = i * 2.4, R = plane ? 1000 + i * 60 : 420 + i * 120;

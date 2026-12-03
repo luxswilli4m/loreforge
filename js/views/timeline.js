@@ -288,7 +288,7 @@ function drawChart(main, list) {
   function draw() {
     const W2 = host.clientWidth, H2 = host.clientHeight, dpr = devicePixelRatio || 1;
     cv.width = W2 * dpr; cv.height = H2 * dpr; cv.style.width = W2 + 'px'; cv.style.height = H2 + 'px';
-    const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.lineJoin = 'round';
     const css = getComputedStyle(document.body), text = css.getPropertyValue('--text') || '#eee', muted = css.getPropertyValue('--muted') || '#999', line = css.getPropertyValue('--line') || '#333', accent = css.getPropertyValue('--accent') || '#d4a24c';
     const { t0, t1 } = chartView, X = t => (t - t0) / (t1 - t0) * W2;
     const axisY = Math.round(H2 * 0.72);
@@ -433,7 +433,7 @@ function calendarDialog(main) {
   const mainCal = () => cals[0];
   let keepMoment = true, curTouched = false;
   // year 1, day 1 of a planet's calendar, as a main-calendar date
-  const startOf = c => { const hpd = +mainCal().hoursPerDay > 0 ? +mainCal().hoursPerDay : 24; const n = Math.floor((+c.epoch || 0) / hpd); const yl = mainCal().months.reduce((a, m) => a + (+m.days || 0), 0) || 1; const year = Math.floor(n / yl) + 1; let r = n - (year - 1) * yl, month = 0; while (month < mainCal().months.length - 1 && r >= +mainCal().months[month].days) { r -= +mainCal().months[month].days; month++; } return { year, month, day: r + 1 }; };
+  const startOf = c => { const hpd = (+mainCal().hoursPerDay > 0 ? +mainCal().hoursPerDay : 24) * flowOf(mainCal()); const n = Math.floor((+c.epoch || 0) / hpd + 1e-9); const yl = mainCal().months.reduce((a, m) => a + (+m.days || 0), 0) || 1; const year = Math.floor(n / yl) + 1; let r = n - (year - 1) * yl, month = 0; while (month < mainCal().months.length - 1 && r >= +mainCal().months[month].days) { r -= +mainCal().months[month].days; month++; } return { year, month, day: r + 1 }; };
   const draw = m => {
     const d = cals[sel], isMain = sel === 0;
     m.innerHTML = `<h2>Calendars</h2>
@@ -482,7 +482,7 @@ function calendarDialog(main) {
       if (e.target.id === 'chours') d.hoursPerDay = Math.max(0.5, +e.target.value || 24);
       if (e.target.closest('#cur')) { d.current = readDatePicker(m, 'cur') || d.current; curTouched = true; }
       if (e.target.name === 'keepm') keepMoment = e.target.value === 'moment';
-      if (e.target.closest('#start')) { const st = readDatePicker(m, 'start'); if (st) d.epoch = dayIndexIn(st, mainCal()) * (+mainCal().hoursPerDay || 24); }
+      if (e.target.closest('#start')) { const st = readDatePicker(m, 'start'); if (st) d.epoch = dayIndexIn(st, mainCal()) * (+mainCal().hoursPerDay || 24) * flowOf(mainCal()); }
       if (e.target.id === 'wds') d.weekdays = e.target.value.split(',').map(x => x.trim()).filter(Boolean);
       if (e.target.id === 'csea') d.seasons = e.target.value.split(',').map(x => x.trim()).filter(Boolean);
     });
@@ -554,7 +554,7 @@ function drawCosmosChart(main, list) {
   function draw() {
     const shown = shownCals(), W2 = host.clientWidth, H2 = TOP * 2 + shown.length * BAND + 18, dpr = devicePixelRatio || 1;
     host.style.height = H2 + 'px'; cv.width = W2 * dpr; cv.height = H2 * dpr; cv.style.width = W2 + 'px'; cv.style.height = H2 + 'px';
-    const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W2, H2);
+    const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W2, H2); g.lineJoin = 'round';
     const LEFT = 150, X = t => LEFT + (t - ctView.t0) / (ctView.t1 - ctView.t0) * (W2 - LEFT - 12);
     const css = getComputedStyle(document.body), ink = css.getPropertyValue('--text') || '#ddd', mut = css.getPropertyValue('--muted') || '#999', line = css.getPropertyValue('--line') || '#444', acc = css.getPropertyValue('--accent') || '#d4a24c';
     g.font = '12px Inter, sans-serif'; g.textBaseline = 'middle';
