@@ -38,17 +38,17 @@ It combines a **world wiki** (entries, maps, relationship graphs, a shareable pl
 
 **🧙 Character builder page** in the sidebar lists every character (build or rebuild) and your homebrew classes.
 
-**Story Forge NPCs come with stats:** a fitting SRD NPC stat block (guard, veteran, spy, mage, priest, knight…) is picked from the character's story and the party's level. You can change it before saving, and the saved character gets a full sheet ready for combat.
+**🧙 One character builder.** Every person is made in the same window, from ＋ New character, the GM Screen, Story Forge, the combat tracker or a place's "Who lives here?". Quick, Story or Full sheet depth; roll everything, 🔒 lock what you like, roll again. Characters arrive with culture, faith, home, ties in the Web and SRD combat stats for the party's level.
+
+**🏷 Name engine.** Every 🎲 name comes from one engine: seventeen name themes, species defaults, your cultures' own naming, or a realm's mix of cultures. Names have parts (given, family or father-name, epithet, title, nickname), avoid names your world already uses, and can lean rarer. Themes come in name packs you can turn on, share and add to.
 
 **⚔️ Combat tracker.** It combines the best bits of trackers like DM Tools, D&D Battle Tracker and Improved Initiative. You can search the Encyclopaedia to add a character or creature, and their HP, AC, initiative bonus, CR or level, attacks and stat block fill in from their sheet; anyone else you type in by hand (HP can be dice, like `2d8+2`, and several at once are numbered). Initiative can be rolled per creature or all at once, ties go to the higher bonus, and you can drag rows to reorder. Every row shows the turn's **Action, Bonus action, Reaction and Movement** as green pills that turn red when clicked and refresh at the start of that creature's turn. **🏃 Dash** spends the action (right-click: the bonus action, for Cunning Action or Step of the Wind) and adds its speed again. Speed follows conditions (grappled, restrained… are 0; hasted doubles) and **exhaustion** (2014 rules by default, or the 2024 rules in Options), and exhaustion syncs with character sheets. The search also finds every bestiary creature, and library creatures show their full stat block in the details panel. Next and previous turn work with `]` and `[`, and you can skip defeated enemies. It tracks the round, in-game time and real time. In the damage box, `7` is damage, `+7` heals and `t5` gives temporary HP; temp HP is used up first. Allies who drop to 0 fall unconscious and get death-save pips, with massive damage killing outright. There are concentration reminders (with the save DC), conditions with descriptions and countdowns, reaction and legendary-action pips, lair actions on initiative 20, group damage and healing (including half damage for a save), hidden creatures and a combat log. The difficulty meter (Easy to Deadly) uses CR and party levels. You can save encounters to run later or turn someone into a Encyclopaedia entry with a sheet. Characters' hit points are written back to their sheets. **🖥️ Player view** opens a window for your players showing the turn order, who's up next and how everyone looks (Healthy, Hurt, Bloodied, Defeated), without monster numbers.
 
 **📏 Units.** World settings has Metric (the default) or Imperial. Character sheets, the combat tracker and new maps' scale follow it (5 ft = 1.5 m, 1 lb = 0.5 kg).
 
-**☁️ Cloud & devices.** You can optionally run your own free server on Cloudflare (see [cloudflare/SETUP.md](cloudflare/SETUP.md)). With it you have one login across all your devices, and worlds, maps and Library files sync automatically. Every device keeps an offline copy. If a world was edited on two devices before they synced, Loreforge asks which version to keep (or keeps both). The server also runs Story Forge's AI using OpenRouter's free models, with Cloudflare Workers AI as a backup, so no keys are stored on your devices.
+**☁️ Cloud & devices.** You can optionally run your own free server on Cloudflare (see [cloudflare/SETUP.md](cloudflare/SETUP.md)). With it you have one login across all your devices, and worlds, maps and Library files sync automatically. Every device keeps an offline copy. If a world was edited on two devices before they synced, Loreforge asks which version to keep (or keeps both).
 
-**🔮 Story Forge.** Ask for a bounty, quest, rumours, NPC, encounter or anything else. Choose where it's set and which factions, religions or lore it should tie into, plus the tone and party level. It reads your world (the location's ruler, its districts, the locals and the factions present) and builds the story around them. Bounties come with a Wanted poster. One click saves the result as a quest, creates the target and quest giver as entries with relationships, and @links everything; you can also save the poster as a player handout. There are two engines:
-- *Built-in (free, offline):* a story engine that combines your world's own people, places and faiths with the keywords in your request.
-- *AI (optional):* your own Cloudflare server, OpenRouter (free models available), Anthropic Claude, any OpenAI-compatible service, or a local model through Ollama. Your key is stored only in your browser and never included in backups. Requests (with the related parts of your world) go straight from your browser to the provider and are billed to your account.
+**🔮 Story Forge.** Pick a bounty, quest, mystery, heist, encounter, festival, travel event or rumours, where it's set and which factions, religions or lore it ties into, plus the tone and party level. It is built from your world first: the place's ruler, districts, locals and factions, rivalries in the Web, open quests, recent timeline events, your cultures' festivals and taboos, moons and portals in the Cosmos, and fitting creatures from the bestiary. Every part (giver, target, reward, twist…) can be locked, re-rolled on its own, rolled from one of your own random tables, or rewritten by hand, and the story's words follow. Saving makes a quest with its people made by the character builder. Everything runs offline, with no AI.
 
 **Quests.** A drag-and-drop board (Rumoured / Active / Completed / Failed). Each quest has objectives, a quest giver, a reward and details, with @links throughout.
 
@@ -113,7 +113,7 @@ python3 -m http.server 8000   # then open http://localhost:8000
 
 ## Project structure
 
-`cloudflare/` holds the optional sync + AI server (`worker.js`) and its setup guide.
+`cloudflare/` holds the optional sync server (`worker.js`) and its setup guide.
 
 
 ```
@@ -131,8 +131,9 @@ js/
   assets.js       pictures stored as separate files
   undo.js         session undo / redo
   milestones.js   milestone backups (device / server / GitHub)
-  tools/          dice, generators, dice tray, story forge, AI providers
-  views/          home, entries, sheet, combat, dice, codex, maps, generator, graph, campaign, quests, timeline, journals, gm, forge, library, cloud, settings, appearance
+  names/          the name engine and its name packs (core.js)
+  tools/          dice, generators, dice tray, story forge recipes
+  views/          home, entries, sheet, combat, dice, codex, maps, generator, graph, campaign, quests, timeline, journals, gm, forge, builder, dimensions, library, cloud, settings, appearance
 ```
 
 Inspired by the ideas behind tools like World Anvil, vvd and ScribesBlade. This is an independent open-source project.

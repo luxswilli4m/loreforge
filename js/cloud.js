@@ -1,4 +1,4 @@
-// Cloud sync with a personal Loreforge server (a Cloudflare Worker): accounts, worlds, library files, AI.
+// Cloud sync with a personal Loreforge server (a Cloudflare Worker): accounts, worlds and library files.
 import { state, hooks, putWorldRecord, uid } from './store.js';
 import { assetGet, assetPut } from './db.js';
 import { worldAssetIds, setRemoteFetch } from './assets.js';
@@ -212,14 +212,6 @@ export async function fetchFile(id, prefix = 'lib:') {
   return blob;
 }
 setRemoteFetch(id => fetchFile(id, 'img:'));
-
-// ---------- AI through the server ----------
-export async function serverAI({ system, user, maxTokens }) {
-  if (!connected()) throw new Error('Sign in to your Loreforge server first (☁️ Cloud & devices).');
-  const data = await apiJSON('/api/ai', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ system, user, max_tokens: maxTokens }) });
-  if (!data.text) throw new Error('The server’s AI returned an empty answer.');
-  return data.text;
-}
 
 // ---------- start ----------
 export function initCloud() {

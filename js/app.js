@@ -521,12 +521,12 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
 const offEl = document.createElement('div');
 offEl.className = 'offline-ind';
 offEl.innerHTML = '<span>📴</span><span class="nl">Offline mode</span>';
-offEl.title = 'You’re offline. Everything you write is saved on this computer as normal. The AI tools (Story Forge, scene art, AI help) and cloud sync are paused until you’re back online.';
+offEl.title = 'You’re offline. Everything you write is saved on this computer as normal, and every tool works without the internet. Cloud sync waits until you’re back online.';
 document.querySelector('.sidebar-foot').prepend(offEl);
 const showOnline = (first) => {
   const off = !navigator.onLine;
   document.body.classList.toggle('is-offline', off);
-  if (!first) toast(off ? '📴 You’re offline — everything still saves on this computer. AI tools and sync are paused.' : '🌐 Back online.');
+  if (!first) toast(off ? '📴 You’re offline. Everything still saves on this computer; cloud sync waits until you’re back.' : '🌐 Back online.');
 };
 window.addEventListener('online', () => showOnline());
 window.addEventListener('offline', () => showOnline());

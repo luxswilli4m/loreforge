@@ -4,16 +4,11 @@ import { W, TYPES, getEntry, mentionsIn } from '../store.js';
 import { rng, randomSeed } from '../gen/core.js';
 import { placeName } from '../gen/names.js';
 import { plain } from '../util.js';
+import { personName } from '../names/engine.js';
+import { culturesOfPlace } from '../views/cultures.js';
+// a new person's name, in the style of the place the story happens (the name engine)
+const who = (ctx, role) => personName({ style: ctx?.loc && culturesOfPlace(ctx.loc).list.length ? { kind: 'realm', key: ctx.loc.id } : { kind: 'any' }, role }).full;
 
-export const KINDS = {
-  bounty: { label: 'Bounty', icon: '🎯', desc: 'A wanted target to hunt down' },
-  quest: { label: 'Quest', icon: '🧭', desc: 'A mission with objectives' },
-  rumours: { label: 'Rumours', icon: '👂', desc: 'Gossip and leads in a place' },
-  npc: { label: 'NPC', icon: '🧙', desc: 'A character rooted in the setting' },
-  encounter: { label: 'Encounter', icon: '⚔️', desc: 'A scene the party stumbles into' },
-  custom: { label: 'Anything', icon: '✨', desc: 'Describe it (best with AI)' },
-};
-export const TONES = ['Heroic', 'Grim', 'Mysterious', 'Political', 'Comic'];
 
 export const isReligion = e => e && (/relig|faith|god|church|temple|cult|order|creed|worship|divine|deity|pantheon|saint/i.test(
   [e.name, e.summary, ...e.tags, ...e.fields.map(f => f.k + ' ' + f.v)].join(' ')));
@@ -52,95 +47,6 @@ export function gatherContext(locationId, tieIds = []) {
   return ctx;
 }
 
-const brief = (e, n = 240) => e ? `${e.name} [id:${e.id}] (${TYPES[e.type]?.label}) — ${plain(e.summary || e.body).slice(0, n)}` : '';
-export function contextText(ctx) {
-  const w = ctx.world;
-  const L = [];
-  L.push(`WORLD: ${w.name}. ${w.description || ''}`.trim());
-  if (ctx.loc) {
-    L.push(`\nSETTING (where this takes place): ${brief(ctx.loc, 500)}`);
-    const f = ctx.loc.fields.filter(x => x.v).map(x => `${x.k}: ${plain(x.v)}`).join('; ');
-    if (f) L.push(`Details: ${f}`);
-    if (ctx.ruler) L.push(`Ruled by: ${brief(ctx.ruler)}`);
-    if (ctx.realm) L.push(`Part of realm: ${brief(ctx.realm)}`);
-    if (ctx.places.length) L.push(`Districts & landmarks: ${ctx.places.slice(0, 12).map(p => `${p.name} [id:${p.id}]`).join(', ')}`);
-    if (ctx.people.length) L.push(`Notable people here:\n${ctx.people.slice(0, 8).map(p => '- ' + brief(p, 160)).join('\n')}`);
-    if (ctx.factions.length) L.push(`Factions present:\n${ctx.factions.slice(0, 6).map(p => '- ' + brief(p, 160)).join('\n')}`);
-  }
-  if (ctx.ties.length) L.push(`\nMUST TIE INTO (factions / religions / lore the GM chose):\n${ctx.ties.map(t => '- ' + brief(t, 400)).join('\n')}`);
-  const active = w.quests.filter(q => q.status === 'active').map(q => q.title);
-  if (active.length) L.push(`\nCurrently active quests (avoid duplicating): ${active.join('; ')}`);
-  const others = w.entries.filter(e => !ctx.people.includes(e) && e !== ctx.loc).slice(0, 40).map(e => `${e.name} [id:${e.id}] (${TYPES[e.type]?.label})`);
-  if (others.length) L.push(`\nOther existing entries you may reference: ${others.join(', ')}`);
-  return L.join('\n').slice(0, 9000);
-}
-
-// ---------------- AI prompt ----------------
-export function aiPrompt(req, ctx) {
-  const k = KINDS[req.kind] || KINDS.custom;
-  const system = `You are a creative tabletop RPG game master's assistant inside a worldbuilding app. You write vivid, playable, original content that fits the GM's existing world. Always weave in the given setting, its people, and the factions/religions the GM chose to tie in. Reuse existing entries by their [id:...] when they fit instead of inventing duplicates. Reply with ONLY a JSON object, no prose before or after.`;
-  const schema = `{
-  "title": "short evocative title",
-  "hook": "2-3 sentences the players hear (player-facing)",
-  "summary": "GM-facing overview, 3-5 sentences",
-  "giver": { "name": "who offers it", "id": "existing id or null", "description": "one line if new" },
-  "target": { "name": "who/what is hunted or central (or null)", "id": "existing id or null", "type": "character|creature|item|location", "description": "2-3 sentences", "secret": "a GM-only truth" },
-  "ties": [ { "name": "existing place/faction/religion/person", "id": "existing id or null", "relation": "short link from the main character's side, e.g. member of, serves, rival of, lives in", "detail": "how it connects" } ],
-  "objectives": ["3-5 concrete steps"],
-  "clues": ["2-4 clues the party can find"],
-  "complications": ["1-3 things that make it harder"],
-  "twist": "a GM-only twist",
-  "reward": "fitting reward for the party level",
-  "rumours": ["only for rumours: 4-6 rumours, otherwise []"],
-  "hooks": ["only for an NPC: 2-3 ways the party gets involved with them, otherwise []"],
-  "new_entries": [ { "name": "", "type": "character|location|faction|item|creature|lore", "summary": "" } ]
-}`;
-  const npcSchema = `{
-  "npc": { "name": "the NPC's own personal name (never 'the party' or the players)", "id": "existing id or null", "race": "", "role": "their job or place in the world", "age": "", "alignment": "",
-    "description": "2-3 sentences: who they are and where to find them", "appearance": "1-2 sentences", "personality": "", "voice": "voice & mannerisms", "wants": "", "fears": "", "secret": "a GM-only truth" },
-  "hook": "1-2 sentences: how the party first meets them",
-  "ties": [ { "name": "existing place/faction/religion/person", "id": "existing id or null", "relation": "short link from the NPC's side, e.g. member of, serves, rival of, lives in", "detail": "how it connects" } ],
-  "hooks": ["2-3 ways the party gets involved with them"],
-  "new_entries": [ { "name": "", "type": "character|location|faction|item|creature|lore", "summary": "" } ]
-}`;
-  const user = `Create ${req.kind === 'npc' ? 'ONE NON-PLAYER CHARACTER (a single named person the party can meet)' : `a ${k.label.toUpperCase()}`} for my game.
-Request: ${req.text || '(no extra details — surprise me)'}
-Tone: ${req.tone}. Party level: ${req.level}.
-
-${contextText(gatherContext(req.location, req.ties))}
-
-Return JSON exactly in this shape:
-${req.kind === 'npc' ? npcSchema : schema}`;
-  return { system, user };
-}
-
-export function parseAI(text, kind = '') {
-  const s = text.indexOf('{'), e = text.lastIndexOf('}');
-  if (s < 0 || e < s) throw new Error('The AI did not return a story I could read. Try again.');
-  const j = JSON.parse(text.slice(s, e + 1));
-  // an NPC is the character itself; never let "the party" (or whoever they're after) stand in for them
-  if (kind === 'npc') {
-    const notAPerson = n => !n || /^(the )?(party|players?|adventurers?|heroes|pcs?)$/i.test(String(n).trim());
-    const c = j.npc || (j.target && !notAPerson(j.target.name) ? j.target : null) || (j.giver && !notAPerson(j.giver.name) ? j.giver : null) || { name: j.title };
-    if (notAPerson(c.name)) c.name = (String(j.title || '').match(/[A-Z][\w'’-]+(?: [A-Z][\w'’-]+)*/) || ['Unnamed stranger'])[0];
-    j.target = { ...c, type: 'character' };
-    j.title = c.name; j.summary = j.summary || c.description || ''; j.giver = null;
-  }
-  const arr = x => Array.isArray(x) ? x.filter(Boolean).map(String) : x ? [String(x)] : [];
-  const valid = id => id && getEntry(id) ? id : null;
-  return {
-    engine: 'ai', title: j.title || 'Untitled', hook: j.hook || '', summary: j.summary || '',
-    giver: j.giver?.name ? { name: j.giver.name, id: valid(j.giver.id), description: j.giver.description || '' } : null,
-    target: j.target?.name ? { name: j.target.name, id: valid(j.target.id), type: TYPES[j.target.type] ? j.target.type : 'character', description: j.target.description || '', secret: j.target.secret || '',
-      ...Object.fromEntries(['race', 'role', 'age', 'alignment', 'appearance', 'personality', 'voice', 'wants', 'fears'].filter(k2 => j.target[k2]).map(k2 => [k2, String(j.target[k2])])) } : null,
-    ties: (j.ties || []).filter(t => t?.name).map(t => ({ name: t.name, id: valid(t.id) || W().entries.find(e => e.name.toLowerCase() === String(t.name).toLowerCase())?.id || null, rel: t.relation || '', detail: t.detail || '' })),
-    hooks: arr(j.hooks),
-    objectives: arr(j.objectives), clues: arr(j.clues), complications: arr(j.complications), rumours: arr(j.rumours),
-    twist: j.twist || '', reward: j.reward || '',
-    newEntries: (j.new_entries || []).filter(n => n?.name && !W().entries.some(e => e.name.toLowerCase() === n.name.toLowerCase())).map(n => ({ name: n.name, type: TYPES[n.type] ? n.type : 'lore', summary: n.summary || '' })),
-  };
-}
-
 // ---------------- offline engine ----------------
 const ARCH = [
   { k: /assassin|killer|murder|blade/, role: 'assassin', crime: ['murdered {victim} in cold blood', 'killed three guards and vanished', 'poisoned {victim} at a feast'], epithet: ['the Knife', 'Silent', 'Red-Hand'] },
@@ -154,8 +60,6 @@ const ARCH = [
 ];
 const BEASTS = { k: /beast|monster|creature|wolf|troll|drake|dragon|wyvern|ghoul|wyrm|spider|horror|werewolf|vampire|hag/, kinds: ['wyvern', 'troll', 'dire wolf', 'ghoul', 'giant spider', 'werewolf', 'hag', 'basilisk', 'owlbear', 'sea serpent'] };
 const an = w => /^[aeiou]/i.test(w) ? 'an' : 'a';
-const FIRST = ['Varis', 'Mirelle', 'Corwin', 'Sable', 'Edric', 'Nyssa', 'Tobias', 'Rhosyn', 'Garrick', 'Isolde', 'Kael', 'Odessa', 'Brannoc', 'Liora', 'Osric', 'Vesper'];
-const LAST = ['Thorne', 'Vane', 'Blackwood', 'Greaves', 'Marsh', 'Ashdown', 'Coldbrook', 'Duskmantle', 'Ravensworth', 'Whitlock'];
 const GENERIC_SPOTS = ['the old sewers', 'the dockside warehouses', 'a shuttered temple', 'the thieves’ market', 'the abandoned watchtower', 'the catacombs', 'the tanneries', 'the river barges'];
 const WILD_SPOTS = ['the hills outside town', 'the old quarry', 'the drowned forest', 'a ruined chapel on the moor', 'the caves above the river'];
 
@@ -188,10 +92,10 @@ export function offlineStory(req) {
   // giver
   let giver = null;
   if (ctx.ruler && ctx.ruler.name !== victim && r.chance(0.6)) giver = { name: ctx.ruler.name, id: ctx.ruler.id };
-  else if (religion && r.chance(0.5)) giver = { name: `High Priest ${r.pick(FIRST)} of ${religion.name}`, id: null, description: `A senior voice of ${religion.name} in ${where}.` };
-  else if (faction) giver = { name: faction.fields.find(f => /leader/i.test(f.k))?.v ? plain(faction.fields.find(f => /leader/i.test(f.k)).v) : `${r.pick(FIRST)} ${r.pick(LAST)} of ${faction.name}`, id: null, description: `Speaks for ${faction.name}.` };
+  else if (religion && r.chance(0.5)) giver = { name: `High Priest ${who(ctx)} of ${religion.name}`, id: null, description: `A senior voice of ${religion.name} in ${where}.` };
+  else if (faction) giver = { name: faction.fields.find(f => /leader/i.test(f.k))?.v ? plain(faction.fields.find(f => /leader/i.test(f.k)).v) : `${who(ctx)} of ${faction.name}`, id: null, description: `Speaks for ${faction.name}.` };
   else if (ctx.people.some(p => p.name !== victim)) { const p = r.pick(ctx.people.filter(x => x.name !== victim)); giver = { name: p.name, id: p.id }; }
-  else giver = { name: `Captain ${r.pick(FIRST)} ${r.pick(LAST)} of the ${where} Watch`, id: null, description: `A tired watch captain with too few soldiers.` };
+  else giver = { name: `Captain ${who(ctx)} of the ${where} Watch`, id: null, description: `A tired watch captain with too few soldiers.` };
   if (giver.id) giver.name = getEntry(giver.id).name;
 
   // target
@@ -206,7 +110,7 @@ export function offlineStory(req) {
       crime: r.pick([`has killed ${r.int(3, 9)} people`, `drags livestock and children into the dark`, `has cut ${where} off from its trade road`]),
       secret: religion ? `It was summoned — or cursed into being — by someone within ${religion.name}.` : faction ? `${faction.name} has been feeding it on purpose.` : `It is guarding something far older than itself.` };
   } else {
-    const nm = `${r.pick(FIRST)} ${r.pick(LAST)}`;
+    const nm = `${who(ctx)}`;
     const member = tie && r.chance(0.65);
     const roleText = member ? (isReligion(tie) ? `${arch.role}, once sworn to ${tie.name}` : `${arch.role} of ${tie.name}`) : arch.role;
     target = { type: 'character', name: `${nm} “${r.pick(arch.epithet)}”`, role: roleText, crime: fill(r.pick(arch.crime)), memberOf: member ? tie : null,
@@ -326,7 +230,7 @@ function offlineNpc({ r, ctx, text, tone, where, spots, religion, faction }) {
   const age = r.pick(['young — barely twenty', 'in their thirties', 'middle-aged', 'grey and in their sixties', 'very old']);
   const alignment = { Heroic: r.pick(['Lawful good', 'Neutral good', 'Chaotic good']), Grim: r.pick(['Neutral', 'Lawful evil', 'Chaotic neutral']), Mysterious: r.pick(['Neutral', 'True neutral', 'Chaotic neutral']), Political: r.pick(['Lawful neutral', 'Lawful evil', 'Neutral']), Comic: r.pick(['Chaotic good', 'Chaotic neutral']) }[tone] || 'Neutral';
   const religious = /priest|acolyte|monk|archivist/.test(role);
-  const name = `${r.pick(FIRST)} ${r.pick(LAST)}`;
+  const name = `${who(ctx)}`;
   const local = ctx.people.filter(p => p !== ctx.ruler);
   const friend = local.length ? r.pick(local) : null;
   const ruler = ctx.ruler;

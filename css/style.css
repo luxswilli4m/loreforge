@@ -1758,3 +1758,15 @@ body.nav-collapsed .ver-chip { justify-content: center; padding: 0 0 4px; }
 .bl-top > button { flex: 0 0 auto; width: auto; }
 .bl-v textarea { min-height: 3.2em; height: auto; resize: vertical; }
 .bl-lock { opacity: .4; } .bl-lock.on { opacity: 1; }
+
+/* 🔮 Story Forge building blocks */
+.forge-slots { margin: 14px 0; padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,.03); }
+.forge-slots summary { cursor: pointer; margin-bottom: 6px; }
+.fs-row { display: grid; grid-template-columns: 130px 1fr auto auto auto auto; gap: 6px; align-items: center; margin: 4px 0; }
+.fs-row .fs-l { font-weight: 600; font-size: .85em; }
+.fs-row.fs-gm .fs-l { color: var(--danger, #e07a5f); }
+.fs-row input, .fs-row select { margin: 0; }
+.fs-row select { width: auto; max-width: 150px; }
+.fs-link { font-size: .85em; opacity: .7; }
+.fs-lock { opacity: .4; } .fs-lock.on { opacity: 1; }
+@media (max-width: 640px) { .fs-row { grid-template-columns: 1fr auto auto; } .fs-row .fs-l { grid-column: 1 / -1; } .fs-row select { grid-column: 1 / -1; max-width: none; } }

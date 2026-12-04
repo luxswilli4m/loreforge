@@ -320,3 +320,18 @@ export function saveCharacter(st) {
   save();
   return e;
 }
+
+// Someone a story needs (a quest giver, a victim, a stranger): rolled by the same builder with their name and role kept,
+// so they arrive with a look, a voice, wants, ties and stats like everyone else.
+export function makePerson({ name, role = '', homeId = '', description = '', secret = '', level = 0 }) {
+  const ns = nameSettings();
+  const st = { depth: 2, homeId: homeId || '', styleVal: 'auto', gender: ns.gender, rare: ns.preferRare, partyLevel: level || +W().settings.partyLevel || 3,
+    f: { name, role }, locks: new Set(['name', ...(role ? ['role'] : [])]), name: {}, nameOrder: 'given-family', partsOn: { family: true }, used: new Set(), hist: [] };
+  const ctx = worldAround(st.homeId), r = rng(randomSeed());
+  for (const fd of FIELDS) if (!st.locks.has(fd.k)) st.f[fd.k] = rollField(fd.k, st, ctx, r);
+  if (secret) st.f.secret = secret;
+  const e = saveCharacter(st);
+  if (description) { e.summary = description.split(/(?<=\.)\s/)[0].slice(0, 220); e.body = `${description}\n\n${e.body}`; }
+  save();
+  return e;
+}

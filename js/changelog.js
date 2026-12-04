@@ -4,6 +4,27 @@
 // or, when an update brings several features, `sections`: one { title, icon, summary, added, improved, fixed } per feature.
 // The build stamp beside it (js/build.js) is written automatically by tools/build_precache.py.
 export const CHANGES = [
+  { v: '1.19', date: '2026-12-04', title: 'Story Forge, built from your world', icon: '🔮',
+    summary: 'Story Forge no longer uses AI. Every story is built from your own world first, in parts you can lock, re-roll, roll from your own tables or rewrite by hand.',
+    sections: [
+    { title: 'Stories in parts', icon: '🧩',
+      summary: 'Each kind of story is a recipe of parts. A quest has a giver, goal, target, place, reward, deadline, complication and twist; a mystery has a victim, scene, culprit, motive, three clues and a red herring.',
+      added: ['Four new kinds of story: 🔍 Mystery, 🗝️ Heist, 🎉 Festival and 🧳 Travel, alongside Bounty, Quest, Encounter and Rumours.',
+        'A 🧩 Building blocks panel under every story. Lock a part with 🔒, roll just that part with 🎲, or press 🎲 Roll unlocked to roll everything else. The title, hook, summary and objectives are rebuilt from the parts every time.',
+        'Rewrite any part by hand and the rest of the story follows: change the quest giver and the notice, the objectives and the twist all name the new one.',
+        'Roll a part from one of your own random tables (from the GM Screen). Tables whose names fit the part come first, so “My villains” is offered for the target and “Rumours” for rumours. Dice inside a row (1d4 goons) are rolled.'] },
+    { title: 'Your world first', icon: '🌍',
+      summary: 'Parts fill from your world before falling back to built-in tables.',
+      added: ['Rivalries and feuds in the Web become complications, twists and rumours.',
+        'Open quests and recent timeline events feed stakes, secrets and rumours.',
+        'Your cultures’ festivals and taboos become festivals, deadlines and complications.',
+        'Moons over the place, portals between worlds and other dimensions give deadlines (“before the moon is next full”), omens on the road and twists where time runs strangely.',
+        'Encounters can pick a creature from the bestiary that suits the place and the party’s level, in a sensible number.',
+        'Everyone new in a story (quest givers, victims, insiders, strangers) is named in the style of the place and made by the character builder when you save, so they arrive with a look, a voice, wants, ties and combat stats.'] },
+    { title: 'No AI', icon: '🔌',
+      summary: 'The AI settings, providers and keys are gone from the app. Everything in Loreforge now works the same with or without the internet, and nothing you write is sent to an AI service.',
+      improved: ['The offline notice no longer says some tools are paused; only cloud sync waits for the internet.'] },
+    ] },
   { v: '1.18', date: '2026-12-04', title: 'One character builder and a name engine', icon: '🧙',
     summary: 'Every person and every name in Loreforge now comes from the same place. Roll a character, lock what you like, roll again, and only the rest changes. Names follow your cultures, realms and species, and steer clear of names your world already uses.',
     sections: [

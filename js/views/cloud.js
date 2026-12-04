@@ -2,7 +2,6 @@
 import { state, openWorld } from '../store.js';
 import { esc, toast, confirmDialog, openModal, closeModal, go } from '../util.js';
 import { getCloud, setCloud, connected, health, signIn, signOut, listCloud, pullAll, pushWorld, uploadWorld, downloadWorld, deleteRemote, baseOf, status, normUrl, resetPassword, me, changePassword, newRecoveryKey, signOutEverywhere } from '../cloud.js';
-import { getAI, setAI } from '../tools/ai.js';
 
 const SETUP_URL = 'https://github.com/luxswilli4m/loreforge/blob/main/cloudflare/SETUP.md';
 let mode = 'signin';
@@ -45,7 +44,7 @@ function drawConnect(body, main, c) {
     h.textContent = 'Checking…'; h.className = 'small muted';
     try {
       const d = await health($('#curl').value);
-      h.innerHTML = d.ready ? `✅ Found your server · storage: <b>${d.storage.toUpperCase()}</b> · AI: <b>${d.ai === 'none' ? 'not set up' : d.ai}</b>${d.inviteRequired ? ' · invite code required to register' : ''}`
+      h.innerHTML = d.ready ? `✅ Found your server · storage: <b>${d.storage.toUpperCase()}</b>${d.inviteRequired ? ' · invite code required to register' : ''}`
         : `⚠️ Server found, but setup isn’t finished: ${d.storage === 'none' ? 'add the STORE (KV) binding. ' : ''}${d.ready ? '' : 'Check the TOKEN_SECRET secret.'}`;
       h.className = 'small ' + (d.ready ? 'ok-text' : 'danger-text');
       return d;
@@ -63,7 +62,6 @@ function drawConnect(body, main, c) {
       toast(mode === 'reset' ? 'Password reset — you’re signed in' : 'Signed in — syncing your worlds');
       if (res.recoveryKey) await showRecoveryKey(res.recoveryKey, res.username);
       mode = 'signin';
-      const ai = getAI(); if (!ai.key) setAI({ ...ai, provider: 'cloud' });
       await pullAll(true);
       render(main);
     } catch (e) { toast(e.message); btn.disabled = false; }
@@ -83,11 +81,6 @@ function drawSignedIn(body, main) {
     </div>
     <h2 style="margin-top:22px">Your worlds</h2>
     <div id="clist"><p class="muted">Checking the cloud…</p></div>
-    <div class="card" style="margin-top:20px">
-      <h3>🤖 AI on your server</h3>
-      <p class="muted small" id="caiinfo">…</p>
-      <button id="caiuse">Use my server for Story Forge</button>
-    </div>
     <div class="card" style="margin-top:20px">
       <h3>🔐 Account security</h3>
       <div id="crecwarn"></div>
@@ -111,8 +104,6 @@ function drawSignedIn(body, main) {
   $('#cauto').onchange = e => setCloud({ auto: e.target.checked });
   $('#csync').onclick = async () => { await pullAll(true); for (const w of state.worlds) if ((w.updated || 0) > (baseOf(w.id) ?? 0) && baseOf(w.id) != null) await pushWorld(w); drawList(); };
   $('#cout').onclick = async () => { if (await confirmDialog('Sign out on this device? Your worlds stay here; they just stop syncing.', 'Sign out')) { signOut(); render(main); } };
-  $('#caiuse').onclick = () => { setAI({ ...getAI(), provider: 'cloud' }); toast('Story Forge will use your server'); };
-  health(c.url).then(d => { const el = $('#caiinfo'); if (el) el.innerHTML = d.ai === 'none' ? 'No AI is configured on your server yet. Add an <b>OPENROUTER_API_KEY</b> secret (free models) or a Workers AI binding named <b>AI</b> — see the setup guide.' : `Your server uses <b>${{ openrouter: 'OpenRouter', 'openrouter+workers-ai': 'OpenRouter, with Cloudflare Workers AI as backup', 'workers-ai': 'Cloudflare Workers AI' }[d.ai] || d.ai}</b>. Keys stay on the server, so every signed-in device can use it.`; }).catch(() => {});
 
   async function drawList() {
     const el = $('#clist'); if (!el) return;

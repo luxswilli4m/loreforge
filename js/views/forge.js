@@ -3,19 +3,23 @@ import { W, TYPES, getEntry, newEntry, uid, save } from '../store.js';
 import { npcTemplate, npcOptions, npcById, monsterToSheet, statblockHTML } from '../gen/statblocks.js';
 import { ensureSheet, speedText } from './sheet.js';
 import { esc, md, go, toast, openModal, closeModal, typeColor, mentionLink, query } from '../util.js';
-import { KINDS, TONES, gatherContext, offlineStory, aiPrompt, parseAI } from '../tools/storyforge.js';
-import { PROVIDERS, getAI, setAI, aiReady, complete } from '../tools/ai.js';
-import { connected } from '../cloud.js';
+import { gatherContext } from '../tools/storyforge.js';
+import { KINDS, TONES, RECIPES, SLOT_LABEL, forgeStory, compose, tablesFor } from '../tools/recipes.js';
+import { makePerson } from './builder.js';
 
-const req = { kind: 'bounty', text: '', location: '', ties: [], tone: 'Heroic', level: 3, engine: '' };
+const req = { kind: 'bounty', text: '', location: '', ties: [], tone: 'Heroic', level: 3, tables: {} };
 let result = null;
+const locks = new Set(); // slots you've locked: rolling again keeps them
 const PLACEHOLDER = {
   bounty: 'e.g. a cult assassin hiding in the docks who killed a priest',
   quest: 'e.g. recover a stolen relic before the festival',
   rumours: 'e.g. gossip about the new governor',
+  mystery: 'e.g. a poisoning at the guild feast',
+  heist: 'e.g. lift the duke’s seal from his own study',
+  festival: 'e.g. the midsummer fair goes wrong',
+  travel: 'e.g. a week on the mountain road to the monastery',
   npc: 'e.g. a nervous priest who knows too much',
   encounter: 'e.g. smugglers caught unloading at night',
-  custom: 'Describe anything — a festival, a heist, a prophecy, a dungeon…',
 };
 
 export function render(main) {
@@ -23,15 +27,12 @@ export function render(main) {
   const q = query();
   if (q.loc && getEntry(q.loc)) { req.location = q.loc; history.replaceState(null, '', '#/forge'); }
   if (q.kind && KINDS[q.kind]) req.kind = q.kind;
-  if (!req.engine) req.engine = aiReady() ? 'ai' : 'offline';
   const locs = w.entries.filter(e => e.type === 'location').sort((a, b) => a.name.localeCompare(b.name));
   const ctx = gatherContext(req.location, []);
   const tieCands = w.entries.filter(e => e.type === 'faction' || e.type === 'lore' || (e.type === 'character' && ctx.people.includes(e)))
     .sort((a, b) => (ctx.factions.includes(b) - ctx.factions.includes(a)) || a.name.localeCompare(b.name));
-  const ai = getAI();
   main.innerHTML = `
-    <div class="page-head"><h1>Story Forge</h1><span class="muted small">Describe what you need — it’s woven into your world’s places, factions and faiths.</span>
-      <button id="aiset">⚙️ AI settings</button></div>
+    <div class="page-head"><h1>Story Forge</h1><span class="muted small">Pick what you need. It’s built from your world first: its places, rivalries, faiths, festivals, quests and history. Then lock what you like and roll the rest.</span></div>
     <div class="forge">
       <div class="card forge-form">
         <label>What should I forge?</label>
@@ -47,61 +48,38 @@ export function render(main) {
           <div><label>Tone</label><select id="ftone">${TONES.map(t => `<option ${req.tone === t ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
           <div class="shrink" style="width:110px"><label>Party level</label><input id="flvl" type="number" min="1" max="20" value="${req.level}"></div>
         </div>
-        <label>Engine</label>
-        <div class="seg small" id="feng">
-          <button data-eng="offline" class="${req.engine === 'offline' ? 'on' : ''}">⚙️ Built-in (free)</button>
-          <button data-eng="ai" class="${req.engine === 'ai' ? 'on' : ''}">🤖 AI ${aiReady(ai) ? `· ${esc(ai.provider === 'cloud' ? 'my server' : ai.model || PROVIDERS[ai.provider].models[0])}` : '(set up)'}</button>
-        </div>
         <button class="primary forge-go" id="fgo">🔮 Forge it</button>
       </div>
-      <div class="forge-out" id="fout">${result ? '' : `<div class="empty forge-empty"><div class="big">🔮</div><b>Your story will appear here.</b><br>Pick what you need, where it happens and what it ties into, then press <b>Forge it</b>.</div>`}</div>
+      <div class="forge-out" id="fout">${result ? '' : `<div class="empty forge-empty"><div class="big">🔮</div><b>Your story will appear here.</b><br>Pick what you need, where it happens and what it ties into, then press <b>Forge it</b>. Every part can then be locked, re-rolled, rolled from one of your own random tables, or rewritten by hand.</div>`}</div>
     </div>`;
   const $m = s => main.querySelector(s);
   if (result) drawResult();
 
-  main.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => { req.kind = b.dataset.kind; if (req.kind === 'custom' && aiReady()) req.engine = 'ai'; render(main); });
+  main.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => { if (req.kind !== b.dataset.kind) locks.clear(); req.kind = b.dataset.kind; render(main); });
   $m('#ftext').oninput = e => req.text = e.target.value;
   $m('#floc').onchange = e => { req.location = e.target.value; render(main); };
   main.querySelectorAll('[data-tie]').forEach(b => b.onclick = () => { const id = b.dataset.tie; req.ties = req.ties.includes(id) ? req.ties.filter(x => x !== id) : [...req.ties, id]; b.classList.toggle('on'); });
   $m('#ftone').onchange = e => req.tone = e.target.value;
   $m('#flvl').oninput = e => req.level = +e.target.value || 1;
-  $m('#feng').onclick = e => {
-    const b = e.target.closest('[data-eng]'); if (!b) return;
-    if (b.dataset.eng === 'ai' && !aiReady()) return aiSettings(() => { req.engine = 'ai'; render(main); });
-    req.engine = b.dataset.eng; render(main);
-  };
-  $m('#aiset').onclick = () => aiSettings(() => render(main));
   $m('#fgo').onclick = forge;
 
   async function forge() {
     // people are made by the one character builder, in the place you picked
     if (req.kind === 'npc') { const { openBuilder } = await import('./builder.js'); openBuilder({ depth: 'story', homeId: req.location || '', role: (req.text || '').trim() || undefined, title: 'Story Forge: a character' }); return; }
     const out = $m('#fout');
-    if (req.kind === 'custom' && req.engine === 'offline') {
-      toast('“Anything” needs AI — using a quest instead');
-    }
-    out.innerHTML = `<div class="forge-busy"><div class="spinner"></div><span>${req.engine === 'ai' ? 'The AI is writing your story…' : 'Forging…'}</span></div>`;
+    out.innerHTML = `<div class="forge-busy"><div class="spinner"></div><span>Forging…</span></div>`;
     $m('#fgo').disabled = true;
     try {
-      if (req.engine === 'ai') {
-        const p = aiPrompt(req, null);
-        const text = await complete({ system: p.system, user: p.user, maxTokens: 2200 });
-        result = parseAI(text, req.kind);
-      } else {
-        await new Promise(r => setTimeout(r, 250));
-        result = offlineStory({ ...req, kind: req.kind === 'custom' ? 'quest' : req.kind });
-      }
-      result.kind = req.kind === 'custom' && req.engine === 'offline' ? 'quest' : req.kind;
-      result.location = req.location;
+      result = await forgeStory(req, result?.kind === req.kind ? result : null, locks);
       drawResult();
     } catch (e) {
-      out.innerHTML = `<div class="card forge-error"><h3>That didn’t work</h3><p>${esc(e.message)}</p>
-        <div class="row" style="gap:8px"><button class="shrink" id="ferrset">⚙️ AI settings</button><button class="primary shrink" id="ferroff">Use the built-in generator</button></div></div>`;
-      out.querySelector('#ferrset').onclick = () => aiSettings(() => render(main));
-      out.querySelector('#ferroff').onclick = () => { req.engine = 'offline'; render(main); main.querySelector('#fgo').click(); };
+      out.innerHTML = `<div class="card forge-error"><h3>That didn’t work</h3><p>${esc(e.message)}</p></div>`;
     }
     const g = $m('#fgo'); if (g) g.disabled = false;
   }
+  // re-roll one slot, or rebuild the words after a slot was edited by hand
+  async function reroll(k) { result = await forgeStory(req, result, locks, k); drawResult(); }
+  function recompose() { result = compose(req, gatherContext(req.location, req.ties), result.slots, result.base); drawResult(); }
 
   function refHTML(x) {
     if (!x) return '';
@@ -126,7 +104,7 @@ export function render(main) {
       </div>` : ''}
       <div class="card forge-result">
         <div class="row" style="align-items:flex-start"><div>
-          <span class="tag">${KINDS[r.kind]?.icon} ${KINDS[r.kind]?.label} · ${r.engine === 'ai' ? '🤖 AI' : '⚙️ built-in'}</span>
+          <span class="tag">${KINDS[r.kind]?.icon} ${KINDS[r.kind]?.label} · 🔮 from your world</span>
           <h2 style="margin:6px 0">${esc(r.title)}</h2></div></div>
         ${r.hook ? `<blockquote class="forge-hook">${esc(r.hook)}</blockquote>` : ''}
         ${r.summary ? `<p>${esc(r.summary)}</p>` : ''}
@@ -148,13 +126,15 @@ export function render(main) {
         </div>
         ${statsHTML(r)}
         ${r.twist || r.target?.secret ? `<div class="secret"><div class="secret-label">🔒 GM only</div>${r.twist ? `<p><b>Twist:</b> ${esc(r.twist)}</p>` : ''}${r.target?.secret ? `<p><b>Secret:</b> ${esc(r.target.secret)}</p>` : ''}</div>` : ''}
-        ${r.newEntries?.length ? `<h4>Suggested new entries</h4><p class="small muted">${r.newEntries.map(n => `${TYPES[n.type]?.ih} ${esc(n.name)}`).join(' · ')} — created when you save.</p>` : ''}
+        ${slotsHTML(r)}
+        ${r.newEntries?.length ? `<h4>New people</h4><p class="small muted">${r.newEntries.map(n => `${TYPES[n.type]?.ih} ${esc(n.name)}`).join(' · ')} — made by the character builder when you save.</p>` : ''}
         <div class="forge-actions">
-          ${['bounty', 'quest', 'encounter', 'custom'].includes(r.kind) ? '<button class="primary" data-act="quest">💾 Save as quest</button>' : ''}
+          ${['bounty', 'quest', 'encounter', 'mystery', 'heist', 'festival', 'travel'].includes(r.kind) ? '<button class="primary" data-act="quest">💾 Save as quest</button>' : ''}
+          <button data-act="rollall" title="Roll every part that isn’t locked">🎲 Roll unlocked</button>
           ${r.kind === 'npc' ? `<button class="primary" data-act="npc">💾 Save to Encyclopaedia</button>${(() => { const pm = pinMapFor(getEntry(r.location)); return pm ? `<label class="check" style="margin:0"><input type="checkbox" id="fpin" checked> 📍 Pin on ${esc(pm.map.name)}</label>` : ''; })()}` : ''}
           ${r.kind === 'rumours' ? '<button class="primary" data-act="rumours">💾 Save as journal</button>' : ''}
           ${r.kind === 'bounty' ? '<button data-act="poster">📜 Save poster as player handout</button>' : ''}
-          <button data-act="again">🔁 Forge another</button>
+          <button data-act="again" title="A fresh story, nothing locked">🔁 Forge another</button>
           <button data-act="copy">📋 Copy</button>
         </div>
       </div>`;
@@ -164,7 +144,8 @@ export function render(main) {
     out.querySelector('.forge-actions').onclick = e => {
       const b = e.target.closest('[data-act]'); if (!b) return;
       const act = b.dataset.act;
-      if (act === 'again') return main.querySelector('#fgo').click();
+      if (act === 'again') { locks.clear(); return main.querySelector('#fgo').click(); }
+      if (act === 'rollall') return main.querySelector('#fgo').click();
       if (act === 'copy') { navigator.clipboard?.writeText(asText(r)); return toast('Copied'); }
       if (act === 'quest') { const q = saveQuest(r); toast('Quest saved — target and links created'); go(`#/quest/${q.id}`); }
       if (act === 'npc') {
@@ -179,7 +160,34 @@ export function render(main) {
         toast('Poster saved as a player handout'); go(`#/journal/${j.id}`);
       }
     };
+    // the building blocks: edit, lock, re-roll, or roll from one of your own tables
+    const bl = out.querySelector('.forge-slots');
+    if (bl) {
+      bl.addEventListener('change', e => {
+        const t = e.target, k = t.dataset.slot || t.dataset.src; if (!k) return;
+        if (t.dataset.src) { if (t.value) req.tables[k] = t.value; else delete req.tables[k]; const was = locks.delete(k); reroll(k).then(() => { if (was) { locks.add(k); drawResult(); } }); return; }
+        const sl = r.slots[k]; if (!sl || sl.text === t.value) return;
+        r.slots[k] = { text: t.value }; locks.add(k); recompose();
+      });
+      bl.addEventListener('click', e => {
+        const b = e.target.closest('button'); if (!b) return;
+        if (b.dataset.sreroll) { const k = b.dataset.sreroll, was = locks.delete(k); reroll(k).then(() => { if (was) { locks.add(k); drawResult(); } }); }
+        if (b.dataset.slock) { const k = b.dataset.slock; locks.has(k) ? locks.delete(k) : locks.add(k); drawResult(); }
+      });
+    }
   }
+}
+
+// ---------- the slots a story is built from ----------
+function slotsHTML(r) {
+  const keys = RECIPES[r.kind]; if (!keys || !r.slots) return '';
+  return `<details class="forge-slots" open><summary><b>🧩 Building blocks</b> <span class="muted small">lock what you like, roll the rest, or roll a part from one of your own tables</span></summary>
+    ${keys.map(k => { const sl = r.slots[k] || {}, tabs = tablesFor(k), cur = req.tables[k] || '';
+      return `<div class="fs-row ${/GM only/.test(SLOT_LABEL[k]) ? 'fs-gm' : ''}"><span class="fs-l">${esc(SLOT_LABEL[k] || k)}</span>
+        <input data-slot="${k}" value="${esc(sl.text || '')}" title="${sl.id ? 'Linked to an entry in your world' : sl.from ? 'From ' + esc(sl.from) : ''}">${sl.id ? '<span class="fs-link" title="An entry in your world">🔗</span>' : ''}
+        ${tabs.length ? `<select data-src="${k}" title="Where this part comes from"><option value="">🌍 World</option>${tabs.map(t => `<option value="${t.id}" ${t.id === cur ? 'selected' : ''}>🎲 ${esc(t.name)}</option>`).join('')}</select>` : ''}
+        <button class="icon small" data-sreroll="${k}" title="Roll just this">🎲</button><button class="icon small fs-lock ${locks.has(k) ? 'on' : ''}" data-slock="${k}" title="${locks.has(k) ? 'Locked' : 'Lock this'}">${locks.has(k) ? '🔒' : '🔓'}</button></div>`; }).join('')}
+  </details>`;
 }
 
 // ---------- combat stats for characters ----------
@@ -201,6 +209,14 @@ function ensureEntry(x, r) {
   if (x.id && getEntry(x.id)) return getEntry(x.id);
   const existing = W().entries.find(e => e.name.toLowerCase() === x.name.toLowerCase());
   if (existing) { x.id = existing.id; return existing; }
+  // people go through the one character builder, with the story's name, role, description and secret kept
+  if ((x.type || 'character') === 'character') {
+    const p = makePerson({ name: x.name, role: x.role || '', homeId: r.location, description: linkify(x.description || '', r), secret: linkify(x.secret || '', r), level: req.level });
+    p.tags = ['story-forge', 'builder']; x.id = p.id;
+    if (x === r.target && r.stats && npcById(r.stats)) { const tpl = npcById(r.stats); p.sheet = monsterToSheet({ ...tpl, name: x.name }, { theme: 'parchment' }); p.sheet.src = ''; p.sheet.cr = tpl.cr; p.sheet.notes = `Combat stats based on the SRD’s ${tpl.name} (CR ${tpl.cr}).`; ensureSheet(p); }
+    if (x.memberOf && getEntry(x.memberOf.id) && !W().relations.some(rl => rl.from === p.id && rl.to === x.memberOf.id)) W().relations.push({ id: uid(), from: p.id, to: x.memberOf.id, label: 'member of' });
+    save(); return p;
+  }
   const e = newEntry(x.type || 'character', x.name);
   e.summary = (x.description || '').split('. ')[0].slice(0, 200);
   e.body = x.description || '';
@@ -298,7 +314,11 @@ function saveQuest(r) {
   const w = W();
   if (r.target) ensureEntry(r.target, r);
   if (r.giver && !r.giver.id) ensureEntry({ ...r.giver, type: 'character' }, { ...r, kind: 'giver' });
-  for (const n of r.newEntries || []) { const e = newEntry(n.type, n.name); e.summary = n.summary; e.tags = ['story-forge']; }
+  for (const n of r.newEntries || []) {
+    if (W().entries.some(e => e.name.toLowerCase() === n.name.toLowerCase())) continue;
+    if (n.type === 'character') makePerson({ name: n.name, role: n.role || '', homeId: r.location, description: n.summary || '', level: req.level });
+    else { const e = newEntry(n.type, n.name); e.summary = n.summary; e.tags = ['story-forge']; }
+  }
   if (r.giver?.id && r.target?.id && r.kind === 'bounty') w.relations.push({ id: uid(), from: r.giver.id, to: r.target.id, label: 'put a bounty on' });
   const L = t => linkify(t, r);
   const desc = [
@@ -320,47 +340,4 @@ function asText(r) {
     r.objectives?.length && 'Objectives:\n' + r.objectives.map(x => '- ' + x).join('\n'), r.clues?.length && 'Clues:\n' + r.clues.map(x => '- ' + x).join('\n'),
     r.complications?.length && 'Complications:\n' + r.complications.map(x => '- ' + x).join('\n'), r.rumours?.length && 'Rumours:\n' + r.rumours.map(x => '- ' + x).join('\n'),
     r.twist && `Twist: ${r.twist}`].filter(Boolean).join('\n\n');
-}
-
-// ---------- AI settings ----------
-export function aiSettings(onSaved) {
-  const cfg = getAI();
-  const draw = m => {
-    const p = PROVIDERS[cfg.provider];
-    m.innerHTML = `<h2>🤖 AI settings</h2>
-      <p class="muted small" style="margin-top:-4px">Optional. Connect your own AI account to let Story Forge write with a real model. Without it, the free built-in generator is used.</p>
-      <label>Provider</label>
-      <select id="ap">${Object.entries(PROVIDERS).map(([k, v]) => `<option value="${k}" ${cfg.provider === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select>
-      <p class="small muted">${esc(p.help)}</p>
-      ${p.needsKey ? `<label>API key</label><div class="row"><input id="ak" type="password" value="${esc(cfg.key)}" placeholder="${cfg.provider === 'anthropic' ? 'sk-ant-…' : 'sk-…'}" autocomplete="off"><button class="shrink" id="ashow">👁</button></div>` : ''}
-      ${cfg.provider === 'openai' || cfg.provider === 'ollama' ? `<label>Base URL</label><input id="ab" value="${esc(cfg.base || p.base)}">` : ''}
-      ${p.server ? `<p class="small">${connected() ? '✅ Signed in to your server.' : '⚠️ Not signed in yet — open <a href="#/cloud">☁️ Cloud & devices</a>.'}</p>`
-        : `<label>Model</label><input id="am" list="am-l" value="${esc(cfg.model || p.models[0])}"><datalist id="am-l">${p.models.map(x => `<option value="${x}">`).join('')}</datalist>`}
-      <div class="ai-note">${p.server ? '🔒 Requests go to your own server, which talks to the AI. No keys are stored on this device.' : '🔒 Your key is saved only in this browser'} ${p.server ? '' : ' (never in backups or on GitHub). When you forge with AI, your request and the related parts of your world are sent to the provider. Any charges are billed to your account with them.'}</div>
-      <div id="atest" class="small"></div>
-      <div class="modal-actions">${cfg.key ? '<button class="danger" data-a="forget">Forget key</button>' : ''}<span style="flex:1"></span><button data-a="test">Test connection</button><button data-a="no">Cancel</button><button class="primary" data-a="save">Save</button></div>`;
-  };
-  const read = m => {
-    cfg.key = m.querySelector('#ak')?.value.trim() ?? cfg.key;
-    cfg.model = m.querySelector('#am')?.value.trim() ?? cfg.model ?? '';
-    if (m.querySelector('#ab')) cfg.base = m.querySelector('#ab').value.trim();
-  };
-  openModal('', m => {
-    draw(m);
-    m.addEventListener('change', e => { if (e.target.id === 'ap') { read(m); cfg.provider = e.target.value; cfg.model = ''; cfg.base = ''; draw(m); } });
-    m.addEventListener('click', async e => {
-      if (e.target.id === 'ashow') { const k = m.querySelector('#ak'); k.type = k.type === 'password' ? 'text' : 'password'; return; }
-      const a = e.target.dataset.a; if (!a) return;
-      if (a === 'no') return closeModal();
-      read(m);
-      if (a === 'forget') { cfg.key = ''; setAI(cfg); draw(m); toast('Key removed from this browser'); return; }
-      if (a === 'test') {
-        const t = m.querySelector('#atest'); t.textContent = 'Testing…'; t.className = 'small muted';
-        try { const reply = await complete({ system: 'You are a connection test.', user: 'Reply with exactly: The forge is lit.', maxTokens: 20 }, cfg); t.textContent = '✅ Connected — the model replied: ' + reply.slice(0, 80); t.className = 'small ok-text'; }
-        catch (err) { t.textContent = '❌ ' + err.message; t.className = 'small danger-text'; }
-        return;
-      }
-      if (a === 'save') { setAI(cfg); closeModal(); toast(aiReady(cfg) ? 'AI connected' : 'Saved'); onSaved?.(); }
-    });
-  });
 }

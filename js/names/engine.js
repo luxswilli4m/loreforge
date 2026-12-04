@@ -153,7 +153,11 @@ function rawGiven(r, namer, gender, rarity) {
   const g = namer.given, set = gender === 'any' ? pick(r, ['f', 'm', 'n']) : gender;
   const endings = (g[set]?.length ? g[set] : g.n?.length ? g.n : g.m) || [''];
   const midChance = 0.25 + 0.35 * rarity;
-  return tidy(pick(r, g.start) + (g.mid?.length && rnd(r)() < midChance ? pick(r, g.mid) : '') + pick(r, endings));
+  const st = pick(r, g.start), en = pick(r, endings);
+  let mid = g.mid?.length && rnd(r)() < midChance ? pick(r, g.mid) : '';
+  // no stutters: skip a middle that the ending (or the start) already repeats, as in El-mun-mund
+  if (mid && (en.toLowerCase().startsWith(mid.toLowerCase().slice(0, 2)) || st.toLowerCase().endsWith(mid.toLowerCase()))) mid = '';
+  return tidy(st + mid + en);
 }
 function rawFamily(r, namer, gender, rarity) {
   const f = namer.family || { style: 'none' };
