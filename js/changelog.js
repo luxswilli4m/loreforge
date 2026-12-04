@@ -4,6 +4,9 @@
 // or, when an update brings several features, `sections`: one { title, icon, summary, added, improved, fixed } per feature.
 // The build stamp beside it (js/build.js) is written automatically by tools/build_precache.py.
 export const CHANGES = [
+  { v: '1.17.2', date: '2026-12-04', title: 'Offline fix for dice, Story Forge and generators', icon: '📴',
+    summary: 'The whole app is now saved for offline use on your first visit, including the parts that were being missed.',
+    fixed: ['The dice, Story Forge, the generators, the AI helpers and tracing weren’t being saved for offline use until you had opened them once online. They’re now saved with everything else, so they work with no internet straight away.'] },
   { v: '1.17.1', date: '2026-12-04', title: 'Bug check', icon: '🔧',
     summary: 'Fixes from a careful check of the last update.',
     fixed: ['Dates converted between worlds whose time runs at different speeds could land one day early because of a rounding slip. They now land on the right day every time.',

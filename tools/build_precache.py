@@ -8,7 +8,8 @@ SKIP_DIRS = {'.git', 'cloudflare', 'tools', 'node_modules'}
 
 files = []
 for d, dirs, fs in os.walk(ROOT):
-    dirs[:] = sorted(x for x in dirs if x not in SKIP_DIRS)
+    # skip these only at the top level: js/tools/ is part of the app and must be cached
+    dirs[:] = sorted(x for x in dirs if not (d == ROOT and x in SKIP_DIRS) and x not in ('.git', 'node_modules'))
     for f in sorted(fs):
         if f == 'sw.js' or not f.endswith(KEEP): continue
         files.append(os.path.relpath(os.path.join(d, f), ROOT).replace(os.sep, '/'))
