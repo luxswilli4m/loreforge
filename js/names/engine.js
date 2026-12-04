@@ -5,6 +5,7 @@
 // are unlikely; "prefer rarer names" leans further toward sounds the world hasn't used yet.
 import { W, getEntry } from '../store.js';
 import { CORE_PACK } from './core.js';
+import { officialPacks } from '../packs.js';
 import { namingOf, culturesOfPlace, cultureList } from '../views/cultures.js';
 
 const BUILT_IN = [CORE_PACK];
@@ -15,7 +16,8 @@ const pick = (r, a) => a[Math.floor(rnd(r)() * a.length)];
 
 // ---------- packs ----------
 export const builtInPacks = () => BUILT_IN;
-export function allPacks() { return [...BUILT_IN, ...(W()?.namePacks || [])]; }
+// core, then official packs published from Studio, then packs imported into this world (a world's own copy wins)
+export function allPacks() { const mine = W()?.namePacks || [], ids = new Set(mine.map(p => p.id)); return [...BUILT_IN, ...officialPacks().filter(p => !ids.has(p.id)), ...mine]; }
 export function activePacks() {
   const off = new Set(W()?.settings?.packsOff || []);
   return allPacks().filter(p => !off.has(p.id));

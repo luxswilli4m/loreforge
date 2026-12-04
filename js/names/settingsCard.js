@@ -17,7 +17,7 @@ export function namesCard(box, w) {
       <label>Try a style</label><div class="row"><select id="nm-try">${styleOptionsHTML('any', { species })}</select><button class="shrink" id="nm-roll">🎲</button></div>
       <p class="small" id="nm-out" style="min-height:1.4em"></p>
       <details ${box.dataset.packs ? 'open' : ''} data-sec="packs"><summary class="small"><b>Name packs</b> (${on.size} of ${allPacks().length} on)</summary>
-        <div class="nm-packs">${allPacks().map(p => `<label class="check" title="${esc(p.note || '')}"><input type="checkbox" data-pack="${esc(p.id)}" ${on.has(p.id) ? 'checked' : ''} ${p.builtIn ? 'disabled' : ''}> ${esc(p.name)} <span class="muted small">v${esc(p.version || 1)} · ${p.themes.length} themes${p.builtIn ? ' · built in' : ''}</span>
+        <div class="nm-packs">${allPacks().map(p => `<label class="check" title="${esc(p.note || '')}"><input type="checkbox" data-pack="${esc(p.id)}" ${on.has(p.id) ? 'checked' : ''} ${p.builtIn ? 'disabled' : ''}> ${esc(p.name)} <span class="muted small">v${esc(p.version || 1)} · ${p.themes.length} themes${p.builtIn ? ' · built in' : p.official ? ' · official' : ''}${p.tables?.length ? ` · ${p.tables.length} tables` : ''}</span>
           <button class="icon small" data-export="${esc(p.id)}" title="Download this pack as a file">📤</button></label>`).join('')}</div>
         <p class="muted small">Packs add name themes, species defaults and titles. More can come as expansions, or you can share your own as a file.</p>
         <label class="btn small" style="display:inline-block">📥 Add a pack (.json)<input type="file" id="nm-import" accept=".json,application/json" hidden></label>

@@ -4,6 +4,13 @@
 // or, when an update brings several features, `sections`: one { title, icon, summary, added, improved, fixed } per feature.
 // The build stamp beside it (js/build.js) is written automatically by tools/build_precache.py.
 export const CHANGES = [
+  { v: '1.23', date: '2026-12-04', title: 'Official expansion packs', icon: '📦',
+    summary: 'Loreforge can now receive expansion packs: new name themes, species and culture defaults, titles and random tables, published by the developer and delivered on your next visit.',
+    added: ['Official packs appear in World settings → Names alongside the core pack, marked “official”. Switch any of them off there, as with your own packs.',
+      'Random tables from your switched-on packs appear on the GM Screen under 📦 From your packs. Roll on them, or press ⧉ to copy one into your own tables and change it.',
+      'Story Forge offers pack tables for each part of a story too, next to your own tables.',
+      'Packs are fetched fresh each visit and kept for offline use. A new or updated pack isn’t an app update.'],
+    improved: ['A pack you imported yourself with the same id as an official one takes its place in that world.'] },
   { v: '1.22', date: '2026-12-04', title: 'Announcements and unlock keys', icon: '📣',
     summary: 'A new Announcements page for news about Loreforge, and unlock keys for extras. Everything in Loreforge stays free; cloud sync now needs a key.',
     sections: [

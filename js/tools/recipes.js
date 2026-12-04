@@ -6,7 +6,7 @@ import { W, getEntry } from '../store.js';
 import { rng, randomSeed } from '../gen/core.js';
 import { gatherContext, offlineStory, isReligion } from './storyforge.js';
 import { sectionOf, culturesOfPlace } from '../views/cultures.js';
-import { personName } from '../names/engine.js';
+import { personName, activePacks } from '../names/engine.js';
 import { ancestorsOf } from '../hierarchy.js';
 import { loadLibrary, crNum } from '../gen/statblocks.js';
 import { roll as rollDice } from './dice.js';
@@ -43,7 +43,13 @@ export const SLOT_LABEL = { giver: 'Quest giver', target: 'Target', crime: 'Crim
 const TABLE_HINT = { target: /villain|target|wanted|foe|enem/, foe: /encounter|monster|foe|enem|creature/, reward: /reward|loot|treasure/, mark: /treasure|loot|item|prize/,
   complication: /complicat|problem|trouble/, trouble: /complicat|trouble/, twist: /twist/, rumour1: /rumou?r|gossip/, rumour2: /rumou?r|gossip/, rumour3: /rumou?r|gossip/, rumour4: /rumou?r|gossip/, rumour5: /rumou?r|gossip/,
   event: /travel|road|weather|journey|encounter/, festival: /festival|holiday|celebrat/, clue1: /clue/, clue2: /clue/, clue3: /clue/, place: /place|location|spot/, stranger: /npc|stranger|people/, motive: /motive/ };
-export const tablesFor = slot => (W().tables || []).filter(t => t.rows?.length).sort((a, b) => (TABLE_HINT[slot]?.test(b.name.toLowerCase()) || 0) - (TABLE_HINT[slot]?.test(a.name.toLowerCase()) || 0));
+// your own random tables, then the tables in your switched-on packs (read-only, ids start pack:)
+export function allTables() {
+  const own = (W()?.tables || []).filter(t => t.rows?.length);
+  const fromPacks = activePacks().flatMap(p => (p.tables || []).map(t => ({ ...t, id: `pack:${p.id}:${t.id}`, pack: p.name })));
+  return [...own, ...fromPacks];
+}
+export const tablesFor = slot => allTables().filter(t => t.rows?.length).sort((a, b) => (TABLE_HINT[slot]?.test(b.name.toLowerCase()) || 0) - (TABLE_HINT[slot]?.test(a.name.toLowerCase()) || 0));
 export function rollTable(t) {
   const total = t.rows.reduce((a, x) => a + (+x.w || 1), 0); let v = Math.random() * total, row = t.rows[0];
   for (const x of t.rows) { v -= +x.w || 1; if (v < 0) { row = x; break; } }
@@ -110,7 +116,7 @@ async function fillSlot(k, req, ctx, seeds, base, r, slots) {
   return v;
 }
 async function fillSlotNow(k, req, ctx, seeds, base, r, slots) {
-  const tbl = req.tables?.[k] && (W().tables || []).find(t => t.id === req.tables[k]);
+  const tbl = req.tables?.[k] && allTables().find(t => t.id === req.tables[k]);
   if (tbl?.rows?.length) return { text: rollTable(tbl), from: tbl.name };
   const where = ctx.loc?.name || 'the city', spots = [...(ctx.places || []).map(p => p.name), ...GENERIC.scene];
   const faction = (ctx.factions || []).find(f => !isReligion(f)), religion = (ctx.religions || [])[0];

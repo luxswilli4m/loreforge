@@ -185,7 +185,7 @@ function slotsHTML(r) {
     ${keys.map(k => { const sl = r.slots[k] || {}, tabs = tablesFor(k), cur = req.tables[k] || '';
       return `<div class="fs-row ${/GM only/.test(SLOT_LABEL[k]) ? 'fs-gm' : ''}"><span class="fs-l">${esc(SLOT_LABEL[k] || k)}</span>
         <input data-slot="${k}" value="${esc(sl.text || '')}" title="${sl.id ? 'Linked to an entry in your world' : sl.from ? 'From ' + esc(sl.from) : ''}">${sl.id ? '<span class="fs-link" title="An entry in your world">🔗</span>' : ''}
-        ${tabs.length ? `<select data-src="${k}" title="Where this part comes from"><option value="">🌍 World</option>${tabs.map(t => `<option value="${t.id}" ${t.id === cur ? 'selected' : ''}>🎲 ${esc(t.name)}</option>`).join('')}</select>` : ''}
+        ${tabs.length ? `<select data-src="${k}" title="Where this part comes from"><option value="">🌍 World</option>${tabs.map(t => `<option value="${t.id}" ${t.id === cur ? 'selected' : ''}>${t.pack ? '📦' : '🎲'} ${esc(t.name)}${t.pack ? ` (${esc(t.pack)})` : ''}</option>`).join('')}</select>` : ''}
         <button class="icon small" data-sreroll="${k}" title="Roll just this">🎲</button><button class="icon small fs-lock ${locks.has(k) ? 'on' : ''}" data-slock="${k}" title="${locks.has(k) ? 'Locked' : 'Lock this'}">${locks.has(k) ? '🔒' : '🔓'}</button></div>`; }).join('')}
   </details>`;
 }

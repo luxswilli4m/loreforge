@@ -5,6 +5,7 @@ import { skyOn } from '../science/tides.js';
 import { esc, openModal, closeModal, toast, confirmDialog, go, typeColor } from '../util.js';
 import { rollAndLog, rollHTML, history } from '../tools/dice.js';
 import { GENERATORS } from '../tools/generators.js';
+import { allTables } from '../tools/recipes.js';
 import { pickEntryDialog } from './graph.js';
 
 const CONDITIONS = ['Blinded', 'Charmed', 'Deafened', 'Frightened', 'Grappled', 'Incapacitated', 'Invisible', 'Paralyzed', 'Petrified', 'Poisoned', 'Prone', 'Restrained', 'Stunned', 'Unconscious', 'Concentrating', 'Exhausted'];
@@ -125,11 +126,16 @@ export function render(main) {
   if (lastGen) showGen(lastGen);
 
   // ---------- random tables ----------
+  const packTables = () => allTables().filter(t => t.pack);
   function drawTables() {
-    $m('#tlist').innerHTML = w.tables.length ? w.tables.map(t => `<div class="table-row" data-id="${t.id}">
+    const pt = packTables();
+    $m('#tlist').innerHTML = (w.tables.length ? w.tables.map(t => `<div class="table-row" data-id="${t.id}">
       <button class="small" data-troll>🎲 ${esc(t.name)}</button><span class="muted small">${t.rows.length} rows</span><span style="flex:1"></span>
       <button class="icon small" data-tedit title="Edit">✎</button><button class="icon small" data-tdel title="Delete">🗑</button></div>`).join('')
-      : '<p class="muted small">Make your own tables — random encounters, rumours, loot — then roll on them with one click.</p>';
+      : '<p class="muted small">Make your own tables — random encounters, rumours, loot — then roll on them with one click.</p>')
+      + (pt.length ? `<p class="muted small" style="margin:10px 0 4px">📦 From your packs</p>` + pt.map(t => `<div class="table-row" data-id="${esc(t.id)}" title="From the ${esc(t.pack)} pack (switch packs on or off in World settings → Names)">
+      <button class="small" data-troll>📦 ${esc(t.name)}</button><span class="muted small">${t.rows.length} rows · ${esc(t.pack)}</span><span style="flex:1"></span>
+      <button class="icon small" data-tcopy title="Make your own editable copy">⧉</button></div>`).join('') : '');
   }
   function tableDialog(t) {
     const isNew = !t;
@@ -154,7 +160,8 @@ export function render(main) {
   $m('#tadd').onclick = () => tableDialog();
   $m('#tlist').addEventListener('click', async e => {
     const row = e.target.closest('.table-row'); if (!row) return;
-    const t = w.tables.find(x => x.id === row.dataset.id);
+    const t = w.tables.find(x => x.id === row.dataset.id) || packTables().find(x => x.id === row.dataset.id);
+    if (e.target.closest('[data-tcopy]')) { const c = { id: uid(), name: t.name, rows: t.rows.map(r => ({ ...r })) }; w.tables.push(c); save(); drawTables(); toast(`Copied “${t.name}” into your own tables`); return; }
     if (e.target.closest('[data-tedit]')) return tableDialog(t);
     if (e.target.closest('[data-tdel]')) { if (await confirmDialog(`Delete the table “${t.name}”?`)) { w.tables = w.tables.filter(x => x !== t); save(); drawTables(); } return; }
     if (e.target.closest('[data-troll]')) {

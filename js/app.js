@@ -368,6 +368,7 @@ window.addEventListener('beforeunload', () => { saveNow(); });
   onConflict(cloudView.conflictPrompt);
   startCloud();
   newsOnStart().catch(console.error);
+  import('./packs.js').then(P => P.loadOfficialPacks()).catch(console.error);
 })();
 
 // cloud sync only runs with a key that unlocks it (or on a device that was already connected before keys existed)
