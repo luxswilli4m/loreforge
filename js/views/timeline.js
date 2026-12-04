@@ -4,6 +4,7 @@ import { W, uid, save, formatDate, dateKey, eraFor, dayIndex, fromDayIndex, mont
 import { calendarFlowMaths } from './dimensions.js';
 import { VERSIONS, versionOf, orbitFor, outOfDate, buildVersion } from '../science/calendars.js';
 import { versionDialog } from '../science/versionDialog.js';
+import * as PH from '../science/phenomena.js';
 import { weatherOn, bodyForCalendar, seasonAtT } from '../science/climateData.js';
 import { seasonAt } from '../science/climate.js';
 import { skyOn, monthMarks, isMoonFestivalDay, moonsOfCalendar } from '../science/tides.js';
@@ -673,7 +674,7 @@ function openDay(main, d) {
         ${sk.tides.length ? `<div class="muted small">High tide ${hi.map(x => `${tod(x)} (${x.h.toFixed(1)} m)`).join(', ') || '—'} · low ${lo.map(x => `${tod(x)} (${x.h.toFixed(1)} m)`).join(', ') || '—'}</div>` : ''}
         ${sk.events.filter(e => e.notable).map(e => `<div class="dp-skyev">${e.icon} <b>${esc(e.title)}</b></div>`).join('')}`; })()}
     ${(() => { const wx = weatherOn(cal, d); if (!wx) return ''; const note = (wx.season?.notes || '').split('\n')[0];
-      return `<div class="dp-wx"><b>${wx.icon}</b><span>${esc(wx.label)}, ${wx.lo}° to ${wx.hi}°${wx.locked ? ' 🔒' : ''}</span><a class="small" href="#/climate/${wx.body.id}" title="Climate & weather for ${esc(wx.body.name)}">🌡</a></div>${note ? `<p class="muted small" style="margin:4px 0 0">${esc(wx.season.name)}: ${esc(note.slice(0, 140))}</p>` : ''}`; })()}
+      return `<div class="dp-wx"><b>${wx.icon}</b><span>${esc(wx.label)}, ${wx.lo}° to ${wx.hi}°${wx.locked ? ' 🔒' : ''}</span><a class="small" href="#/climate/${wx.body.id}" title="Climate & weather for ${esc(wx.body.name)}">🌡</a></div>${note ? `<p class="muted small" style="margin:4px 0 0">${esc(wx.season.name)}: ${esc(note.slice(0, 140))}</p>` : ''}${(() => { try { const at = PH.dayOfDate(wx.body, d, cal), on = at ? PH.activeOn(wx.body, at.year, at.day) : []; return on.map(p => { const k = PH.kindOf(p); return `<div class="dp-wx dp-ev"><b>${k.icon}</b><span>${p.entryId ? `<a href="#/entry/${p.entryId}">${esc(p.name || k.name)}</a>` : esc(p.name || k.name)} <span class="muted small">${esc(PH.severityText(p))}</span></span></div>`; }).join(''); } catch { return ''; } })()}`; })()}
     ${yearly.length ? `<div class="dp-sec"><h5>Every year</h5>${yearly.map(y => `<div class="dp-item" style="--tc:${y.color || 'var(--accent)'}"><div class="dp-main"><b>★ ${esc(y.title)}</b>${y.text ? `<div class="prose small">${md(y.text)}</div>` : ''}</div>
       <button class="icon small shrink" data-dp="yedit" data-id="${y.id}" title="Edit">✎</button></div>`).join('')}</div>` : ''}
     <div class="dp-sec"><h5>Events</h5>${evs.length ? evs.map(it => it.kind === 'session'

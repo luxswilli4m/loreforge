@@ -1933,3 +1933,16 @@ button.tl-drift { background: none; border: 1px dashed currentColor; padding: 2p
 .h-qr canvas { display: block; width: 132px; height: 132px; image-rendering: pixelated; border-radius: 6px; }
 .h-code { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; align-items: baseline; }
 .h-code b { font-size: 1.25em; letter-spacing: .04em; font-family: ui-monospace, Menlo, monospace; }
+
+.cl-ev-card { margin-bottom: 14px; }
+.ev-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.ev-row { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid var(--line); border-left: 3px solid var(--tc); border-radius: 8px; }
+.ev-ic { font-size: 1.5em; }
+.ev-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; }
+@media (max-width: 800px) { .ev-grid { grid-template-columns: 1fr; } }
+.ev-more { margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.ev-more summary { cursor: pointer; font-weight: 600; }
+.ev-map { border-radius: 8px; overflow: hidden; border: 1px solid var(--line); }
+.ev-map canvas { display: block; width: 100%; height: auto; cursor: crosshair; touch-action: none; }
+.wx-day { position: relative; }
+.wx-ev { position: absolute; right: -3px; top: -5px; font-size: 10px; font-style: normal; }

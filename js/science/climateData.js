@@ -4,6 +4,7 @@ import * as E from './engine.js';
 import * as C from './climate.js';
 import { W, save, yearLength, yearDays, dayIndex, daysBeforeYear, convertDate } from '../store.js';
 import { ensureSci, worldFacts, centreOf, calendarFor, WORLDISH, isMoonBody } from './panel.js';
+import { yearAt } from './weatherLive.js';
 
 export const SEASON_COLOURS = ['#6d9dc5', '#81b29a', '#e9c46a', '#e07a5f', '#c77dff', '#5fa8d3', '#f4a261', '#2a9d8f'];
 const defaultNames = cal => (cal?.seasons || []).filter(Boolean).length ? cal.seasons.filter(Boolean) : ['Winter', 'Spring', 'Summer', 'Autumn'];
@@ -84,21 +85,18 @@ export function yearInfo(b) {
 const wxCache = new Map();
 // opt: { lat, dT } — a particular place: its latitude, and how much colder its height makes it (°C)
 export function weatherYear(b, year, opt = {}) {
-  const c = climateOf(b), yi = yearInfo(b), N = yi.len(year), lat = opt.lat ?? c.lat ?? 45, dT = opt.dT || 0;
-  const key = JSON.stringify([b.id, year, N, c.weather.seed, paramsFor(b), c.handles, c.seasons, lat, dT, c.freeBase, c.freeSwing, modeFor(b)]);
+  const c = climateOf(b), home = homeOf(b), at = opt.lat != null ? { lat: opt.lat, lon: opt.lon ?? 0, dT: opt.dT || 0, rainK: opt.rainK ?? 1 } : home;
+  const key = JSON.stringify([b.id, year, c.weather.seed, paramsFor(b), c.handles, c.seasons, at, c.freeBase, c.freeSwing, modeFor(b), (W().phenomena || []).filter(p => p.bodyId === b.id)]);
   if (!wxCache.has(key)) {
     if (wxCache.size > 40) wxCache.clear();
-    const cur = curves(b, lat), seasons = seasonsOf(b), foggy = (c.ocean ?? 0.7) > 0.45, sh = seasonShift(b, lat);
-    const days = Array.from({ length: N }, (_, i) => {
-      const t = (i + 0.5) / N, k = Math.min(359, Math.floor(t * 360)), s = C.seasonAt(seasons, ((t - sh) % 1 + 1) % 1);
-      return { hi: cur.hi[k] - dT, lo: cur.lo[k] - dT, season: s, foggy: foggy && /spring|autumn|fall|mist|thaw/i.test(s?.name || '') };
-    });
-    wxCache.set(key, C.forecast(days, C.hashSeed(`${b.id}:${year}:${c.weather.seed}`)).map((d, i) => ({ ...d, season: days[i].season })));
+    wxCache.set(key, yearAt(b, year, at.lat, at.lon, { dT: at.dT, rainK: at.rainK }));
   }
   const out = wxCache.get(key);
-  if (opt.lat != null) return out; // a particular place: locked days belong to the main forecast
+  if (opt.lat != null) return out; // a particular place: locked days belong to the main forecast (your home place)
   return out.map((d, i) => { const L = c.weather.locked[`${year}:${i}`]; return L ? { ...d, ...L, locked: true } : d; });
 }
+// the place the main forecast (and the Timeline's weather) is for: picked on the climate globe
+export function homeOf(b) { const c = climateOf(b); return { lat: c.lat ?? 45, lon: c.lon ?? 0, dT: c.homeDT || 0, rainK: c.homeRainK ?? 1 }; }
 
 // the weather on a date in any calendar, for the planet that calendar belongs to (or null)
 export function weatherOn(cal, d) {

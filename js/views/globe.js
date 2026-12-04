@@ -119,6 +119,7 @@ export function createGlobe(cv, wrap, opts = {}) {
       for (let k = 0; k <= 180; k++) { const p = project(L, -180 + k * 2); if (p) { on ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y); on = true; } else on = false; }
       ctx.stroke(); ctx.restore();
     }
+    opts.overlay?.(ctx, project, { S, R, cx, cy });
     const mk = opts.marker?.();
     if (mk) { const p = project(mk.lat, mk.lon); if (p) { ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(5, S / 70), 0, Math.PI * 2); ctx.fillStyle = '#e05a3a'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke(); } }
   }

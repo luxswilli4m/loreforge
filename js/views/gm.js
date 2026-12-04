@@ -8,10 +8,16 @@ import { GENERATORS } from '../tools/generators.js';
 import { allTables } from '../tools/recipes.js';
 import { pickEntryDialog } from './graph.js';
 
+import * as P from '../science/phenomena.js';
 const CONDITIONS = ['Blinded', 'Charmed', 'Deafened', 'Frightened', 'Grappled', 'Incapacitated', 'Invisible', 'Paralyzed', 'Petrified', 'Poisoned', 'Prone', 'Restrained', 'Stunned', 'Unconscious', 'Concentrating', 'Exhausted'];
 let lastGen = null;
 
 // today in-world: the weather on the main world, if its planet has climate set up
+// weather events happening on that world today
+function evToday(b) {
+  try { const t = P.todayOn(b), on = P.activeOn(b, t.year, t.day); if (!on.length) return '';
+    return `<div class="gm-evs">${on.map(p => { const k = P.kindOf(p); return `<p class="small" style="margin:6px 0 0">${k.icon} <b>${esc(p.name || k.name)}</b> <span class="muted">${esc(P.severityText(p))}</span>${p.entryId ? ` <a href="#/entry/${p.entryId}">open</a>` : ''}</p>`; }).join('')}</div>`; } catch { return ''; }
+}
 function wxCard() {
   const w = W(), wx = weatherOn(w.calendar, w.calendar.current), sk = skyOn(w.calendar, w.calendar.current);
   if (!wx && !sk) return '';
@@ -23,7 +29,7 @@ function wxCard() {
   const note = (wx.season?.notes || '').split('\n')[0];
   return `<section class="card gm-wx"><h3>🌦 Today in-world</h3><p class="muted small" style="margin:0 0 6px">${esc(formatDate(w.calendar.current, true))}${wx.season ? ` · ${esc(wx.season.name)}` : ''}</p>
     <div class="wx-today"><b>${wx.icon}</b><div><div>${esc(wx.label)}</div><div class="muted">${wx.lo}° to ${wx.hi}°</div></div></div>
-    ${note ? `<p class="small" style="margin:8px 0 0">${esc(note)}</p>` : ''}${skyHTML}<a class="small" href="#/climate/${wx.body.id}">🌡 The year’s weather</a></section>`;
+    ${note ? `<p class="small" style="margin:8px 0 0">${esc(note)}</p>` : ''}${evToday(wx.body)}${skyHTML}<a class="small" href="#/climate/${wx.body.id}">🌡 The year’s weather</a></section>`;
 }
 export function render(main) {
   const w = W();
