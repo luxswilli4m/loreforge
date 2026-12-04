@@ -114,10 +114,11 @@ export function render(main) {
       </div>
       <div class="card" id="saving-card"></div>
       <div class="card" id="key-card"></div>
+      <div class="card"><h3>🧭 First steps</h3><p class="muted small" style="margin:0 0 8px">The short guided start on the Overview: six steps from an empty world to a place, a person and a map, ready to play.</p><button class="small" id="guide-on">${w.guide?.on ? 'Start the guide again' : 'Show the guide'}</button></div>
       <div class="card">
         <h3>Backup & sharing</h3>
         <p class="muted small">Download a copy of this world any time, with its Library files, to keep somewhere safe or move it to another computer.</p>
-        <div class="row" style="flex-wrap:wrap"><button id="exp">⬇ Export backup (.json)</button></div>
+        <div class="row" style="flex-wrap:wrap;gap:6px"><button id="exp">⬇ Export backup (.json)</button><button id="exp-md" title="Every entry as a Markdown file, ready for Obsidian or any editor">⬇ Export as Markdown</button><button id="imp-here" title="From World Anvil, Kanka, Obsidian or Markdown notes">⬆ Import into this world</button></div>
         <p class="muted small" style="margin-top:14px">Publish a read-only wiki for your players: one HTML file you can send, upload, or host. GM secrets and session prep are left out.</p>
         <button class="primary" id="wiki">📜 Export player wiki (.html)</button>
         <p class="muted small" id="usage" style="margin-top:12px"></p>
@@ -149,6 +150,9 @@ export function render(main) {
     box.querySelector('#key-open').onclick = keyDialog; };
   keyCard(); window.addEventListener('lf-licence', keyCard);
   $m('#exp').onclick = () => downloadBackup();
+  $m('#guide-on').onclick = () => import('./guide.js').then(G => { G.startGuide(w); w.guide.welcomed = true; save(); go('#/'); });
+  $m('#exp-md').onclick = () => import('./importer.js').then(I => I.exportDialog());
+  $m('#imp-here').onclick = () => import('./importer.js').then(I => I.importDialog({ into: 'here' }));
   $m('#wiki').onclick = async () => { toast('Building wiki…'); download(`${slug(w.name)}-wiki.html`, await buildWiki(), 'text/html'); toast('Wiki exported'); };
   $m('#del').onclick = async () => {
     if (await confirmDialog(`Permanently delete “${w.name}”? This can’t be undone unless you have a backup.`)) {

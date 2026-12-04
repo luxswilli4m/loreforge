@@ -7,6 +7,7 @@ import { rng, randomSeed } from '../gen/core.js';
 import { gatherContext, offlineStory, isReligion } from './storyforge.js';
 import { sectionOf, culturesOfPlace } from '../views/cultures.js';
 import { personName, activePacks } from '../names/engine.js';
+import { listOf as L, isCoreTable } from '../names/tables.js';
 import { ancestorsOf } from '../hierarchy.js';
 import { loadLibrary, crNum } from '../gen/statblocks.js';
 import { roll as rollDice } from './dice.js';
@@ -46,7 +47,7 @@ const TABLE_HINT = { target: /villain|target|wanted|foe|enem/, foe: /encounter|m
 // your own random tables, then the tables in your switched-on packs (read-only, ids start pack:)
 export function allTables() {
   const own = (W()?.tables || []).filter(t => t.rows?.length);
-  const fromPacks = activePacks().flatMap(p => (p.tables || []).map(t => ({ ...t, id: `pack:${p.id}:${t.id}`, pack: p.name })));
+  const fromPacks = activePacks().filter(p => !p.builtIn).flatMap(p => (p.tables || []).filter(t => !isCoreTable(t.id)).map(t => ({ ...t, id: `pack:${p.id}:${t.id}`, pack: p.name })));
   return [...own, ...fromPacks];
 }
 export const tablesFor = slot => allTables().filter(t => t.rows?.length).sort((a, b) => (TABLE_HINT[slot]?.test(b.name.toLowerCase()) || 0) - (TABLE_HINT[slot]?.test(a.name.toLowerCase()) || 0));
@@ -85,22 +86,8 @@ export function worldSeeds(ctx) {
   return { rivals, quests, events, cults, festivals, taboos, moons, portals, dims, items, climate };
 }
 
-const GENERIC = {
-  deadline: ['within three days', 'before the tenday is out', 'by the next market day', 'before the harvest is in', 'before word reaches the capital'],
-  goal: ['recover {treasure}', 'escort a key witness safely out of {where}', 'find out who is behind the trouble in {where}', 'broker peace before blood is spilled', 'deliver a sealed message no one else can be trusted with', 'clear the old road of whatever lairs on it'],
-  treasure: ['the Sunstone Chalice', 'a dragon-bone key', 'the city charter', 'a reliquary of a forgotten saint', 'the harbour master’s ledger', 'a crown that was never worn', 'a map drawn in silver ink', 'the last copy of a banned book'],
-  motive: ['money: debts that could not wait', 'love, or what was left of it', 'revenge for something years old', 'to keep a secret buried', 'ambition: the victim stood in the way', 'fear: the victim knew too much', 'faith: they believed it was ordained'],
-  scene: ['a locked study', 'the back room of a tavern', 'the temple steps at dawn', 'a barge on the river', 'the market at closing time', 'a burned-out warehouse', 'a garden maze'],
-  vault: ['a vault beneath the counting-house', 'the top room of a guarded tower', 'a shrine’s sealed reliquary', 'a ship anchored offshore', 'a noble’s private gallery', 'the governor’s strongbox'],
-  obstacle: ['a guard rotation that never quite leaves a gap', 'wards that scream when touched', 'a vault door that needs two keys', 'a nosy household servant', 'a hound that never sleeps', 'a floor that creaks in a pattern'],
-  inside: ['a disgruntled clerk', 'a bribed guard', 'the owner’s estranged child', 'a cleaner who sees everything', 'a forger who owes the party a favour'],
-  trigger: ['a debt is being collected the hard way', 'they mistake the party for someone else', 'a bargain went wrong moments ago', 'they were paid to stop anyone passing', 'hunger: it is the lean season', 'the party is standing on sacred ground'],
-  trouble: ['a pickpocket ring works the crowd', 'a rival’s agent plans to humiliate the hosts', 'the festival’s centrepiece goes missing', 'a fight breaks out over an old insult', 'someone has poisoned the wine', 'an uninvited guest arrives with a grudge'],
-  festival: ['the Lantern Night, when every window is lit', 'a harvest fair with games and a prize ox', 'the Feast of Masks', 'a coronation anniversary', 'the first-thaw procession', 'a remembrance day for an old war'],
-  event: ['a sudden storm forces the party to shelter', 'a broken bridge and a ferryman who names his price', 'a toll gate where none should be', 'smoke on the horizon from a burning farm', 'a merchant caravan stuck in the mud', 'tracks that circle the camp in the night'],
-  weatherCold: ['a blizzard closes the pass for a day', 'thin ice over a lake that is the only way across'], weatherHot: ['a dust storm swallows the road', 'the wells along the route are dry'],
-  stranger: ['a pilgrim walking the wrong way', 'a wounded messenger', 'a child alone at a crossroads', 'a peddler who knows the party’s names', 'a knight with no colours'],
-};
+// Story Forge's word lists live in the core pack (js/names/coreTables.js, ids story-…), so packs can add to them
+const GENERIC = new Proxy({}, { get: (_, k) => typeof k === 'string' ? L('story-' + k) : undefined });
 
 // a name for someone new, in the style of where the story happens
 function newName(ctx, role) {

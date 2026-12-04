@@ -29,7 +29,9 @@ export function setPackOn(id, on) {
 // import a pack from a JSON file's text; returns the pack or throws with a readable reason
 export function importPack(text) {
   let p; try { p = JSON.parse(text); } catch { throw new Error('That file isn’t a name pack (it isn’t valid JSON).'); }
-  if (!p || typeof p !== 'object' || !p.id || !p.name || !Array.isArray(p.themes)) throw new Error('A name pack needs an id, a name and a list of themes.');
+  if (!p || typeof p !== 'object' || !p.id || !p.name) throw new Error('A pack needs an id and a name.');
+  p.themes = Array.isArray(p.themes) ? p.themes : []; p.tables = Array.isArray(p.tables) ? p.tables : [];
+  if (!p.themes.length && !p.tables.length && !p.titles && !p.species && !p.cultures) throw new Error('That pack is empty: no name themes, tables, titles or defaults.');
   if (BUILT_IN.some(b => b.id === p.id)) throw new Error('That pack id belongs to a built-in pack.');
   for (const t of p.themes) if (!t.key || !t.name || !t.given?.start?.length) throw new Error(`The theme “${t.name || t.key || '?'}” is missing its key, name or given-name pieces.`);
   const w = W(); w.namePacks = (w.namePacks || []).filter(x => x.id !== p.id); w.namePacks.push({ ...p, builtIn: false });
@@ -40,7 +42,7 @@ export function exportPack(id) { const p = allPacks().find(x => x.id === id); re
 // every theme on offer: active packs first, then themes you made yourself (yours win on a matching key)
 export function themes() {
   const out = new Map();
-  for (const p of activePacks()) for (const t of p.themes) out.set(t.key, { ...t, pack: p.id });
+  for (const p of activePacks()) for (const t of p.themes || []) out.set(t.key, { ...t, pack: p.id });
   for (const t of W()?.nameThemes || []) out.set(t.key, { ...t, pack: 'own' });
   return [...out.values()];
 }

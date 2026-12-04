@@ -2,6 +2,7 @@
 // and wherever you start (＋ New character, the GM Screen, Story Forge, the combat tracker, a place's "who lives here?").
 // Roll everything, 🔒 lock what you like, roll again: only the unlocked parts change. Locks ripple: lock a culture and
 // re-rolled names, faith and customs stay in that culture. Quick → Story → Full sheet changes how much it asks, never loses anything.
+import { listOf as L } from '../names/tables.js'; // the word lists live in the core pack (js/names/coreTables.js)
 import { W, save, uid, getEntry, newEntry, TYPES } from '../store.js';
 import { esc, toast, openModal, closeModal, go } from '../util.js';
 import { rng, randomSeed } from '../gen/core.js';
@@ -13,22 +14,6 @@ import { gatherContext, isReligion } from '../tools/storyforge.js';
 import { ensureSheet } from './sheet.js';
 
 // ---------- tables ----------
-const BUILD = ['wiry', 'broad-shouldered', 'stooped', 'tall and gaunt', 'short and round', 'lean and weathered', 'heavyset', 'small and quick', 'willowy', 'stocky', 'barrel-chested', 'slight and graceful'];
-const FEATURE = ['a crooked nose broken more than once', 'a burn scar across one cheek', 'ink-stained fingers', 'a gap-toothed grin', 'braided silver hair', 'tattooed forearms', 'unsettlingly pale eyes',
-  'a carefully waxed moustache', 'calloused, scarred hands', 'a missing ear', 'freckles and wild red hair', 'rings on every finger', 'a shaved head and a ritual tattoo', 'one milky eye', 'a laugh line deep as a scar',
-  'a jaw like a shovel', 'long, elegant fingers', 'a fading bruise they won’t explain', 'very white, very straight teeth', 'a streak of white in dark hair'];
-const DRESS = ['a patched coat a size too big', 'faded finery that was expensive once', 'practical leathers, well oiled', 'robes that smell of incense', 'a hat with a ridiculous feather', 'a spotless apron',
-  'dark clothes that don’t catch the eye', 'a sailor’s salt-stained jacket', 'mismatched armour, lovingly kept', 'a scholar’s ink-spotted gown', 'bright silks in clashing colours', 'a travel-worn cloak with a hood always up'];
-const COLD = ['wrapped in furs against the cold', 'in a heavy wool cloak, collar up'], HOT = ['in light, loose linen against the heat', 'with a wide hat against the sun'];
-const TRAITS = ['nervous', 'warm', 'suspicious', 'blunt', 'charming', 'pious', 'greedy', 'curious', 'proud', 'gloomy', 'cheerful', 'secretive', 'kind-hearted', 'short-tempered', 'patient', 'boastful', 'shy',
-  'sardonic', 'loyal', 'scheming', 'generous', 'superstitious', 'meticulous', 'reckless', 'gentle', 'nosy', 'world-weary', 'idealistic', 'stubborn', 'flirtatious'];
-const VOICE = ['speaks in a whisper and checks over their shoulder', 'laughs at their own jokes before the punchline', 'never makes eye contact', 'taps the table while thinking', 'quotes scripture at every chance',
-  'calls everyone “friend”, even enemies', 'has a thick accent from somewhere far away', 'answers questions with questions', 'cracks their knuckles when nervous', 'talks too fast when excited', 'hums old sea shanties',
-  'is always eating something', 'speaks very formally, even to children', 'finishes other people’s sentences', 'pauses a long time before answering', 'uses far too many long words, some wrongly'];
-const FEARS = ['fire', 'deep water', 'being forgotten', 'the dark', 'losing their family', 'the gods’ judgement', 'poverty', 'magic they don’t understand', 'being found out', 'growing old', 'crowds', 'the sea',
-  'their own temper', 'debt collectors', 'heights', 'the dead'];
-const ALIGN = ['Lawful good', 'Neutral good', 'Chaotic good', 'Lawful neutral', 'Neutral', 'Chaotic neutral', 'Lawful evil', 'Neutral evil', 'Chaotic evil'];
-const AGES = ['young, barely twenty', 'in their twenties', 'in their thirties', 'middle-aged', 'in their fifties', 'grey and in their sixties', 'very old'];
 const JOBS = {
   port: ['sailor', 'dockhand', 'smuggler', 'harbourmaster', 'fishmonger', 'shipwright', 'net-mender', 'customs officer', 'tavern keeper', 'cartographer'],
   city: ['merchant', 'city guard', 'scribe', 'priest', 'noble', 'thief', 'innkeeper', 'alchemist', 'tailor', 'moneylender', 'street performer', 'magistrate', 'courtier', 'bookseller'],
@@ -102,19 +87,19 @@ function rollField(k, st, ctx, r) {
     case 'species': { const folk = culture && FOLK[culture.culture?.preset]; return folk && r() < 0.85 ? folk : r.pick(SPECIES_POOL()); }
     case 'name': return rollName(st, ctx, r);
     case 'role': return r.pick(r() < 0.75 ? JOBS[ctx.kind] : JOBS.any);
-    case 'age': return r.pick(AGES);
+    case 'age': return r.pick(L('look-ages'));
     case 'faith': { const fs = ctx.religions?.length ? ctx.religions : ctx.faiths; return fs.length && r() < 0.8 ? r.pick(fs).id : ''; }
-    case 'alignment': return r.pick(ALIGN);
-    case 'look': { const b = r.pick(BUILD); return capf(`${an(b)} ${b} ${species.toLowerCase()} with ${r.pick(FEATURE)}, ${ctx.climate === 'cold' ? r.pick(COLD) : ctx.climate === 'hot' ? r.pick(HOT) : 'wearing ' + r.pick(DRESS)}.`); }
-    case 'personality': { const t = r.shuffle(TRAITS.slice()); return `${capf(t[0])} and ${t[1]}.`; }
-    case 'voice': return capf(r.pick(VOICE)) + '.';
+    case 'alignment': return r.pick(L('look-alignments'));
+    case 'look': { const b = r.pick(L('look-build')); return capf(`${an(b)} ${b} ${species.toLowerCase()} with ${r.pick(L('look-features'))}, ${ctx.climate === 'cold' ? r.pick(L('look-cold')) : ctx.climate === 'hot' ? r.pick(L('look-hot')) : 'wearing ' + r.pick(L('look-dress'))}.`); }
+    case 'personality': { const t = r.shuffle(L('look-traits').slice()); return `${capf(t[0])} and ${t[1]}.`; }
+    case 'voice': return capf(r.pick(L('look-voice'))) + '.';
     case 'want': return capf(r.pick([
       faction && `to rise in ${faction.name}’s favour`, ruler && `to see ${ruler.name} brought down a peg`, friend && `to pay back what they owe ${friend.name}`,
       ctx.quests.length && `to see “${r.pick(ctx.quests).title}” settled one way or another`, ent(f.faith) && `to be named to high office in ${ent(f.faith).name}`,
       ctx.loc && `to leave ${ctx.loc.name} and never come back`, 'to protect a younger sibling', 'to find out who burned their old home', 'to earn enough to buy their own place', 'to be remembered for something',
       'to win back a lost love', 'to clear their family’s name',
     ].filter(Boolean))) + '.';
-    case 'fear': return capf(r.pick(FEARS)) + '.';
+    case 'fear': return capf(r.pick(L('look-fears'))) + '.';
     case 'bond': return capf(r.pick([
       friend && `would do anything for ${friend.name}`, faction && `owes ${faction.name} their life`, ent(f.faith) && `is devoted to ${ent(f.faith).name}`, ctx.loc && `loves ${ctx.loc.name} more than they admit`,
       culture && `keeps the old customs of ${culture.name}`, 'keeps a promise made to a dying friend', 'carries a keepsake from someone they lost',
@@ -193,7 +178,7 @@ export function openBuilder(opts = {}) {
     if (fd.k === 'culture') return `<select data-f="culture"><option value="">None</option>${cultureList().map(c => `<option value="${c.id}" ${c.id === v ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>`;
     if (fd.k === 'faith') { const fs = worldAround(st.homeId).faiths; return `<select data-f="faith"><option value="">None</option>${fs.map(e => `<option value="${e.id}" ${e.id === v ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</select>`; }
     if (fd.k === 'species') return `<input data-f="species" list="bl-species" value="${esc(v)}"><datalist id="bl-species">${[...new Set(SPECIES_POOL())].map(s => `<option value="${esc(s)}">`).join('')}</datalist>`;
-    if (fd.k === 'alignment') return `<select data-f="alignment">${ALIGN.map(a => `<option ${a === v ? 'selected' : ''}>${a}</option>`).join('')}</select>`;
+    if (fd.k === 'alignment') return `<select data-f="alignment">${L('look-alignments').map(a => `<option ${a === v ? 'selected' : ''}>${a}</option>`).join('')}</select>`;
     if (fd.k === 'stats') return `<select data-f="stats">${npcOptions().map(o => `<option value="${o.id}" ${o.id === v ? 'selected' : ''}>${esc(o.name)} (CR ${o.cr})</option>`).join('')}</select>`;
     if (fd.k === 'ties') return `<div class="bl-ties">${(v || []).map((t, i) => `<span class="chip">${esc(t.rel)} <a href="#/entry/${t.id}" target="_blank">${esc(ent(t.id)?.name || '?')}</a> <button class="icon small" data-untie="${i}" title="Remove">✕</button></span>`).join('') || '<span class="muted small">No ties yet</span>'}</div>`;
     if (fd.k === 'name') return `<div class="bl-name"><input data-f="name" value="${esc(v)}" class="bl-fullname">

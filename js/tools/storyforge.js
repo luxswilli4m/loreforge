@@ -1,4 +1,5 @@
 // Story Forge: builds context from the world, and an offline story engine that uses it.
+import { listOf as L } from '../names/tables.js'; // the word lists live in the core pack (js/names/coreTables.js)
 import { ancestorsOf } from '../hierarchy.js';
 import { W, TYPES, getEntry, mentionsIn } from '../store.js';
 import { rng, randomSeed } from '../gen/core.js';
@@ -58,10 +59,8 @@ const ARCH = [
   { k: /noble|lord|lady|baron|count/, role: 'disgraced noble', crime: ['ordered the burning of a village', 'embezzled the grain stores', 'framed {victim} for treason'], epithet: ['the Gilded', 'Lord Ruin', 'the Fallen'] },
   { k: /bandit|raider|outlaw|brigand|highway/, role: 'bandit chief', crime: ['raided every caravan on the east road', 'held {victim} for ransom', 'burned the toll house'], epithet: ['Wolfjaw', 'Red Cap', 'the Butcher'] },
 ];
-const BEASTS = { k: /beast|monster|creature|wolf|troll|drake|dragon|wyvern|ghoul|wyrm|spider|horror|werewolf|vampire|hag/, kinds: ['wyvern', 'troll', 'dire wolf', 'ghoul', 'giant spider', 'werewolf', 'hag', 'basilisk', 'owlbear', 'sea serpent'] };
+const BEASTS = { k: /beast|monster|creature|wolf|troll|drake|dragon|wyvern|ghoul|wyrm|spider|horror|werewolf|vampire|hag/ };
 const an = w => /^[aeiou]/i.test(w) ? 'an' : 'a';
-const GENERIC_SPOTS = ['the old sewers', 'the dockside warehouses', 'a shuttered temple', 'the thieves’ market', 'the abandoned watchtower', 'the catacombs', 'the tanneries', 'the river barges'];
-const WILD_SPOTS = ['the hills outside town', 'the old quarry', 'the drowned forest', 'a ruined chapel on the moor', 'the caves above the river'];
 
 export function offlineStory(req) {
   const r = rng(randomSeed());
@@ -70,7 +69,7 @@ export function offlineStory(req) {
   const tone = req.tone || 'Heroic';
   const lvl = Math.max(1, Math.min(20, +req.level || 3));
   const where = ctx.loc?.name || placeName(r);
-  const spots = [...ctx.places.map(p => p.name), ...r.shuffle(GENERIC_SPOTS.slice())].slice(0, 6);
+  const spots = [...ctx.places.map(p => p.name), ...r.shuffle(L('story-town-spots').slice())].slice(0, 6);
   const religion = ctx.religions[0] || ctx.ties.find(isReligion) || null;
   const faction = ctx.ties.find(t => t.type === 'faction' && !isReligion(t)) || ctx.factions.find(f => !isReligion(f)) || null;
   const tie = ctx.ties[0] || faction || religion;
@@ -103,7 +102,7 @@ export function offlineStory(req) {
   let arch = ARCH.find(a => a.k.test(text)) || r.pick(tone === 'Political' ? [ARCH[5], ARCH[6]] : tone === 'Mysterious' ? [ARCH[1], ARCH[4]] : tone === 'Grim' ? [ARCH[0], ARCH[1], ARCH[7]] : ARCH);
   let target;
   if (beast) {
-    const kind = BEASTS.kinds.find(b => text.includes(b.split(' ').pop())) || r.pick(BEASTS.kinds);
+    const kind = L('story-beasts').find(b => text.includes(b.split(' ').pop())) || r.pick(L('story-beasts'));
     const lair = r.pick([...spots.slice(0, 2), ...WILD_SPOTS]);
     target = { type: 'creature', name: `The ${r.pick(['Ashen', 'Hollow', 'Red', 'Drowned', 'Grey', 'Howling', 'Old'])} ${kind[0].toUpperCase() + kind.slice(1)} of ${lair.replace(/^the /, '').replace(/^\w/, c => c.toUpperCase())}`,
       description: `A ${kind} that has made its lair in ${lair}, preying on anyone who comes near ${where}.`, lair,
@@ -211,22 +210,15 @@ const NPC_ROLES = [
   [/beggar|urchin|orphan|street/, ['street urchin', 'beggar', 'rat-catcher'], 'scrapes by in'],
   [/spy|informant|agent|assassin|thief|smuggl|criminal|fence/, ['informant', 'fence', 'smuggler', 'cutpurse'], 'lurks in'],
 ];
-const RACES = ['human', 'human', 'human', 'human', 'elf', 'half-elf', 'dwarf', 'dwarf', 'halfling', 'halfling', 'gnome', 'half-orc', 'tiefling', 'dragonborn'];
-const BUILD = ['wiry', 'broad-shouldered', 'stooped', 'tall and gaunt', 'short and round', 'lean and weathered', 'heavyset', 'small and quick'];
-const FEATURE = ['a crooked nose broken more than once', 'a burn scar across one cheek', 'ink-stained fingers', 'a gap-toothed grin', 'braided silver hair', 'tattooed forearms', 'unsettlingly pale eyes', 'a carefully waxed moustache', 'calloused, scarred hands', 'a missing ear', 'freckles and wild red hair', 'rings on every finger'];
-const DRESS = ['a patched coat a size too big', 'faded finery that was expensive once', 'practical leathers, well oiled', 'robes that smell of incense', 'a hat with a ridiculous feather', 'a spotless apron', 'dark clothes that don’t catch the eye', 'a sailor’s salt-stained jacket'];
-const TRAITS = ['nervous', 'warm', 'suspicious', 'blunt', 'charming', 'pious', 'greedy', 'curious', 'proud', 'gloomy', 'cheerful', 'secretive', 'kind-hearted', 'short-tempered', 'patient', 'boastful', 'shy', 'sardonic', 'loyal', 'scheming'];
-const VOICE = ['speaks in a whisper and checks over their shoulder', 'laughs at their own jokes before the punchline', 'never makes eye contact', 'taps the table while thinking', 'quotes scripture at every chance', 'calls everyone “friend”, even enemies', 'has a thick accent from somewhere far away', 'answers questions with questions', 'cracks their knuckles when nervous', 'talks too fast when excited', 'hums old sea shanties', 'always eating something'];
-const FEARS = ['fire', 'deep water', 'being forgotten', 'the dark', 'losing their family', 'the gods’ judgement', 'poverty', 'magic they don’t understand', 'being found out', 'growing old', 'crowds', 'the sea'];
 
 function offlineNpc({ r, ctx, text, tone, where, spots, religion, faction }) {
   const hit = NPC_ROLES.find(([re]) => re.test(text));
   const [, roles, verb] = hit || r.pick(tone === 'Political' ? [NPC_ROLES[4], NPC_ROLES[14]] : tone === 'Mysterious' ? [NPC_ROLES[9], NPC_ROLES[5], NPC_ROLES[0]] : tone === 'Grim' ? [NPC_ROLES[14], NPC_ROLES[3], NPC_ROLES[13]] : tone === 'Comic' ? [NPC_ROLES[11], NPC_ROLES[2], NPC_ROLES[1]] : NPC_ROLES);
   const roleWord = text.match(new RegExp(`\\b(${roles.map(x => x.split(' ').pop()).join('|')})\\b`))?.[1];
   const role = roles.find(x => x.endsWith(roleWord || '\u0000')) || r.pick(roles);
-  const race = text.match(/\b(human|elf|elven|half-elf|dwarf|dwarven|halfling|gnome|half-orc|orc|tiefling|dragonborn|goblin)\b/)?.[1]?.replace(/elven$/, 'elf').replace(/dwarven$/, 'dwarf') || r.pick(RACES);
-  const asked = TRAITS.filter(t => text.includes(t));
-  const traits = [...new Set([...asked, ...r.shuffle(TRAITS.slice())])].slice(0, 2);
+  const race = text.match(/\b(human|elf|elven|half-elf|dwarf|dwarven|halfling|gnome|half-orc|orc|tiefling|dragonborn|goblin)\b/)?.[1]?.replace(/elven$/, 'elf').replace(/dwarven$/, 'dwarf') || r.pick(L('look-peoples'));
+  const asked = L('look-traits').filter(t => text.includes(t));
+  const traits = [...new Set([...asked, ...r.shuffle(L('look-traits').slice())])].slice(0, 2);
   const age = r.pick(['young — barely twenty', 'in their thirties', 'middle-aged', 'grey and in their sixties', 'very old']);
   const alignment = { Heroic: r.pick(['Lawful good', 'Neutral good', 'Chaotic good']), Grim: r.pick(['Neutral', 'Lawful evil', 'Chaotic neutral']), Mysterious: r.pick(['Neutral', 'True neutral', 'Chaotic neutral']), Political: r.pick(['Lawful neutral', 'Lawful evil', 'Neutral']), Comic: r.pick(['Chaotic good', 'Chaotic neutral']) }[tone] || 'Neutral';
   const religious = /priest|acolyte|monk|archivist/.test(role);
@@ -237,9 +229,9 @@ function offlineNpc({ r, ctx, text, tone, where, spots, religion, faction }) {
   const workplace = spots[0];
 
   const fixA = sTxt => sTxt.replace(/^(an?) (\w)/i, (m, a2, c) => `${/[aeiou]/i.test(c) ? 'An' : 'A'} ${c}`);
-  const build = r.pick(BUILD);
-  const appearance = `a ${build} ${race} with ${r.pick(FEATURE)}, wearing ${r.pick(DRESS)}.`;
-  const voice = r.pick(VOICE);
+  const build = r.pick(L('look-build'));
+  const appearance = `a ${build} ${race} with ${r.pick(L('look-features'))}, wearing ${r.pick(L('look-dress'))}.`;
+  const voice = r.pick(L('look-voice'));
   const wants = r.pick([
     faction && `to rise in ${faction.name}’s favour`,
     religion && (religious ? `to be named to high office in ${religion.name}` : `to atone for something ${religion.name} would never forgive`),
@@ -247,7 +239,7 @@ function offlineNpc({ r, ctx, text, tone, where, spots, religion, faction }) {
     friend && `to pay back what they owe ${friend.name}`,
     `to leave ${where} and never come back`, `to protect a younger sibling`, `to find out who burned their old home`, `to earn enough to buy their own place`, `to be remembered for something`,
   ].filter(Boolean));
-  const fears = r.pick(FEARS);
+  const fears = r.pick(L('look-fears'));
   const secret = r.pick([
     faction ? `They secretly report everything they hear to ${faction.name}.` : `They pass everything they hear to a mysterious buyer.`,
     religion ? `They lost their faith in ${religion.name} years ago and only pretend.` : `They stole the money that set them up here.`,

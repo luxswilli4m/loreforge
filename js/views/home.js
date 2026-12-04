@@ -1,6 +1,7 @@
 import { state, createWorld, openWorld, deleteWorld, importWorld, W, TYPES, formatDate, dateKey } from '../store.js';
 import { esc, promptDialog, confirmDialog, pickFile, readText, toast, go, typeColor, typeBadge } from '../util.js';
 import { sampleWorld } from '../sample.js';
+import { startGuide, guideHTML, bindGuide } from './guide.js';
 import { downloadBackup } from './settings.js';
 import { categoryMenu, addCategory } from './entries.js';
 import { connected as cloudConnected, baseOf } from '../cloud.js';
@@ -17,7 +18,7 @@ export function renderPicker(main) {
       <div class="row" style="justify-content:center;gap:10px;flex-wrap:wrap">
         <button class="primary shrink" id="new">＋ New world</button>
         <button class="shrink" id="sample">✨ Try a sample world</button>
-        <button class="shrink" id="import">⬆ Import backup</button>
+        <button class="shrink" id="import" title="From World Anvil, Kanka, Obsidian, Markdown notes or a Loreforge backup">⬆ Import a world</button>
       </div>
     </div>
     ${worlds.length ? `<h2>Your worlds</h2><div class="grid">${worlds.map(w => `
@@ -52,19 +53,16 @@ export function renderPicker(main) {
 
   main.querySelector('#new').onclick = async () => {
     const name = await promptDialog('Name your world', '', 'e.g. The Shattered Coast');
-    if (name) { const w = await createWorld(name); open(w.id); }
+    if (!name) return;
+    if (W() && !(await guardLeave())) return; // leaving a world with changes not in its file: ask first
+    const w = await createWorld(name); openWorld(w.id); startGuide(W()); go('#/');
   };
   main.querySelector('#sample').onclick = async () => {
     const w = await createWorld('Vael — sample world', sampleWorld());
     toast('Sample world created');
     open(w.id);
   };
-  main.querySelector('#import').onclick = async () => {
-    const f = await pickFile('.json,application/json');
-    if (!f) return;
-    try { const w = await importWorld(await readText(f)); toast('World imported'); open(w.id); }
-    catch (e) { toast(e.message || 'Import failed'); }
-  };
+  main.querySelector('#import').onclick = () => import('./importer.js').then(I => I.importDialog({ into: 'new' }));
   main.addEventListener('click', async e => {
     const del = e.target.closest('[data-del]');
     if (del) {
@@ -89,6 +87,7 @@ export function render(main) {
   main.innerHTML = `
     <div class="page-head"><h1>${esc(w.name)}</h1>
       <a class="btn" href="#/settings">Edit world</a></div>
+    ${guideHTML(w)}
     ${(() => {
       // a backup is a downloaded file, a milestone, or a sync to your server — whichever is most recent
       const synced = cloudConnected() ? (baseOf(w.id) || 0) : 0, last = Math.max(w.lastExport || 0, w.lastMilestone || 0, synced, markOf(w.id)?.at || 0);
@@ -136,6 +135,7 @@ export function render(main) {
     </div>`;
   main.querySelectorAll('[data-cat]').forEach(el => el.addEventListener('contextmenu', ev => categoryMenu(ev, el.dataset.cat, () => render(main))));
   main.querySelector('#addcat').onclick = () => addCategory(() => render(main));
+  bindGuide(main, w);
   const nag = main.querySelector('#nagexp');
   if (nag) nag.onclick = async () => { await downloadBackup(); render(main); };
   const nagMs = main.querySelector('#nagms'); if (nagMs) nagMs.onclick = () => milestoneDialog();

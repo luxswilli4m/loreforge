@@ -10,7 +10,9 @@
 //   place: { start[], end[] }
 // }
 
+import { CORE_TABLES } from './coreTables.js';
 export const CORE_PACK = {
+  tables: CORE_TABLES,
   id: 'core', name: 'Core names', version: 1, builtIn: true,
   note: 'Seventeen name themes, species defaults and titles that come with Loreforge.',
   themes: [

@@ -4,6 +4,27 @@
 // or, when an update brings several features, `sections`: one { title, icon, summary, added, improved, fixed } per feature.
 // The build stamp beside it (js/build.js) is written automatically by tools/build_precache.py.
 export const CHANGES = [
+  { v: '1.26', date: '2026-12-04', title: 'Import, export and a guided start', icon: '🧭',
+    summary: 'Bring your world in from World Anvil, Kanka, Obsidian or any Markdown notes; take it out again as Markdown any time; and a short guided start for new worlds. Every built-in random table now lives in the core pack, so expansion packs can add to them.',
+    sections: [
+    { title: 'Import a world', icon: '⬆',
+      summary: '⬆ Import a world on the Your worlds page, or ⬆ Import into this world in World settings.',
+      added: ['World Anvil exports (the zip from your world’s Settings → Export): articles become entries by their template, with their sections, summaries and cover pictures; @mentions become links.',
+        'Kanka exports (the JSON zip): characters, locations, organisations, items and the rest, with their pictures, attributes as details, places inside places, mentions as links, and private entries kept as GM secrets.',
+        'Obsidian vaults and Markdown folders (pick the folder, or a zip): folders become categories, front matter becomes tags and details, [[links]] become links, the first picture becomes the entry’s picture, and a “GM secret” heading becomes its secret.',
+        'Before anything is added you see what was found and choose which category each group goes into, and whether it becomes a new world or joins this one.'] },
+    { title: 'Export as Markdown', icon: '⬇',
+      summary: 'World settings → ⬇ Export as Markdown.',
+      added: ['Every entry as a Markdown file in its category’s folder, with tags and details as front matter, links as [[wikilinks]], pictures alongside, plus your journals and timeline, in one zip that opens straight in Obsidian or any text editor. Your world is never locked in.',
+        'Choose whether to include GM secrets and pictures.'] },
+    { title: 'First steps', icon: '🧭',
+      summary: 'A new world offers a short guided start on its Overview.',
+      added: ['Six steps: say what your world is, make your first place, roll someone who lives there, map it, link two things, and plan your first session. Each ticks itself off when it’s done.',
+        'Hide it any time; World settings → 🧭 First steps brings it back.'] },
+    { title: 'Built-in tables in the core pack', icon: '📦',
+      summary: 'All 52 lists the quick generators, Story Forge and the character builder roll on (NPC quirks, tavern rumours, loot, weather, plot hooks, story twists, looks, voices and more) are now tables in the core pack.',
+      added: ['Expansion packs can add rows to any of them, or replace one, so new content arrives without an app update.'],
+      fixed: ['A pack with only tables (no name themes) can now be imported.', 'Making a new world asks “Save not backed up” first when the world you’re leaving has unsaved changes.'] }] },
   { v: '1.25', date: '2026-12-04', title: 'Fog of war, players’ sheets and asking for rolls', icon: '🌫️',
     summary: 'Hosted sessions part 2: fog of war on the battle map (with a switch, off unless you want it), players keep their own character sheets at the table, and you can ask everyone for a roll.',
     sections: [

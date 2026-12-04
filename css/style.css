@@ -1844,3 +1844,12 @@ body.table-view #main { padding-top: 0; }
 .pc .pip { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--muted); background: none; padding: 0; margin: 0 2px; vertical-align: middle; cursor: pointer; } .pc .pip.on { background: var(--accent); border-color: var(--accent); } .pc .pip.on.ok { background: var(--ok); border-color: var(--ok); } .pc .pip.on.bad { background: var(--danger); border-color: var(--danger); }
 .pc-slots { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; } .pc-spells { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; } .pc-spell { font-size: 12px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 12px; } .pc-spell.prep { border-color: var(--accent); } .pc-spell small { color: var(--muted); margin-right: 4px; }
 .pc-death { margin-top: 10px; padding: 8px; border: 1px solid var(--danger); border-radius: 8px; } .pc-death > div { margin: 4px 0; }
+/* import / export */
+.imp-groups { display: flex; flex-direction: column; gap: 6px; max-height: 46vh; overflow: auto; margin-top: 8px; }
+.imp-g { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; } .imp-g select { width: auto; max-width: 200px; }
+.imp-how { margin-top: 12px; font-size: .9em; } .imp-how summary { cursor: pointer; color: var(--accent-2); } .imp-how p { margin: 6px 0; }
+/* 🧭 first steps */
+.guide { border-color: var(--accent); } .guide-bar { height: 6px; border-radius: 3px; background: var(--bg-3); margin: 10px 0; overflow: hidden; } .guide-bar i { display: block; height: 100%; background: var(--accent); transition: width .4s; }
+.guide-steps { display: flex; flex-direction: column; gap: 6px; } .guide-step { display: flex; gap: 12px; align-items: center; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; } .guide-step > div { flex: 1; }
+.guide-step.ok { opacity: .6; } .guide-step.ok .gs-ic { color: var(--ok); font-weight: 700; } .guide-step.next { border-color: var(--accent); background: rgba(255,210,122,.06); } .gs-ic { width: 26px; text-align: center; font-size: 18px; }
+.guide-head { display: flex; align-items: center; gap: 10px; } .guide-head button { flex: none; width: auto; }
