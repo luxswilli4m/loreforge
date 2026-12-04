@@ -10,6 +10,7 @@ import { waitingForPin, pinSpotDialog } from '../loose.js';
 import * as PH from '../science/phenomena.js';
 import * as FXS from '../science/consequences.js';
 import { paint as paintFx, mapGeo, bodyOfMap } from '../science/consequences.js';
+import { worldOn, shapes as terrainShapes } from '../science/terrain.js';
 import { calendarFor } from '../science/panel.js';
 import { dayIndex, daysBeforeYear, fromDayIndex } from '../store.js';
 const asOf = {}; // map id → { year, day } you're looking at (none = today)
@@ -658,7 +659,7 @@ export function renderMap(main, id) {
         const live = fxEvents().filter(p => { const t = PH.elapsed(p, at.year, at.day + 0.5, yearInfo(fxBody).len(at.year)); return t >= 0 && p.cons.effects.some(e => FXS.strength(e, p.cons, t) > 0.01); });
         side.insertAdjacentHTML('beforeend', `<div class="map-waiting small">⚡ <b>Weather events here</b> ${asOf[m.id] ? `as of ${esc(PH.dateText(fxBody, at.year, at.day))} <a href="#" id="m-asof-now">back to today</a>` : 'today'}
           ${live.length ? `<ul style="margin:4px 0 0 16px;padding:0">${live.map(p => `<li>${PH.kindOf(p).icon} ${p.entryId ? `<a href="#/entry/${p.entryId}">${esc(p.name || PH.kindOf(p).name)}</a>` : esc(p.name || PH.kindOf(p).name)} <span class="muted">${p.cons.mode === 'permanent' ? 'permanent' : 'recovering'}</span></li>`).join('')}</ul>` : '<p class="muted" style="margin:4px 0 0">Nothing has left a mark on this day.</p>'}
-          ${fxNote ? `<p class="muted" style="margin:4px 0 0">${esc(fxNote)}</p>` : ''}${!geo?.whole ? '<button class="small" id="m-geo" style="margin-top:4px">📐 Where this map sits</button>' : ''}</div>`);
+          ${terrainNote ? `<p style="margin:4px 0 0">🏔 ${esc(terrainNote)}</p>` : ''}${fxNote ? `<p class="muted" style="margin:4px 0 0">${esc(fxNote)}</p>` : ''}${!geo?.whole ? '<button class="small" id="m-geo" style="margin-top:4px">📐 Where this map sits</button>' : ''}</div>`);
         side.querySelector('#m-asof-now')?.addEventListener('click', e => { e.preventDefault(); delete asOf[m.id]; drawFx(); drawSide(); });
         side.querySelector('#m-geo')?.addEventListener('click', () => geoDialog(m, fxBody, () => { drawFx(); drawSide(); }));
       }
@@ -839,16 +840,23 @@ export function renderMap(main, id) {
     const today = PH.todayOn(fxBody), at = asOf[m.id] || today, N = yearInfo(fxBody).len(at.year);
     btn.textContent = asOf[m.id] ? `📅 ${PH.dateText(fxBody, at.year, at.day)}` : '📅 Today';
     btn.classList.toggle('on', !!asOf[m.id]);
-    const world = await loadWorldMap(m).catch(() => null), geo = mapGeo(m, globeable(m) || world?.whole);
+    const world0 = await loadWorldMap(m).catch(() => null), geo = mapGeo(m, globeable(m) || world0?.whole);
+    // the ground itself, reshaped by events (generated maps): drawn in place of the saved picture
+    const tw = geo ? await worldOn(m, fxBody, at.year, at.day + 0.5).catch(e => { console.error(e); return null; }) : null, world = tw || world0;
+    const orig = main.querySelector('#ly-orig');
+    if (tw) { const key = tw.sig + ':' + m.gen.edit; if (orig.dataset.fx !== key) { const cv0 = document.createElement('canvas'); renderWorld(tw.data, cv0, tw.o.style, { layers: tw.o.layers }); const blob = await new Promise(r => cv0.toBlob(r)); if (orig.dataset.url) URL.revokeObjectURL(orig.dataset.url); const u = URL.createObjectURL(blob); orig.setAttribute('href', u); orig.dataset.url = u; orig.dataset.fx = key; } }
+    else if (orig.dataset.fx) { orig.setAttribute('href', await A.url(m.image)); if (orig.dataset.url) URL.revokeObjectURL(orig.dataset.url); delete orig.dataset.fx; delete orig.dataset.url; }
+    const hadNote = terrainNote; terrainNote = tw ? 'The ground itself has changed here: coasts, heights and land types are redrawn for this day.' : '';
+    if (hadNote !== terrainNote) drawSideSafe();
     if (!geo) { img.removeAttribute('href'); fxNote = `Set where this map sits on ${fxBody.name} to see what weather events did to it.`; drawSideSafe(); return; }
     fxNote = geo.guessed ? 'Its longitudes are a guess from its shape; set its edges to place events exactly.' : '';
     const Wd = Math.min(1024, m.w), H = Math.max(1, Math.round(Wd * m.h / m.w));
-    const px = paintFx(fxBody, evs, at.year, at.day + 0.5, geo, Wd, H, { world: world && (globeable(m) || world.whole) ? world : null, yearLen: N, pathPoint: PH.pathPoint, elapsed: PH.elapsed });
+    const px = paintFx(fxBody, evs, at.year, at.day + 0.5, geo, Wd, H, { world: world && (globeable(m) || world.whole) ? world : null, yearLen: N, pathPoint: PH.pathPoint, elapsed: PH.elapsed, skip: tw ? (e, c) => terrainShapes(e, c) && !['burn', 'blowdown', 'dead'].includes(e.kind) : null });
     if (!px) { img.removeAttribute('href'); return; }
     const cv = document.createElement('canvas'); cv.width = Wd; cv.height = H; cv.getContext('2d').putImageData(new ImageData(px, Wd, H), 0, 0);
     img.setAttribute('href', cv.toDataURL('image/png'));
   }
-  let fxNote = '';
+  let fxNote = '', terrainNote = '';
   const drawSideSafe = () => { if (mode !== 'draw' && mode !== 'trace') drawSide(); };
   main.querySelector('#m-asof').onclick = () => asOfDialog(fxBody, m, () => { drawFx(); drawSideSafe(); });
   drawFx();

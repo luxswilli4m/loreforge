@@ -9,7 +9,8 @@ import { paint as paintFx } from '../science/consequences.js';
 import * as PH from '../science/phenomena.js';
 import { eventsCardHTML, bindEventsCard, eventDialog, drawOnGlobe } from './phenomena.js';
 import { solveFor, averageOf, paramsFor, seasonShift, climateOf, modeFor, curves, seasonsOf, yearInfo, weatherYear, lockDay, worldsWithClimate, run, SEASON_COLOURS, worldMapOf } from '../science/climateData.js';
-import { createGlobe, mapTexture, textureFromCanvas, openMapGlobe } from './globe.js';
+import { createGlobe, mapTexture, textureFromCanvas, openMapGlobe, worldTexture } from './globe.js';
+import { worldOn, changesOn, shapes as terrainShapes } from '../science/terrain.js';
 import { BIOME_LABELS } from '../gen/world.js';
 import { drawOrbit } from './orbitView.js';
 import { elevations } from '../science/mapClimate.js';
@@ -491,7 +492,8 @@ export function render(main, id) {
 
   // ---------- the globe ----------
   // the planet's whole-world map (terrain and heights), or plain ocean if it has none
-  let world = null, texP = null, texFor = null;
+  let world = null, texP = null, texFor = null, terrainNow = false;
+  const terrainSig = () => { try { const td = PH.todayOn(b); return changesOn(b, td.year, td.day + 0.5).sig; } catch { return ''; } };
   const DEGR = Math.PI / 180;
   function initGlobe() {
     const cv = main.querySelector('#cl-globe'); if (!cv) return;
@@ -524,9 +526,12 @@ export function render(main, id) {
       marker: () => picked,
       onPick: (lat, lon) => { picked = { lat, lon }; gstate.spin = false; c.lat = Math.round(lat); c.lon = Math.round(lon); { const v = Math.min(1023, Math.floor((90 - lat) / 180 * 1024)), u = Math.min(2047, Math.floor((lon + 180) / 360 * 2048)); c.homeDT = +(6.5 * elevAt(v, u) / 1000).toFixed(2); c.homeRainK = +rainKAt(v, u).toFixed(3); } save(); const ls = main.querySelector('#cl-lat'); if (ls) { ls.value = c.lat; ls.dispatchEvent(new Event('input')); } chart(); drawWeather(); showPlace(); },
     });
-    if (mp && texFor !== mp.id + ':' + (mp.gen?.edit || mp.image)) {
+    if (mp && texFor !== mp.id + ':' + (mp.gen?.edit || mp.image) + ':' + terrainSig()) {
       place.innerHTML = '<p class="muted small">Wrapping the world map round the globe…</p>';
-      mapTexture(mp).then(t => { if (!t) return; texP = t.tex; world = t.world; texFor = mp.id + ':' + (mp.gen?.edit || mp.image); elev = null; globe.setTexture(texP); showPlace(); }).catch(() => showPlace());
+      mapTexture(mp).then(async t => { if (!t) return; texP = t.tex; world = t.world; texFor = mp.id + ':' + (mp.gen?.edit || mp.image) + ':' + terrainSig(); elev = null; rkGrid = null;
+        // the land as it stands today, if weather events have reshaped it
+        try { const td = PH.todayOn(b), tw = await worldOn(mp, b, td.year, td.day + 0.5); if (tw) { world = tw; texP = textureFromCanvas(worldTexture(tw.data, tw.o.style, tw.o.layers)); terrainNow = true; } else terrainNow = false; } catch (e) { console.error(e); }
+        globe.setTexture(texP); globe.redraw?.(); showPlace(); }).catch(() => showPlace());
     } else { if (texP) globe.setTexture(texP); showPlace(); }
   }
   const shadeSea = (v, u, col) => 0xff74502b; // deep blue when there's no map
@@ -570,7 +575,7 @@ export function render(main, id) {
     const t = (globeDay ?? (c.midsummer ?? 0.47)) * N(), key = `${wxYear}:${Math.floor(t * 4)}`;
     if (fxGrid !== null && fxKey === key) return fxGrid;
     const evs = PH.forBody(b).filter(p => p.cons?.on);
-    fxGrid = evs.length ? paintFx(b, evs, wxYear, t, { latN: 90, latS: -90, lonW: -180, lonE: 180 }, FXW, FXH, { world, yearLen: N(), pathPoint: PH.pathPoint, elapsed: PH.elapsed }) || false : false;
+    fxGrid = evs.length ? paintFx(b, evs, wxYear, t, { latN: 90, latS: -90, lonW: -180, lonE: 180 }, FXW, FXH, { world, yearLen: N(), pathPoint: PH.pathPoint, elapsed: PH.elapsed, skip: terrainNow ? (e, cc) => terrainShapes(e, cc) && !['burn', 'blowdown', 'dead'].includes(e.kind) : null }) || false : false;
     fxKey = key; return fxGrid;
   }
   const withFx = base => (v, u, col) => {
