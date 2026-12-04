@@ -55,7 +55,7 @@ export const CHANGES = [
       added: ['Search boxes with a drop-down of matches in the Web, Cosmos, Maps, Journals and Timeline.',
         'Web filters: All and None buttons, and “Other records” is now a switch right above the record types that turns them all on or off.',
         'Deleting a map asks what to do with its pins: keep the places, move the pins to another map, or delete what they stand for everywhere.',
-        'Removing a world from the Cosmos lets you choose what goes with it: its entry, the places on it, its maps and their pins, and its moons.',
+        'Removing a world from the Cosmos takes everything with it by default (Delete all): its entry, the places on it, its maps and their pins, and its moons. Untick anything you want to keep.',
         'Right-click a place under “Not in the Cosmos yet” → Put it on a world…, then click where it stands on that world’s map. A world with no map yet asks when one is made.'],
       fixed: ['Deleting an entry now also removes its pins and moves the places inside it up a level, so nothing lingers in the Web.', 'In the Web, turning on Other records after hiding everything now shows them.'] },
     { title: 'Floating windows', icon: '🫧',

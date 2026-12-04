@@ -593,17 +593,19 @@ export function render(main) {
     const moons = cz.links.filter(l => l.kind === 'orbit' && l.a === b.id).map(l => cz.bodies.find(x => x.id === l.b)).filter(Boolean);
     const box = (id, on, label, sub) => `<label class="dm-opt"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}> <span><b>${label}</b>${sub ? `<br><span class="muted small">${sub}</span>` : ''}</span></label>`;
     openModal(`<h2>Remove ${esc(b.name)} from the cosmos?</h2>
-      <p class="muted small">Choose what goes with it. Anything left unticked stays in the Encyclopaedia and the Web.</p>
-      ${ent && !shared ? box('rb-entry', false, `Its Encyclopaedia entry, ${esc(ent.name)}`, 'Places inside it move up a level unless you delete them too.') : ''}
-      ${kids.length ? box('rb-places', false, `The ${kids.length} place${kids.length > 1 ? 's' : ''} inside it`, kids.slice(0, 8).map(e => esc(e.name)).join(', ') + (kids.length > 8 ? '…' : '')) : ''}
-      ${maps.length ? box('rb-maps', false, `Its ${maps.length} map${maps.length > 1 ? 's' : ''}`, maps.map(m => esc(m.name)).join(', ') + (pinsN ? ` · ${pinsN} pins` : '')) : ''}
-      ${maps.length && pinsN ? `<div style="margin-left:26px" class="small"><label class="row shrink" style="gap:6px;margin:0;font-weight:400"><input type="checkbox" id="rb-pins" style="width:auto"> and the places pinned on them</label></div>` : ''}
-      ${moons.length ? box('rb-moons', false, `Its ${moons.length} moon${moons.length > 1 ? 's' : ''}`, moons.map(x => esc(x.name)).join(', ') + ' (with the same choices)') : ''}
-      <div class="row" style="gap:6px;margin-top:6px"><button class="small" id="rb-all">Tick everything</button><button class="small" id="rb-none">Untick everything</button></div>
+      <p class="muted small">Everything that belongs to it goes too, unless you untick it. Anything unticked stays in the Encyclopaedia and the Web.</p>
+      <label class="dm-opt dm-all"><input type="checkbox" id="rb-every" checked> <span><b>Delete all</b><br><span class="muted small">${esc(b.name)} and everything ticked below</span></span></label>
+      ${ent && !shared ? box('rb-entry', true, `Its Encyclopaedia entry, ${esc(ent.name)}`, 'Places inside it move up a level unless you delete them too.') : ''}
+      ${kids.length ? box('rb-places', true, `The ${kids.length} place${kids.length > 1 ? 's' : ''} inside it`, kids.slice(0, 8).map(e => esc(e.name)).join(', ') + (kids.length > 8 ? '…' : '')) : ''}
+      ${maps.length ? box('rb-maps', true, `Its ${maps.length} map${maps.length > 1 ? 's' : ''}`, maps.map(m => esc(m.name)).join(', ') + (pinsN ? ` · ${pinsN} pins` : '')) : ''}
+      ${maps.length && pinsN ? `<div style="margin-left:26px" class="small"><label class="row shrink" style="gap:6px;margin:0;font-weight:400"><input type="checkbox" id="rb-pins" checked style="width:auto"> and the places pinned on them</label></div>` : ''}
+      ${moons.length ? box('rb-moons', true, `Its ${moons.length} moon${moons.length > 1 ? 's' : ''}`, moons.map(x => esc(x.name)).join(', ') + ' (with the same choices)') : ''}
       <div class="modal-actions"><button data-a="no">Cancel</button><button class="danger" data-a="yes">Remove</button></div>`, m => {
       const ck = id => !!m.querySelector('#' + id)?.checked;
-      m.querySelector('#rb-all').onclick = () => m.querySelectorAll('input[type=checkbox]').forEach(x => { x.checked = true; });
-      m.querySelector('#rb-none').onclick = () => m.querySelectorAll('input[type=checkbox]').forEach(x => { x.checked = false; });
+      // “Delete all” ticks every box; unticking any box unticks it; ticking them all ticks it again
+      const all = m.querySelector('#rb-every'), parts = [...m.querySelectorAll('input[type=checkbox]:not(#rb-every)')];
+      all.onchange = () => parts.forEach(x => { x.checked = all.checked; });
+      parts.forEach(x => x.addEventListener('change', () => { all.checked = parts.every(y => y.checked); }));
       m.querySelector('[data-a=no]').onclick = closeModal;
       m.querySelector('[data-a=yes]').onclick = () => {
         deleteBody(b.id, { entry: ck('rb-entry'), places: ck('rb-places'), maps: ck('rb-maps'), mapPins: ck('rb-pins') ? 'delete' : 'keep', moons: ck('rb-moons') });

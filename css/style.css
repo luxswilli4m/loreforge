@@ -1926,3 +1926,5 @@ button.tl-drift { background: none; border: 1px dashed currentColor; padding: 2p
 .ps-wrap { position: relative; max-height: 62vh; overflow: auto; border-radius: 8px; border: 1px solid var(--line); }
 .ps-wrap img { display: block; width: 100%; cursor: crosshair; }
 .map-waiting { margin-top: 10px; padding: 8px 10px; border: 1px dashed var(--accent); border-radius: 8px; }
+
+.dm-all { border-color: var(--danger, #c0504d); }
