@@ -1829,3 +1829,18 @@ body.table-view #main { padding-top: 0; }
 .tv-body .pv, .tv-body .bm-pv { min-height: 60vh; }
 .tv-join { max-width: 460px; margin: 10vh auto; text-align: left; } .tv-join h1 { margin-top: 0; }
 .host-ind { color: var(--accent-2) !important; }
+/* a player's own character on the table screen */
+.pc-head { display: flex; gap: 16px; align-items: center; margin-bottom: 12px; } .pc-head h2 { margin: 0; }
+.pc-img { width: 88px; height: 88px; border-radius: 14px; object-fit: cover; background: var(--bg-3); } .pc-noimg { display: grid; place-items: center; font-size: 40px; }
+.pc-stats { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; } .pc-stats > span, .pc-stats > button { background: var(--bg-3); border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; font-size: 13px; }
+.pc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; align-items: start; } .pc-grid .card { margin: 0; }
+.pc-hpbig { display: flex; align-items: baseline; gap: 8px; } .pc-hpbig b { font: 700 40px var(--font-head, Georgia, serif); } .pc-temp { color: var(--accent-2); font-weight: 600; }
+.pc-bar { height: 8px; border-radius: 4px; background: var(--bg-3); overflow: hidden; } .pc-bar i { display: block; height: 100%; background: var(--ok); }
+.pc-roll { cursor: pointer; } .pc-roll.on, .pc-cond.on { border-color: var(--accent) !important; background: rgba(255,210,122,.14) !important; color: var(--accent-2); }
+.pc-abil { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; } .pc-abil .pc-roll { display: flex; flex-direction: column; align-items: center; padding: 6px; } .pc-abil b { font-size: 20px; }
+.pc-list { display: flex; flex-direction: column; gap: 2px; } .pc-list > .pc-roll { display: flex; justify-content: space-between; background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 5px 2px; text-align: left; } .pc-list > .pc-roll:hover { background: var(--bg-3); }
+.pc-atk { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 5px 0; border-bottom: 1px solid var(--line); } .pc-atk b { flex: 1; }
+.pc-conds { display: flex; flex-wrap: wrap; gap: 4px; } .pc-cond { font-size: 12px; padding: 3px 8px; }
+.pc .pip { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--muted); background: none; padding: 0; margin: 0 2px; vertical-align: middle; cursor: pointer; } .pc .pip.on { background: var(--accent); border-color: var(--accent); } .pc .pip.on.ok { background: var(--ok); border-color: var(--ok); } .pc .pip.on.bad { background: var(--danger); border-color: var(--danger); }
+.pc-slots { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; } .pc-spells { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; } .pc-spell { font-size: 12px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 12px; } .pc-spell.prep { border-color: var(--accent); } .pc-spell small { color: var(--muted); margin-right: 4px; }
+.pc-death { margin-top: 10px; padding: 8px; border: 1px solid var(--danger); border-radius: 8px; } .pc-death > div { margin: 4px 0; }

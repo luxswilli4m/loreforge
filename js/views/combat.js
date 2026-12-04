@@ -9,6 +9,7 @@ import * as A from '../assets.js';
 import { combatStats, writeBack, ensureSheet, derive, ABIL, sgn, CR_XP, speedText } from './sheet.js';
 import { LIBRARIES, loadLibrary, findMonster, combatBase, statblockHTML } from '../gen/statblocks.js';
 
+import { hosting, askRoll } from '../host.js';
 export const CONDS = {
   Blinded: ['🙈', 'Can’t see and fails any check that needs sight. Attacks against it have advantage; its own attacks have disadvantage.'],
   Charmed: ['💘', 'Can’t attack the one who charmed it, and that creature has advantage on social checks against it.'],
@@ -272,7 +273,7 @@ export function render(main) {
       <div class="cb-stat"><span>In-game time <button class="cb-mini" id="cb-rsecs" title="How long a round lasts">⚙ ${c.roundSecs < 60 ? c.roundSecs + ' s' : +(c.roundSecs / 60).toFixed(2) + ' min'}/round</button></span><b>${c.turnId ? hms(secs) : '—'}</b></div>
       <div class="cb-stat"><span>Real time ${c.started ? `<button class="cb-mini" id="cb-pause" title="${c.runFrom ? 'Pause the clock' : 'Start the clock again'}">${c.runFrom ? '⏸' : '▶'}</button><button class="cb-mini" id="cb-reset" title="Reset the clock to 0:00">↺</button>` : ''}</span><b id="cb-clock" class="${c.started && !c.runFrom ? 'paused' : ''}">${clock()}</b></div>
       <span style="flex:1"></span>
-      <button id="cb-roll" title="Roll initiative for everyone who hasn’t rolled (Shift: re-roll everyone)">🎲 Roll initiative</button>
+      <button id="cb-roll" title="Roll initiative for everyone who hasn’t rolled (Shift: re-roll everyone)">🎲 Roll initiative</button>${hosting() ? '<button id="cb-askinit" title="Your players roll their own initiative on their screens; it lands here">🎙 Players roll initiative</button>' : ''}
       <button id="cb-sort" title="Put everyone in initiative order">⇅ Sort</button>
       <button id="cb-prev" ${c.turnId ? '' : 'disabled'} title="Previous turn ( [ )">◀</button>
       <button class="primary cb-next" id="cb-next" title="Next turn ( ] )">${c.turnId ? 'Next turn ▶' : '⚔️ Start combat'}</button>`;
@@ -552,6 +553,7 @@ export function render(main) {
     if (id === 'cb-next') { if (!c.list.length) return toast('Add someone to the fight first'); next(1); }
     if (id === 'cb-prev') next(-1);
     if (id === 'cb-sort') { sortList(); draw(); }
+    if (id === 'cb-askinit') { askRoll({ label: 'Initiative', kind: 'init', to: 'all' }).then(() => toast('Asked your players to roll initiative. Their results land here.')); }
     if (id === 'cb-pause') { if (c.runFrom) { c.elapsed = (c.elapsed || 0) + Date.now() - c.runFrom; c.runFrom = null; } else c.runFrom = Date.now(); drawBar(); persist(); }
     if (id === 'cb-reset') { c.elapsed = 0; if (c.runFrom) c.runFrom = Date.now(); drawBar(); persist(); }
     if (id === 'cb-rsecs') roundDialog();

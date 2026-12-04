@@ -44,6 +44,8 @@ export function render(main) {
   const w = W(), c = normalize(w.combat);
   const B = c.battle = c.battle || { src: '', cell: 50, ox: 0, oy: 0, tokens: {}, showGrid: true, rule: 'circle' };
   B.tokens = B.tokens || {};
+  // fog of war (off unless switched on): which squares players can see, as a bit per square
+  B.fog = B.fog || { on: false, rev: '', auto: true, radius: 30, brush: 3 };
   main.innerHTML = `<div class="bm">
     <div class="bm-top">
       <select id="bm-src" title="The map to fight on"></select>
@@ -58,8 +60,24 @@ export function render(main) {
       <aside class="card side-box bm-side" id="bm-side"></aside>
     </div></div>`;
   const $ = s => main.querySelector(s), cv = $('#bm-cv'), ctx = cv.getContext('2d'), stage = $('#bm-stage');
-  let vec = null, det = null, detT = 0, img = null, G = gridOf(B, null), view = { x: 0, y: 0, k: 1 }, CW = 800, CH = 600, drag = null, hover = null, tool = 'move', ruler = null, sel = c.turnId;
+  let fogHover = null, vec = null, det = null, detT = 0, img = null, G = gridOf(B, null), view = { x: 0, y: 0, k: 1 }, CW = 800, CH = 600, drag = null, hover = null, tool = 'move', ruler = null, sel = c.turnId;
   const tokenImgs = {};
+  let fogBits = null; // Uint8Array, a bit per square: revealed
+  // a world can switch fog off altogether: no fog controls, and players never get any
+  const fogOff = () => !!w.settings?.noFog;
+  const fogOK = () => !fogOff() && B.fog.on && G.type === 'square';
+  function fogLoad() { const n = Math.ceil(G.cols * G.rows / 8); fogBits = new Uint8Array(n); try { const raw = atob(B.fog.rev || ''); if (raw.length === n) for (let i = 0; i < n; i++) fogBits[i] = raw.charCodeAt(i); } catch { /* start dark */ } }
+  function fogSave() { let b = ''; for (let i = 0; i < fogBits.length; i++) b += String.fromCharCode(fogBits[i]); B.fog.rev = btoa(b); }
+  const isRev = (x, y) => { if (!fogBits || x < 0 || y < 0 || x >= G.cols || y >= G.rows) return false; const i = x + y * G.cols; return !!(fogBits[i >> 3] & (1 << (i & 7))); };
+  const setRev = (x, y, on) => { if (x < 0 || y < 0 || x >= G.cols || y >= G.rows) return; const i = x + y * G.cols; if (on) fogBits[i >> 3] |= 1 << (i & 7); else fogBits[i >> 3] &= ~(1 << (i & 7)); };
+  function fogBrush(cx, cy, on) { const r = (B.fog.brush || 3) / 2; for (let y = Math.floor(cy - r); y <= cy + r; y++) for (let x = Math.floor(cx - r); x <= cx + r; x++) if (Math.hypot(x - cx, y - cy) <= r) setRev(x, y, on); }
+  // the party sees around itself: squares within the radius of every ally become revealed
+  function fogAuto() {
+    if (!fogOK() || !B.fog.auto) return;
+    const R = Math.max(1, Math.round((B.fog.radius || 30) / 5));
+    for (const x of c.list) { const t = B.tokens[x.id]; if (x.side !== 'ally' || x.lair || !t) continue; for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) if (Math.hypot(dx, dy) <= R + 0.3) setRev(t.x + dx, t.y + dy, true); }
+    fogSave();
+  }
 
   // ---------- the map choices ----------
   function drawSources() {
@@ -83,7 +101,7 @@ export function render(main) {
       }
     }
     G = gridOf(B, img, sceneGrid);
-    fit(); placeMissing(); draw(); drawSide(); persist();
+    fogLoad(); fit(); placeMissing(); fogAuto(); draw(); drawSide(); persist();
   }
   // everyone in the fight without a spot on the map gets one near the middle (allies left, enemies right)
   function placeMissing() {
@@ -129,6 +147,13 @@ export function render(main) {
       ctx.strokeStyle = G.type === 'iso' ? 'rgba(255,255,255,.12)' : 'rgba(0,0,0,.22)'; ctx.lineWidth = 1;
       if (G.type === 'iso') { for (let y = 0; y < G.rows; y++) for (let x = 0; x < G.cols; x++) { pathPoly(cellPoly(x, y)); ctx.stroke(); } }
       else { ctx.beginPath(); for (let x = 0; x <= G.cols; x++) { const a = scr(G.ox + x * G.cell, G.oy), b = scr(G.ox + x * G.cell, G.oy + G.rows * G.cell); ctx.moveTo(...a); ctx.lineTo(...b); } for (let y = 0; y <= G.rows; y++) { const a = scr(G.ox, G.oy + y * G.cell), b = scr(G.ox + G.cols * G.cell, G.oy + y * G.cell); ctx.moveTo(...a); ctx.lineTo(...b); } ctx.stroke(); }
+    }
+    // fog of war: the GM sees through it, dimmed; players see black
+    if (fogOK() && fogBits) {
+      ctx.fillStyle = 'rgba(8,8,16,.55)'; ctx.beginPath();
+      for (let y = 0; y < G.rows; y++) for (let x = 0; x < G.cols; x++) if (!isRev(x, y)) { const a = scr(G.ox + x * G.cell, G.oy + y * G.cell), s2 = G.cell * view.k + 0.5; ctx.rect(a[0], a[1], s2, s2); }
+      ctx.fill();
+      if (fogHover) { const a = scr(G.ox + (fogHover[0] + .5) * G.cell, G.oy + (fogHover[1] + .5) * G.cell); ctx.strokeStyle = tool === 'hide' ? '#9a8cff' : '#ffd24a'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.arc(a[0], a[1], (B.fog.brush || 3) / 2 * G.cell * view.k, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); }
     }
     // where the creature being moved (or whose turn it is) can still go
     const mover = drag?.x || (!drag && byId(sel)) || null;
@@ -213,6 +238,15 @@ export function render(main) {
       <h4>Tools</h4>
       <div class="seg small"><button data-tool="move" class="${tool === 'move' ? 'on' : ''}">✋ Move</button><button data-tool="ruler" class="${tool === 'ruler' ? 'on' : ''}">📏 Measure</button></div>
       <p class="small muted">Drag a token to move it; it stops at the edge of its movement. Hold <kbd>Shift</kbd> to move it freely (doesn’t use movement). Right-click a token for more. Scroll to zoom, drag the background (or middle mouse) to pan.</p>
+      <h4>Fog of war</h4>
+      ${fogOff() ? '<p class="small muted">Fog of war is switched off for this world, so players always see the whole map. <a href="#" id="bm-fog-world">Switch it back on</a></p>' : `<label class="check"><input type="checkbox" id="bm-fog" ${B.fog.on ? 'checked' : ''}> Fog of war on this map <span class="small muted">(players only see what you reveal)</span></label>`}
+      ${fogOff() ? '' : !B.fog.on ? '<p class="small muted"><a href="#" id="bm-fog-never">Never use fog of war in this world</a></p>' : ''}
+      ${!fogOff() && B.fog.on ? (G.type !== 'square' ? '<p class="small muted">Fog of war works on square grids.</p>' : `<div class="seg small" style="margin-top:6px"><button data-tool="reveal" class="${tool === 'reveal' ? 'on' : ''}">👁 Reveal</button><button data-tool="hide" class="${tool === 'hide' ? 'on' : ''}">🌫 Hide</button></div>
+        <label>Brush</label><select id="bm-brush">${[1, 3, 5, 9, 15].map(n => `<option value="${n}" ${+B.fog.brush === n ? 'selected' : ''}>${n} square${n > 1 ? 's' : ''} across</option>`).join('')}</select>
+        <div class="row" style="gap:6px;margin-top:6px"><button class="small" id="bm-fog-all">Reveal all</button><button class="small" id="bm-fog-none">Hide all</button></div>
+        <label class="check" style="margin-top:6px"><input type="checkbox" id="bm-fog-auto" ${B.fog.auto ? 'checked' : ''}> Reveal around the party as they move</label>
+        ${B.fog.auto ? `<select id="bm-fog-r">${[10, 15, 30, 60, 120].map(n => `<option value="${n}" ${+B.fog.radius === n ? 'selected' : ''}>They see ${speedText(n)}</option>`).join('')}</select>` : ''}
+        <p class="small muted">Paint with Reveal or Hide on the map. You see through the fog, dimmed; players see darkness, and creatures (other than the party) standing in it don’t appear for them at all.</p>`) : ''}
       <h4>Grid</h4>
       <label class="check"><input type="checkbox" id="bm-grid" ${B.showGrid !== false ? 'checked' : ''}> Show the grid</label>
       ${G.type === 'square' && !G.blocked ? `<label>Square size (5 ft) <span class="val">${Math.round(B.cell)} px</span></label><input type="range" id="bm-cell" min="8" max="200" step="1" value="${Math.round(B.cell)}">
@@ -226,7 +260,7 @@ export function render(main) {
   function persist() { save(); }
   $('#bm-next').onclick = () => { if (!c.list.length) return toast('Add someone to the fight in the tracker first'); advanceTurn(c, 1); sel = c.turnId; drawSide(); draw(); persist(); };
   $('#bm-prev').onclick = () => { if (!c.turnId) return; advanceTurn(c, -1); sel = c.turnId; drawSide(); draw(); persist(); };
-  $('#bm-src').onchange = e => { B.src = e.target.value; B.cellSet = false; B.tokens = {}; loadSource(); };
+  $('#bm-src').onchange = e => { B.src = e.target.value; B.cellSet = false; B.tokens = {}; B.fog.rev = ''; loadSource(); };
   $('#bm-player').onclick = () => { window.open(location.href.split('#')[0] + '#/battleview', 'loreforge-battle', 'width=1200,height=800'); setTimeout(broadcast, 900); };
 
   const side = $('#bm-side');
@@ -238,8 +272,10 @@ export function render(main) {
       else useEconFor(c, s, ec.dataset.econ, false);
       drawSide(); draw(); persist(); return;
     }
-    const tb = e.target.closest('[data-tool]'); if (tb) { tool = tb.dataset.tool; ruler = null; drawSide(); draw(); return; }
+    const tb = e.target.closest('[data-tool]'); if (tb) { tool = tb.dataset.tool; ruler = null; fogHover = null; cv.style.cursor = tool === 'reveal' || tool === 'hide' ? 'crosshair' : 'default'; drawSide(); draw(); return; }
+    if (e.target.id === 'bm-fog-never' || e.target.id === 'bm-fog-world') { e.preventDefault(); w.settings = w.settings || {}; w.settings.noFog = e.target.id === 'bm-fog-never'; if (w.settings.noFog && (tool === 'reveal' || tool === 'hide')) tool = 'move'; if (!w.settings.noFog && !fogBits) fogLoad(); toast(w.settings.noFog ? 'Fog of war is off for this world: players always see the whole map' : 'Fog of war can be used again'); drawSide(); draw(); persist(); return; }
     if (e.target.id === 'bm-fit') { fit(); draw(); }
+    if (e.target.id === 'bm-fog-all' || e.target.id === 'bm-fog-none') { fogBits.fill(e.target.id === 'bm-fog-all' ? 255 : 0); if (e.target.id === 'bm-fog-none') fogAuto(); fogSave(); draw(); persist(); }
     if (e.target.id === 'bm-place') { placeMissing(); draw(); persist(); }
     if (e.target.id === 'bm-edit') location.hash = B.src.startsWith('preset:') ? `#/encounter?preset=${B.src.slice(7)}` : `#/encounter?map=${B.src.slice(4)}`;
   });
@@ -254,6 +290,10 @@ export function render(main) {
     const t = e.target;
     if (t.id === 'bm-grid') { B.showGrid = t.checked; draw(); }
     if (t.id === 'bm-rule') { B.rule = t.value; draw(); }
+    if (t.id === 'bm-fog') { B.fog.on = t.checked; if (!fogBits) fogLoad(); if (t.checked) fogAuto(); else if (tool === 'reveal' || tool === 'hide') tool = 'move'; drawSide(); draw(); }
+    if (t.id === 'bm-brush') B.fog.brush = +t.value;
+    if (t.id === 'bm-fog-auto') { B.fog.auto = t.checked; fogAuto(); drawSide(); draw(); }
+    if (t.id === 'bm-fog-r') { B.fog.radius = +t.value; fogAuto(); draw(); }
     if (['bm-cell', 'bm-ox', 'bm-oy'].includes(t.id)) { drawSide(); }
     persist();
   });
@@ -281,6 +321,7 @@ export function render(main) {
     cv.setPointerCapture(ev.pointerId);
     if (ev.button === 1 || ev.button === 2) { drag = { pan: true, sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y, btn: ev.button, moved: false }; return; }
     if (tool === 'ruler') { const p = snap(cellAt(ev)); ruler = { a: p, b: p }; drag = { ruler: true }; draw(); return; }
+    if ((tool === 'reveal' || tool === 'hide') && fogOK()) { const p = cellAt(ev); fogBrush(p[0], p[1], tool === 'reveal'); drag = { fog: true }; draw(); return; }
     const x = tokenAt(ev);
     if (x) {
       sel = x.id; const t = B.tokens[x.id];
@@ -290,6 +331,7 @@ export function render(main) {
     drag = { pan: true, sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y, moved: false };
   });
   cv.addEventListener('pointermove', ev => {
+    if ((tool === 'reveal' || tool === 'hide') && fogOK()) { const p = cellAt(ev); fogHover = [Math.floor(p[0]), Math.floor(p[1])]; if (drag?.fog) fogBrush(p[0], p[1], tool === 'reveal'); draw(); if (drag?.fog || !drag) return; }
     if (!drag) { const x = tokenAt(ev); if ((x?.id || null) !== hover) { hover = x?.id || null; cv.style.cursor = x ? 'grab' : tool === 'ruler' ? 'crosshair' : 'default'; draw(); } return; }
     if (drag.pan) { view.x = drag.vx + ev.clientX - drag.sx; view.y = drag.vy + ev.clientY - drag.sy; if (Math.hypot(ev.clientX - drag.sx, ev.clientY - drag.sy) > 4) drag.moved = true; draw(); return; }
     if (drag.ruler) { ruler.b = snap(cellAt(ev)); draw(); return; }
@@ -303,12 +345,14 @@ export function render(main) {
   cv.addEventListener('pointerup', ev => {
     const d = drag; drag = null; $('#bm-hint').hidden = true;
     if (!d) return;
+    if (d.fog) { fogSave(); persist(); draw(); return; }
     if (d.pan && d.btn === 2 && !d.moved) { tokenMenu(ev); return; }
     if (d.x && (d.to[0] !== d.from[0] || d.to[1] !== d.from[1])) {
       if (occupied(d.to, d.x.id)) { toast('Someone is already standing there'); draw(); return; }
       const x = d.x; x.econ = x.econ || {};
       if (!d.free) { if (!x.econ.start) x.econ.start = d.from; x.econ.moved = (x.econ.moved || 0) + feet(d.from, d.to, B.rule); if (x.id === c.turnId || true) logTo(c, `${x.name} moved ${speedText(feet(d.from, d.to, B.rule))}`); }
       B.tokens[x.id] = { x: d.to[0], y: d.to[1] };
+      if (x.side === 'ally') fogAuto();
       persist(); drawSide();
     }
     draw();
@@ -343,7 +387,8 @@ export function render(main) {
     if (!chan) return; clearTimeout(bt);
     bt = setTimeout(() => chan.postMessage({ type: 'battle', src: B.src, mapRef: B.src.startsWith('map:') ? w.maps.find(m => m.id === B.src.slice(4))?.image : '', grid: G.type === 'square' ? { cell: B.cell, ox: B.ox, oy: B.oy } : null, showGrid: B.showGrid !== false,
       turnId: c.turnId, round: c.round, mover: drag?.x ? { id: drag.x.id, to: drag.to } : null,
-      tokens: c.list.filter(x => !x.lair && !x.hidden && B.tokens[x.id]).map(x => ({ id: x.id, name: x.name, side: x.side, size: x.size, x: B.tokens[x.id].x, y: B.tokens[x.id].y, down: !!(x.maxHp && x.hp <= 0), pct: x.side === 'ally' && x.maxHp ? x.hp / x.maxHp : null, st: status(x), pic: getEntry(x.entryId)?.sheet?.portrait?.img || getEntry(x.entryId)?.image || '' })) }), 60);
+      fog: fogOK() && fogBits ? { cols: G.cols, rows: G.rows, rev: B.fog.rev } : null,
+      tokens: c.list.filter(x => !x.lair && !x.hidden && B.tokens[x.id] && (!fogOK() || x.side === 'ally' || isRev(B.tokens[x.id].x, B.tokens[x.id].y))).map(x => ({ id: x.id, name: x.name, side: x.side, size: x.size, x: B.tokens[x.id].x, y: B.tokens[x.id].y, down: !!(x.maxHp && x.hp <= 0), pct: x.side === 'ally' && x.maxHp ? x.hp / x.maxHp : null, st: status(x), pic: getEntry(x.entryId)?.sheet?.portrait?.img || getEntry(x.entryId)?.image || '' })) }), 60);
   }
   const onMsg = ev => { if (ev.data?.type === 'hello-battle') broadcast(); };
   chan?.addEventListener('message', onMsg);
@@ -381,6 +426,14 @@ export function renderPlayerBattle(main) {
     const scr = (x, y) => [vx + x * k, vy + y * k];
     if (img) ctx.drawImage(img, vx, vy, mw * k, mh * k); else { ctx.fillStyle = '#d8cbb0'; ctx.fillRect(vx, vy, mw * k, mh * k); }
     if (st.showGrid && grid.type === 'square') { ctx.strokeStyle = 'rgba(0,0,0,.22)'; ctx.beginPath(); for (let x = 0; x <= grid.cols; x++) { ctx.moveTo(...scr(grid.ox + x * grid.cell, grid.oy)); ctx.lineTo(...scr(grid.ox + x * grid.cell, grid.oy + grid.rows * grid.cell)); } for (let y = 0; y <= grid.rows; y++) { ctx.moveTo(...scr(grid.ox, grid.oy + y * grid.cell)); ctx.lineTo(...scr(grid.ox + grid.cols * grid.cell, grid.oy + y * grid.cell)); } ctx.stroke(); }
+    // fog of war: darkness wherever the GM hasn't revealed
+    if (st.fog && grid.type === 'square') {
+      const f = st.fog; let bits = null; try { const raw = atob(f.rev || ''); bits = Uint8Array.from(raw, ch => ch.charCodeAt(0)); } catch { bits = new Uint8Array(0); }
+      const rev = (x, y) => { const i = x + y * f.cols; return !!(bits[i >> 3] & (1 << (i & 7))); };
+      ctx.fillStyle = '#0d0b0a'; ctx.beginPath();
+      for (let y = 0; y < f.rows; y++) for (let x = 0; x < f.cols; x++) if (!rev(x, y)) { const a = scr(grid.ox + x * grid.cell, grid.oy + y * grid.cell), s2 = grid.cell * k + 0.6; ctx.rect(a[0] - .3, a[1] - .3, s2, s2); }
+      ctx.fill();
+    }
     for (const t of [...st.tokens].sort((a, b) => (a.x + a.y) - (b.x + b.y))) {
       const size = SIZES[t.size] || 1, c0 = toMap(grid, t.x + size / 2, t.y + size / 2), [sx, sy] = scr(...c0), r2 = Math.max(9, (grid.type === 'iso' ? grid.tw * 0.7 : grid.cell) * k * 0.42 * size), cy = grid.type === 'iso' ? sy - r2 * 1.05 : sy;
       if (t.id === st.turnId) { ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(sx, cy, r2 + 5, 0, Math.PI * 2); ctx.stroke(); }

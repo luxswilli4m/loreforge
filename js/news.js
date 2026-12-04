@@ -38,6 +38,7 @@ export async function newsOnStart() {
   const fresh = unread(); window.dispatchEvent(new Event('lf-news'));
   if (!fresh.length) return;
   const show = () => {
+    if (document.body.classList.contains('player-view')) return; // not on a player's screen
     if (document.getElementById('modal-root')?.innerHTML) return setTimeout(show, 800);
     openModal(`<h2>📣 ${fresh.length === 1 ? 'Announcement' : `${fresh.length} new announcements`}</h2><div class="news-pop">${fresh.slice(0, 5).map(x => card(x, false)).join('')}</div>
       <div class="modal-actions"><a class="btn" href="#/news" data-a="all">All announcements</a><button class="primary" data-a="ok">Got it</button></div>`, m => {

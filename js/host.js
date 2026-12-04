@@ -12,7 +12,8 @@
 // Pictures are fetched from the GM's app when a player first needs them and kept on the player's device.
 import { assetGet } from './db.js';
 import { getRemoteFetch, setRemoteFetch, isAsset } from './assets.js';
-import { W, uid, getEntry, getMap, TYPES } from './store.js';
+import { W, uid, getEntry, getMap, TYPES, save, hooks } from './store.js';
+import { ensureSheet, derive, ABIL, speedText } from './views/sheet.js';
 import { roll as rollDice } from './tools/dice.js';
 
 const APP_ID = 'loreforge.tables.v1', HOST_KEY = 'lf-host', JOIN_KEY = 'lf-join', LOG_MAX = 60, BYTES = 60000;
@@ -48,9 +49,11 @@ async function open(role, roomId, pass) {
     handouts: room.makeState('handouts', [], big),
     log: room.makeState('log', [], big),
     notes: room.makeState('notes', { text: '' }, { roles: '*', maxBytes: 65536 }),
+    pcs: room.makeState('pcs', {}, big),
+    ask: room.makeState('ask', null, { maxBytes: 8192 }),
   };
   const me = room.makeUserState('me', null, { maxBytes: 4096 });
-  const act = { say: room.makeAction('say'), asset: room.makeAction('asset', { kind: 'request' }) };
+  const act = { say: room.makeAction('say'), asset: room.makeAction('asset', { kind: 'request' }), pc: room.makeAction('pc'), answer: room.makeAction('answer') };
   room.onUserJoin(emit); room.onUserLeave(emit);
   for (const k of Object.keys(st)) st[k].onChange(emit);
   me.onChange(emit);
@@ -91,7 +94,10 @@ export async function startHosting({ name, resume = false } = {}) {
   });
   // pictures for players: asset ids only, straight from this app's picture store
   r.act.asset.onRequest(async d => { const b = d?.id && await assetGet('img:' + String(d.id)); return b ? new Uint8Array(await b.arrayBuffer()) : new Uint8Array(0); });
-  startBridge(); emit();
+  // a player changing their own character (HP, slots, conditions…), and answers to rolls the GM asked for
+  r.act.pc.onMessage((d, { userId }) => applyPC(userId, d));
+  r.act.answer.onMessage((d, { userId }) => takeAnswer(userId, d));
+  startBridge(); await pushPCs(); emit();
 }
 export function stopHosting() {
   stopBridge();
@@ -199,3 +205,79 @@ export async function leaveTable({ forget = false } = {}) {
 }
 export async function rename(name) { S.name = name; if (S.me) await S.me.set({ ...(S.me.get() || {}), name }); if (S.role === 'player') store(JOIN_KEY, { ...savedJoin(), name }); else { const h = savedHost(); if (h) store(HOST_KEY, { ...h, name }); } }
 export { isAsset };
+
+// ---------- characters: the GM links a player to a character; the player sees and keeps their sheet ----------
+let lastPC = '', pcT = 0;
+export const links = () => savedHost()?.links || {};
+export const linkOf = userId => links()[userId] || '';
+export async function linkCharacter(userId, entryId) {
+  const h = savedHost(); const l = { ...(h?.links || {}) }; if (entryId) l[userId] = entryId; else delete l[userId];
+  store(HOST_KEY, { ...h, links: l }); await pushPCs(); emit();
+}
+// what a player sees of their character: the sheet's numbers, worked out on the GM's side (never the GM's secret)
+export function pcView(e) {
+  const sh = ensureSheet(e), d = derive(sh);
+  return { eid: e.id, name: e.name, img: slim(sh.portrait?.img || e.image || ''), cls: sh.cls || '', level: sh.level || '', ac: d.ac, speed: speedText(sh.speedFt),
+    hp: sh.hp === '' || sh.hp == null ? +sh.hpMax || 0 : +sh.hp, hpMax: +sh.hpMax || 0, temp: +sh.temp || 0, init: d.init, prof: d.prof, pp: d.passive,
+    abil: Object.fromEntries(ABIL.map(([k]) => [k, [+sh.abil[k] || 10, d.m[k]]])), saves: d.saves, saveProf: sh.saves || {}, skills: d.skills, skillProf: sh.skills || {},
+    attacks: (d.attacks || []).slice(0, 12).map(a => ({ name: a.name, hit: a.hit, dmg: a.dmg, type: a.type })),
+    spell: sh.spell?.ability || sh.spell?.list?.length ? { ab: sh.spell.ability, dc: d.dc, atk: d.satk, slots: sh.spell.slots || {}, list: (sh.spell.list || []).filter(x => x.name).slice(0, 60).map(x => ({ n: x.name, l: +x.lvl || 0, p: !!x.prep })) } : null,
+    conds: (sh.conds || []).map(c => typeof c === 'string' ? c : c.k), death: sh.death || { s: 0, f: 0 }, insp: !!sh.inspiration, exh: +sh.exhaustion || 0,
+    features: String(sh.features || '').slice(0, 2500), items: (sh.items || []).map(i => i.name).filter(Boolean).slice(0, 40) };
+}
+export async function pushPCs() {
+  if (S.role !== 'gm' || !S.st) return;
+  const out = {}; for (const [userId, eid] of Object.entries(links())) { const e = getEntry(eid); if (e) out[userId] = pcView(e); }
+  const j = JSON.stringify(out); if (j === lastPC) return; lastPC = j;
+  if (j.length > BYTES) for (const v of Object.values(out)) { v.features = v.features.slice(0, 400); v.items = []; if (v.spell) v.spell.list = v.spell.list.slice(0, 20); }
+  await S.st.pcs.set(out).catch(console.warn);
+}
+// keep players' sheets in step as the GM changes them
+hooks.afterSave.push(() => { if (S.role === 'gm' && S.st) { clearTimeout(pcT); pcT = setTimeout(pushPCs, 600); } });
+const reshow = eid => { const h = location.hash; if (h.startsWith('#/combat') || h.startsWith('#/battle') || h === '#/entry/' + eid) window.dispatchEvent(new HashChangeEvent('hashchange')); };
+function applyPC(userId, d) {
+  const eid = linkOf(userId), e = eid && getEntry(eid); if (!e || !d || typeof d !== 'object') return; // only their own character
+  const sh = ensureSheet(e), c = W().combat, inFight = (c?.list || []).filter(x => x.entryId === eid), num = v => Math.max(0, Math.round(+v || 0));
+  if (d.op === 'hp') { sh.hp = Math.min(num(d.hp), +sh.hpMax || num(d.hp)); sh.temp = num(d.temp); for (const x of inFight) { x.hp = sh.hp; x.temp = sh.temp; } }
+  if (d.op === 'slot') { const l = String(d.lvl); if (sh.spell?.slots?.[l]) sh.spell.slots[l].used = Math.min(num(d.used), +sh.spell.slots[l].max || 0); }
+  if (d.op === 'cond' && typeof d.k === 'string' && d.k.length < 40) { const has = (sh.conds || []).some(c2 => (c2.k || c2) === d.k); if (d.on && !has) sh.conds = [...(sh.conds || []), { k: d.k }]; if (!d.on) sh.conds = (sh.conds || []).filter(c2 => (c2.k || c2) !== d.k); for (const x of inFight) { const xh = x.conds.some(c2 => c2.k === d.k); if (d.on && !xh) x.conds.push({ k: d.k }); if (!d.on) x.conds = x.conds.filter(c2 => c2.k !== d.k); } }
+  if (d.op === 'insp') sh.inspiration = !!d.on;
+  if (d.op === 'death') sh.death = { s: Math.min(3, num(d.s)), f: Math.min(3, num(d.f)) };
+  save(); pushPCs(); reshow(eid);
+}
+export async function sendPC(op) { if (S.role === 'player' && S.act) { const gm = gmPeer(); await S.act.pc.send(op, gm ? { target: gm } : undefined); } }
+
+// ---------- asking for rolls ----------
+export const answers = {}; // askId -> { userId: { name, total, text, at } }
+export async function askRoll({ label, kind, key, expr, to = 'all', secret = false }) {
+  if (S.role !== 'gm' || !S.st) return;
+  const a = { id: uid(), label, kind, key: key || '', expr: expr || '', to, secret: !!secret, at: Date.now(), gm: S.name };
+  answers[a.id] = {}; await S.st.ask.set(a); emit(); return a;
+}
+export async function endAsk() { if (S.st) await S.st.ask.set(null); emit(); }
+function takeAnswer(userId, d) {
+  const a = S.st?.ask.get(); if (!a || !d || d.askId !== a.id) return;
+  if (a.to !== 'all' && !a.to.includes(userId)) return;
+  const total = Math.round(+d.total) || 0, text = String(d.text || '').slice(0, 200);
+  (answers[a.id] ||= {})[userId] = { name: nameOf(userId), total, text, at: Date.now() };
+  if (!a.secret) addLog({ kind: 'roll', who: nameOf(userId), text: `${a.label}: ${text}`, total, crit: !!d.crit, fumble: !!d.fumble });
+  if (a.kind === 'init') applyInit(userId, total);
+  emit();
+}
+// initiative goes straight into the combat tracker, for the character the player plays (or one with their name)
+function applyInit(userId, total) {
+  const c = W()?.combat; if (!c?.list) return;
+  const eid = linkOf(userId), nm = nameOf(userId).toLowerCase();
+  const hits = c.list.filter(x => (eid && x.entryId === eid) || (!eid && x.side === 'ally' && x.name.toLowerCase() === nm));
+  if (!hits.length) return;
+  for (const x of hits) x.init = total;
+  import('./views/combat.js').then(C => { if (C.getPrefs().autoSort !== false) C.sortCombat(c); save(); reshow(eid); });
+}
+// a player answering: d20 plus the right bonus from their sheet (or what they type)
+export async function answerAsk(a, { total, text, crit, fumble }) {
+  if (S.role !== 'player' || !S.act) return;
+  const gm = gmPeer(); await S.act.answer.send({ askId: a.id, total, text, crit, fumble }, gm ? { target: gm } : undefined);
+  store('lf-answered', a.id);
+}
+export const answered = a => !!a && store('lf-answered') === a.id;
+export const myPC = () => S.st?.pcs.get()?.[S.selfId] || null;

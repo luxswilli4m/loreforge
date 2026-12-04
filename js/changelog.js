@@ -4,6 +4,26 @@
 // or, when an update brings several features, `sections`: one { title, icon, summary, added, improved, fixed } per feature.
 // The build stamp beside it (js/build.js) is written automatically by tools/build_precache.py.
 export const CHANGES = [
+  { v: '1.25', date: '2026-12-04', title: 'Fog of war, players’ sheets and asking for rolls', icon: '🌫️',
+    summary: 'Hosted sessions part 2: fog of war on the battle map (with a switch, off unless you want it), players keep their own character sheets at the table, and you can ask everyone for a roll.',
+    sections: [
+    { title: 'Fog of war', icon: '🌫️',
+      summary: 'Battle map → Fog of war. Off unless you switch it on.',
+      added: ['👁 Reveal and 🌫 Hide brushes (1 to 15 squares across), Reveal all and Hide all.',
+        'Reveal around the party as they move, with how far they see.',
+        'You see through the fog, dimmed. Players (at your hosted table or in the player window) see darkness, and creatures other than the party standing in it aren’t sent to them at all.',
+        'Don’t want fog at all? “Never use fog of war in this world” on the battle map (or untick Fog of war on the Host page) takes it away entirely: no fog controls, and players always see the whole map.'] },
+    { title: 'Players’ characters', icon: '🧙',
+      summary: 'On the Host page, link each player to the character they play.',
+      added: ['They get a tab with their sheet: hit points, AC, speed, abilities, saves, skills, attacks, spells and features.',
+        'Click any ability, save, skill, attack or spell attack to roll it for the table.',
+        'They track their own damage, healing and temporary HP, spell slots, conditions, inspiration and death saves. It all comes back to your copy of the sheet and the combat tracker.',
+        'Change their sheet yourself and their screen updates.'] },
+    { title: 'Asking for rolls', icon: '🎲',
+      summary: '🎲 Ask for a roll on the Host page: initiative, any skill, saving throw or ability check, or any dice.',
+      added: ['Ask everyone or one player. Each gets a pop-up with their character’s bonus already added, and can roll with advantage or disadvantage.',
+        'Results come back to you, in the table log or only for you.',
+        '🎙 Players roll initiative in the combat tracker: their results go straight into the order.'] }] },
   { v: '1.24', date: '2026-12-04', title: 'Host a session', icon: '🎙',
     summary: 'Run your world for your players live. Your Loreforge hosts the table and players join from a link on any device, with nothing to install, no account and no server in between: their browsers connect straight to yours.',
     sections: [
