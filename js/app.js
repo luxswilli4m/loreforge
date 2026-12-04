@@ -177,7 +177,7 @@ export function route() {
     if (W()) setTimeout(() => checkNewer(W()).catch(console.error), 400);
     if (W()) migrateWorld(W()).then(changed => { if (changed) { save(); toast('Optimised this world’s pictures'); } }).catch(console.error);
   }
-  if (!W() && view !== 'worlds' && view !== 'appearance' && view !== 'cloud' && view !== 'shortcuts' && view !== 'news' && view !== 'table') {
+  if (!W() && view !== 'worlds' && view !== 'appearance' && view !== 'cloud' && view !== 'shortcuts' && view !== 'news' && view !== 'table' && view !== 'join') {
     renderNav('worlds');
     cleanup = home.renderPicker(main);
     return;
@@ -234,6 +234,7 @@ function pagesFor(main, a, b) {
     news: () => renderNews(main),
     host: () => tableView.renderHost(main),
     table: () => tableView.renderTable(main, a, b),
+    join: () => tableView.renderJoin(main, a, b),
   };
 }
 export function renderPageInto(el, hash) {

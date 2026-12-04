@@ -68,8 +68,12 @@ export function renderHost(main) {
     const maps = realMaps().filter(m => m.image);
     main.innerHTML = `<div class="page-head"><h1>🎙 Hosting <span class="muted" style="font-weight:400">· ${esc(w.name)}</span></h1><button class="danger" id="h-stop">Stop hosting</button></div>
       <div class="host-grid"><div>
-        <div class="card"><h3>Invite players</h3><p class="muted small" style="margin-top:0">Send this link to your players. The password is part of it, so only people with the link can join.</p>
-          <div class="row" style="gap:6px"><input id="h-link" readonly value="${esc(H.S.link)}" style="flex:1;font-size:12px"><button class="primary small" id="h-copy">Copy link</button></div></div>
+        <div class="card"><h3>Invite players</h3>
+          <div class="h-invite"><div class="h-qr" id="h-qr" title="Players can scan this with their phone camera"></div><div style="flex:1;min-width:0">
+            <div class="h-code"><span class="muted small">Table code</span><b>${esc(H.S.code || '')}</b><span class="muted small">Password</span><b>${esc((H.S.pass || '').replace(/-/g, ' '))}</b></div>
+            <div class="row" style="gap:6px;margin-top:8px"><input id="h-link" readonly value="${esc(H.S.short || H.S.link)}" style="flex:1;font-size:12px"><button class="primary small" id="h-copy">Copy link</button></div>
+            <p class="muted small" style="margin:6px 0 0">Send the link, let them scan the code, or read out the table code and password: they type them on Loreforge’s <b>Join a table</b> page. The password keeps everyone else out. <a href="#" id="h-long">Copy the full link</a> (works even if the code lookup is slow).</p>
+          </div></div></div>
         <div class="card"><h3>At the table</h3><div id="h-people"></div><p class="muted small" style="margin:8px 0 0">Link each player to the character they play: they get its sheet on their screen, can track its HP, spell slots and conditions, and their rolls use its bonuses.</p></div>
         <div class="card" id="h-ask"></div>
         <div class="card"><h3>📜 Show players</h3>
@@ -82,7 +86,9 @@ export function renderHost(main) {
         <div class="card" id="h-notes"></div>
       </div></div>`;
     main.querySelector('#h-fog').onchange = e => { w.settings = w.settings || {}; w.settings.noFog = !e.target.checked; save(); toast(e.target.checked ? 'Fog of war can be used on the battle map' : 'No fog of war: players always see the whole map'); const b = H.S.st?.battle.get(); if (!e.target.checked && b?.fog) H.S.st.battle.set({ ...b, fog: null }); };
-    main.querySelector('#h-copy').onclick = () => navigator.clipboard.writeText(H.S.link).then(() => toast('Link copied. Send it to your players.'), () => main.querySelector('#h-link').select());
+    main.querySelector('#h-copy').onclick = () => navigator.clipboard.writeText(H.S.short || H.S.link).then(() => toast('Link copied. Send it to your players.'), () => main.querySelector('#h-link').select());
+    main.querySelector('#h-long').onclick = e => { e.preventDefault(); navigator.clipboard.writeText(H.S.link).then(() => toast('Full link copied')); };
+    drawQR(main.querySelector('#h-qr'), H.S.short || H.S.link);
     main.querySelector('#h-stop').onclick = async () => { if (await confirmDialog('Stop hosting? Players are disconnected. Starting again later uses the same link.', 'Stop hosting')) { H.stopHosting(); } };
     main.querySelector('#h-entry').onclick = () => pickEntryDialog('Show players an entry', null, async e => { await H.shareEntry(e.id); toast(`Showing “${e.name}” to your players`); });
     main.querySelector('#h-map')?.addEventListener('change', async ev => { const id = ev.target.value; ev.target.value = ''; if (!id) return; try { await H.shareMap(id); toast('Map shown to your players'); } catch (e) { toast(e.message); } });
@@ -262,4 +268,40 @@ function pcHTML(pc) {
     ${pc.features ? `<div class="card"><h3>Features</h3><div class="small">${md(pc.features)}</div></div>` : ''}
     ${pc.items.length ? `<div class="card"><h3>Gear</h3><p class="small">${pc.items.map(esc).join(', ')}</p></div>` : ''}
     </div></div>`;
+}
+
+// ---------- a QR code for the invite ----------
+async function drawQR(box, text) {
+  if (!box || !text) return;
+  const { default: qrcode } = await import('../vendor/qrcode.js');
+  const q = qrcode(0, 'M'); q.addData(text); q.make();
+  const n = q.getModuleCount(), px = 4, pad = 4, size = (n + pad * 2) * px, cv = document.createElement('canvas');
+  cv.width = cv.height = size; const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, size, size); g.fillStyle = '#000';
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) g.fillRect((c + pad) * px, (r + pad) * px, px, px);
+  box.innerHTML = ''; box.append(cv);
+}
+
+// ---------- join with a table code ----------
+export function renderJoin(main, code, pass) {
+  document.body.classList.add('player-view', 'table-view');
+  const saved = H.savedJoin();
+  main.innerHTML = `<div class="tv-join card"><h1>🎲 Join a table</h1><p class="muted">Type the table code and password your GM gave you.</p>
+    <label>Table code</label><input id="jn-code" value="${esc(H.cleanCode(code || ''))}" placeholder="e.g. AMBER-RAVEN-42" autocapitalize="characters" spellcheck="false">
+    <label>Password</label><input id="jn-pass" value="${esc((H.cleanPass(pass || '')).replace(/-/g, ' '))}" placeholder="three words, e.g. frost willow cobalt" autocapitalize="none" spellcheck="false">
+    <label>Your name (or your character’s)</label><input id="jn-name" value="${esc(saved?.name || '')}" placeholder="e.g. Mira the bard">
+    <button class="primary" id="jn-go" style="margin-top:12px">Join</button><p class="small" id="jn-err" style="color:var(--danger)"></p>
+    <p class="muted small" style="margin-top:14px">Nothing to install and no account. You connect straight to your GM’s Loreforge.</p><a href="#/worlds" class="small">← Back to Loreforge</a></div>`;
+  const btn = main.querySelector('#jn-go'), err = main.querySelector('#jn-err');
+  const go2 = async () => {
+    const c = main.querySelector('#jn-code').value, p = main.querySelector('#jn-pass').value, name = main.querySelector('#jn-name').value.trim();
+    if (!name) { err.textContent = 'Add your name so everyone knows who you are'; return; }
+    btn.disabled = true; btn.textContent = 'Finding the table…'; err.textContent = '';
+    try {
+      const roomId = await H.findTable(c, p); btn.textContent = 'Joining…';
+      await H.joinTable(roomId, H.cleanPass(p), name);
+      go('#/table');
+    } catch (e) { err.textContent = e.message || String(e); btn.disabled = false; btn.textContent = 'Join'; }
+  };
+  btn.onclick = go2; main.querySelectorAll('input').forEach(i => i.onkeydown = e => { if (e.key === 'Enter') go2(); });
+  (main.querySelector(code ? (pass ? '#jn-name' : '#jn-pass') : '#jn-code'))?.focus();
 }

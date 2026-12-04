@@ -1928,3 +1928,8 @@ button.tl-drift { background: none; border: 1px dashed currentColor; padding: 2p
 .map-waiting { margin-top: 10px; padding: 8px 10px; border: 1px dashed var(--accent); border-radius: 8px; }
 
 .dm-all { border-color: var(--danger, #c0504d); }
+
+.h-invite { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
+.h-qr canvas { display: block; width: 132px; height: 132px; image-rendering: pixelated; border-radius: 6px; }
+.h-code { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; align-items: baseline; }
+.h-code b { font-size: 1.25em; letter-spacing: .04em; font-family: ui-monospace, Menlo, monospace; }

@@ -29,7 +29,7 @@ export function renderPicker(main) {
         <button class="icon danger small" data-del="${w.id}" title="Delete world">🗑 Delete</button>
       </div>`).join('')}</div>` : `<div class="empty"><div class="big">🌍</div>No worlds yet. Create one or try the sample to see how everything fits together.</div>`}
     <div id="folder-worlds"></div>
-    <p class="muted small" style="text-align:center;margin-top:28px"><a href="#" id="have-key">🔑 Have an unlock key?</a></p>
+    <p class="muted small" style="text-align:center;margin-top:28px"><a href="#/join">🎲 Join someone’s table</a> · <a href="#" id="have-key">🔑 Have an unlock key?</a></p>
   `;
   main.querySelector('#have-key').onclick = e => { e.preventDefault(); keyDialog(); };
   const open = async id => { if (W() && W().id !== id && !(await guardLeave())) return; openWorld(id); go('#/'); };

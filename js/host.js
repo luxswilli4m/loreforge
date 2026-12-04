@@ -32,6 +32,38 @@ export const savedJoin = () => store(JOIN_KEY);
 
 const WORDS = ['amber', 'raven', 'ember', 'harbor', 'thistle', 'lantern', 'copper', 'willow', 'frost', 'meadow', 'cinder', 'falcon', 'quartz', 'hollow', 'saffron', 'marble', 'tundra', 'velvet', 'oaken', 'cobalt'];
 const words = n => Array.from({ length: n }, () => WORDS[crypto.getRandomValues(new Uint32Array(1))[0] % WORDS.length]).join('-');
+// short codes: AMBER-RAVEN-42 plus the three-word password. The GM also waits in a small “front door” room named by the
+// code (encrypted with the same password) and tells anyone who comes in which table room to join, so the invite stays short.
+export const makeCode = () => (words(2) + '-' + String(10 + crypto.getRandomValues(new Uint32Array(1))[0] % 90)).toUpperCase();
+export const cleanCode = c => String(c || '').trim().toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '');
+export const cleanPass = p => String(p || '').trim().toLowerCase().replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '');
+export const joinLink = (code, pass) => `${location.origin}${location.pathname}#/join/${encodeURIComponent(code)}/${encodeURIComponent(pass)}`;
+let door = null;
+async function openDoor(code, pass, roomId) {
+  closeDoor();
+  const { joinRoom } = await load(), urls = relayUrls();
+  const room = joinRoom({ appId: APP_ID, password: pass, ...(urls ? { relayConfig: { urls } } : {}) }, 'lfdoor-' + code.toLowerCase());
+  const where = room.makeAction('where');
+  where.onMessage((d, { peerId }) => { if (d === 'where?') where.send({ roomId }, { target: peerId }).catch(() => {}); });
+  room.onPeerJoin?.(pj => where.send({ roomId }, { target: pj?.peerId || pj }).catch(() => {}));
+  door = room;
+}
+function closeDoor() { if (door) { door.leave().catch(() => {}); door = null; } }
+// a player with a code: knock on the front door and get the table's room (and its GM's key) back
+export async function findTable(code, pass, timeoutMs = 25000) {
+  code = cleanCode(code); pass = cleanPass(pass);
+  if (!code || !pass) throw new Error('Type the table code and its password');
+  const { joinRoom } = await load(), urls = relayUrls();
+  const room = joinRoom({ appId: APP_ID, password: pass, ...(urls ? { relayConfig: { urls } } : {}) }, 'lfdoor-' + code.toLowerCase());
+  const where = room.makeAction('where');
+  try {
+    return await new Promise((ok, no) => {
+      const t = setTimeout(() => no(new Error('No table answered. Check the code and password, and that your GM is hosting right now.')), timeoutMs);
+      where.onMessage(d => { if (d && typeof d.roomId === 'string' && d.roomId.startsWith('lf-')) { clearTimeout(t); ok(d.roomId); } });
+      room.onPeerJoin?.(pj => where.send('where?', { target: pj?.peerId || pj }).catch(() => {}));
+    });
+  } finally { room.leave().catch(() => {}); }
+}
 export const tableLink = (roomId, pass) => `${location.origin}${location.pathname}#/table/${encodeURIComponent(roomId)}/${encodeURIComponent(pass)}`;
 const size = v => new Blob([JSON.stringify(v)]).size;
 const trimTo = (list, max = BYTES) => { const out = [...list]; while (out.length > 1 && size(out) > max) out.pop(); return out; };
@@ -77,13 +109,14 @@ export async function startHosting({ name, resume = false } = {}) {
   if (S.room) return;
   const w = W(); if (!w) throw new Error('Open a world first');
   const prev = savedHost(), keep = resume && prev?.worldId === w.id;
-  const base = keep ? prev.base : 'lf-' + words(2) + '-' + Math.random().toString(36).slice(2, 8), pass = keep ? prev.pass : words(3);
+  const base = keep ? prev.base : 'lf-' + words(2) + '-' + Math.random().toString(36).slice(2, 8), pass = keep ? prev.pass : words(3), code = (keep && prev.code) || makeCode();
   S.status = 'starting'; S.err = ''; emit();
   const r = await open('gm', base, pass);
   Object.assign(S, { role: 'gm', ...r, pass, name: name || prev?.name || 'GM' });
   const self = await r.room.getSelf();
-  S.selfId = self.userId; S.roomId = self.roomId; S.link = tableLink(self.roomId, pass); S.status = 'on';
-  store(HOST_KEY, { worldId: w.id, base, pass, name: S.name, active: true });
+  S.selfId = self.userId; S.roomId = self.roomId; S.link = tableLink(self.roomId, pass); S.code = code; S.short = joinLink(code, pass); S.status = 'on';
+  openDoor(code, pass, self.roomId).catch(() => {});
+  store(HOST_KEY, { ...(keep ? prev : {}), worldId: w.id, base, pass, code, name: S.name, active: true });
   await r.me.set({ name: S.name, gm: true });
   await r.st.info.set({ world: w.name, gm: S.name, since: Date.now() });
   // players' rolls and chat come to the GM, who adds them to the shared log
@@ -100,7 +133,7 @@ export async function startHosting({ name, resume = false } = {}) {
   startBridge(); await pushPCs(); emit();
 }
 export function stopHosting() {
-  stopBridge();
+  stopBridge(); closeDoor();
   if (S.room) S.room.leave().catch(() => {});
   const h = savedHost(); if (h) store(HOST_KEY, { ...h, active: false });
   Object.assign(S, { role: null, room: null, st: null, me: null, act: null, status: 'off', link: '', roomId: '' }); emit();
