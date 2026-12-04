@@ -143,6 +143,7 @@ export function render(main) {
         </div>
         <div class="cb-more">
           <button class="small" id="cb-party">🛡️ Whole party</button>
+          <button class="small" id="cb-npc" title="Roll a new character in the character builder and add them to the fight">🧙 New NPC</button>
           <button class="small" id="cb-lair" title="A lair action that happens on initiative 20">🏰 Lair action</button>
         </div>
         <div id="cb-diff"></div>
@@ -429,6 +430,10 @@ export function render(main) {
   foundEl.addEventListener('click', ev => { const r = ev.target.closest('[data-i]'); if (r) pickFound(+r.dataset.i); });
   $('#qa-side').onchange = ev => { ev.target.dataset.touched = '1'; };
   $('#qa-add').onclick = () => { if (q.value.trim() && found.length && found[fsel] && !found[fsel].name) pickFound(fsel); else { quickAdd(); q.value = ''; search(); draw(); } };
+  $('#cb-npc').onclick = async () => {
+    const { openBuilder } = await import('./builder.js');
+    openBuilder({ depth: 'quick', title: 'New NPC for the fight', onDone: (ent, o) => { fromEntry(ent, 1, { side: $('#qa-side').value }); draw(); void o; } });
+  };
   $('#cb-party').onclick = () => {
     if (!w.party.length) return toast('Add your party on the GM Screen first');
     let n = 0; for (const p of w.party) if (!c.list.some(x => x.partyId === p.id || (p.entryId && x.entryId === p.entryId))) { addParty(p); n++; }

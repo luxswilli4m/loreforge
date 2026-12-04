@@ -2,7 +2,8 @@
 import { drawIcon } from './icons.js';
 import { rng, makeNoise, Heap, blur, contour, stitch, chaikin, tracePath, Labeler, haloText, spaced, hexToRgb, mix, rgba, voronoi,
   drawCompass, drawScaleBar, drawFrame, drawCartouche, paperGrain } from './core.js';
-import { placeName, realmBase, realmName, seaName, mountainName, forestName, continentName, islandName } from './names.js';
+import { placeName, realmBase, realmName, seaName, mountainName, forestName, continentName, islandName, withNameStyle } from './names.js';
+import { valueToStyle } from '../names/engine.js';
 
 export const WORLD_DEFAULTS = {
   seed: 'vael', name: '', shape: 'continent', continents: 3, land: 0.42, rivers: 0.5, towns: 16, realms: 4,
@@ -179,6 +180,11 @@ export function heightsFromImage(img, o) {
 
 // edit (optional): hand-edited state from the map editor — see makeEditState()
 export function generateWorld(opts, edit = null) {
+  // names come in the map's chosen style (name engine), or the classic lists when there's none
+  const st = opts?.nameStyle; if (st && st !== 'any') return withNameStyle(valueToStyle(st), () => generateWorldNow(opts, edit));
+  return generateWorldNow(opts, edit);
+}
+function generateWorldNow(opts, edit = null) {
   const o = { ...WORLD_DEFAULTS, ...opts };
   if (!opts.mapW && opts.widthMiles) { delete o.mapW; delete o.mapH; } // older map: keep its original grid
   const { GW, GH } = edit?.GW ? edit : gridFor(o);

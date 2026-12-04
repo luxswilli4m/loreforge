@@ -1,6 +1,8 @@
-import { cultureMainHTML, placeCulturesHTML, isCulture, cultureList, libraryDialog, nameFor } from './cultures.js';
+import { cultureMainHTML, placeCulturesHTML, isCulture, libraryDialog } from './cultures.js';
 import { W, TYPES, recordKinds, DEFAULT_RECORDS, DEFAULT_TYPES, CORE_TYPES, defaultCategories, applyCategories, getEntry, newEntry, deleteEntry, backlinks, mentionsIn, save, uid, formatDate } from '../store.js';
 import { suggestName } from '../tools/generators.js';
+import { personName, placeNameIn, styleOptionsHTML, valueToStyle, nameSettings } from '../names/engine.js';
+import { openBuilder } from './builder.js';
 import * as A from '../assets.js';
 import { parentOf, childrenOf, ancestorsOf, isDescendant, mapsFor, placeOfMap, relColor, relKindPicker, wireRelKindPicker } from '../hierarchy.js';
 import { mountSheet } from './sheet.js';
@@ -192,15 +194,18 @@ export function newEntryDialog(type = 'character', after) {
     <label>Name</label><div class="row"><input id="n" autofocus placeholder="e.g. Captain Mira Vex"><button class="shrink" id="sugg" title="Suggest a name">🎲</button></div>
     <label>Type</label>
     <div class="filters">${Object.entries(TYPES).map(([k, t]) => `<button class="chip ${k === (type || 'character') ? 'on' : ''}" style="--tc:${t.color}" data-t="${k}">${t.ih} ${t.label}</button>`).join('')}</div>
-    ${cultureList().length ? `<label class="row" style="gap:6px;margin-top:8px;font-weight:400">🎲 names in the style of <select id="nstyle" style="width:auto"><option value="">any</option>${cultureList().map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></label>` : ''}
+    <label class="row ne-style" style="gap:6px;margin-top:8px;font-weight:400;flex-wrap:wrap">🎲 names in the style of <select id="nstyle" style="width:auto;max-width:260px">${styleOptionsHTML(W().settings.lastNameStyle || 'any')}</select>
+      <label class="check" style="margin:0"><input type="checkbox" id="nrare" ${nameSettings().preferRare ? 'checked' : ''}> rarer</label></label>
+    <p class="small ne-builder ${type === 'character' || !type ? '' : 'hidden'}" style="margin:6px 0 0">Or roll a whole person, looks, wants and secrets included: <button class="small" data-a="builder">🧙 Character builder</button></p>
     <p class="muted small new-cult-lib ${type === 'culture' ? '' : 'hidden'}">Or start from a ready-made culture: <button class="small" data-a="lib">📚 Starter cultures</button></p>
     <div class="modal-actions"><button data-a="no">Cancel</button><button class="primary" data-a="yes">Create</button></div>`, m => {
     let t = type || 'character';
     m.addEventListener('click', e => {
       const b = e.target.closest('[data-t]');
-      if (b) { t = b.dataset.t; m.querySelectorAll('[data-t]').forEach(x => x.classList.toggle('on', x === b)); m.querySelector('.new-cult-lib')?.classList.toggle('hidden', t !== 'culture'); }
+      if (b) { t = b.dataset.t; m.querySelectorAll('[data-t]').forEach(x => x.classList.toggle('on', x === b)); m.querySelector('.new-cult-lib')?.classList.toggle('hidden', t !== 'culture'); m.querySelector('.ne-builder')?.classList.toggle('hidden', t !== 'character'); }
       const a = e.target.dataset.a;
       if (a === 'lib') { closeModal(); libraryDialog(); return; }
+      if (a === 'builder') { const nm = m.querySelector('#n').value.trim(); closeModal(); openBuilder({ name: nm || undefined, onDone: after }); return; }
       if (a === 'no') closeModal();
       if (a === 'yes') create();
     });
@@ -212,7 +217,18 @@ export function newEntryDialog(type = 'character', after) {
       if (after) after(ent); else go(`#/entry/${ent.id}/edit`);
     };
     m.querySelector('#n').addEventListener('keydown', e => { if (e.key === 'Enter') create(); });
-    m.querySelector('#sugg').onclick = () => { const st = m.querySelector('#nstyle')?.value; m.querySelector('#n').value = (st && nameFor(st, t === 'character' || t === 'creature' ? 'person' : 'place')) || suggestName(t); m.querySelector('#n').focus(); };
+    // one name engine for every 🎲: people and creatures get a person's name, places a place name, the rest the classic suggestions
+    const used = new Set();
+    m.querySelector('#nstyle').onchange = e => { W().settings.lastNameStyle = e.target.value; save(); };
+    m.querySelector('#sugg').onclick = () => {
+      const style = valueToStyle(m.querySelector('#nstyle').value), ns = nameSettings(), rare = m.querySelector('#nrare').checked;
+      const rarity = rare ? Math.max(0.5, ns.rarity) : ns.rarity * 0.4;
+      let v = '';
+      if (t === 'character' || t === 'creature') { const n = personName({ style, gender: ns.gender, rarity, used }); used.add(n.given.toLowerCase()); v = n.full; }
+      else if (t === 'location') v = placeNameIn(style, null, { rarity, used });
+      else v = suggestName(t);
+      m.querySelector('#n').value = v; m.querySelector('#n').focus();
+    };
   });
 }
 
@@ -269,6 +285,7 @@ export function renderView(main, id) {
     <div class="page-head"><div class="breadcrumbs" style="flex:1"><a href="#/entries">Encyclopaedia</a> › <a href="#/entries/${e.type}">${TYPES[e.type]?.plural}</a></div>
       <button id="fav" title="${e.fav ? 'Unpin from sidebar' : 'Pin to sidebar'}" class="${e.fav ? 'active' : ''}">${e.fav ? '⭐ Pinned' : '☆ Pin'}</button>
       ${e.type === 'location' ? `<a class="btn" href="#/forge?loc=${e.id}&kind=bounty" title="Generate a bounty, quest or rumours set here">🔮 Forge a story here</a>` : ''}
+      ${e.type === 'location' ? `<button id="e-wholives" title="Roll someone who lives here, in this place’s cultures and faiths">🧙 Who lives here?</button>` : ''}
       ${hasSheet ? `<a class="btn" href="#/combat?add=${e.id}">⚔️ Add to combat</a>` : ''}
       <a class="btn" href="#/graph?focus=${e.id}">🕸️ Web</a>
       <a class="btn primary" href="#/entry/${e.id}/edit" style="background:var(--accent);color:var(--on-accent)">✎ Edit</a>
@@ -279,6 +296,7 @@ export function renderView(main, id) {
     if (await confirmDialog(`Delete “${e.name}”? Links to it elsewhere will show as broken.`)) { deleteEntry(e.id); go(`#/entries/${e.type}`); }
   };
   main.querySelector('#addrel').onclick = () => relationDialog(e);
+  main.querySelector('#e-wholives')?.addEventListener('click', () => openBuilder({ depth: 'quick', homeId: e.id, title: `Who lives in ${e.name}?` }));
   // maps of this place: upload one, or turn the entry's own picture into one (then pin it, trace it…)
   const upMap = main.querySelector('#e-upmap');
   if (upMap) upMap.onclick = async () => { const { newMapDialog } = await import('./maps.js'); const m = await newMapDialog('', null, e.name); if (!m) return; m.placeId = e.id; save(); go(`#/map/${m.id}`); };

@@ -15,7 +15,7 @@ export const KINDS = {
 };
 export const TONES = ['Heroic', 'Grim', 'Mysterious', 'Political', 'Comic'];
 
-const isReligion = e => e && (/relig|faith|god|church|temple|cult|order|creed|worship|divine|deity|pantheon|saint/i.test(
+export const isReligion = e => e && (/relig|faith|god|church|temple|cult|order|creed|worship|divine|deity|pantheon|saint/i.test(
   [e.name, e.summary, ...e.tags, ...e.fields.map(f => f.k + ' ' + f.v)].join(' ')));
 
 // ---------------- context ----------------

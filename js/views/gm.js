@@ -116,7 +116,12 @@ export function render(main) {
     };
     $m('#gcopy').onclick = () => { navigator.clipboard?.writeText(`${g.title}\n` + g.lines.map(([k, v]) => `${k}: ${v}`).join('\n')); toast('Copied'); };
   }
-  main.querySelector('.gm-gen').addEventListener('click', e => { const b = e.target.closest('[data-gen]'); if (b) showGen(GENERATORS[b.dataset.gen][2]()); });
+  main.querySelector('.gm-gen').addEventListener('click', async e => {
+    const b = e.target.closest('[data-gen]'); if (!b) return;
+    // people come from the one character builder, quick depth
+    if (b.dataset.gen === 'npc') { const { openBuilder } = await import('./builder.js'); openBuilder({ depth: 'quick', title: 'Quick NPC' }); return; }
+    showGen(GENERATORS[b.dataset.gen][2]());
+  });
   if (lastGen) showGen(lastGen);
 
   // ---------- random tables ----------

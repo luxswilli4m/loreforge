@@ -1730,3 +1730,31 @@ body.nav-collapsed .ver-chip { justify-content: center; padding: 0 0 4px; }
 .dc-f { display: flex; flex-direction: column; gap: 2px; margin: 0; font-weight: 400; }
 .dc-f span:first-child { font-size: .85em; }
 @media (max-width: 1000px) { .dm-wrap { grid-template-columns: 1fr; height: auto; } .dm-stage { height: 60vh; } }
+
+/* 🧙 The one character builder */
+.bl-modal { max-width: 900px; }
+.bl-ctx { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px 12px; margin: 10px 0; padding: 10px; border-radius: 10px; background: rgba(255,255,255,.03); }
+.bl-ctx > label { margin: 0; display: flex; flex-direction: column; gap: 4px; font-size: .85em; }
+.bl-grid { display: flex; flex-direction: column; gap: 6px; max-height: 56vh; overflow: auto; padding-right: 4px; }
+.bl-row { display: grid; grid-template-columns: 120px 1fr auto auto; gap: 6px; align-items: start; }
+.bl-row .bl-l { padding-top: 7px; font-weight: 600; font-size: .9em; }
+.bl-row.bl-gm .bl-l { color: var(--danger, #e07a5f); }
+.bl-v input, .bl-v select, .bl-v textarea { width: 100%; margin: 0; }
+.bl-lock.on { color: var(--accent); }
+.bl-name { display: flex; flex-direction: column; gap: 4px; }
+.bl-fullname { font-family: var(--display); font-size: 1.15em; }
+.bl-parts { display: flex; flex-wrap: wrap; gap: 6px; }
+.bl-part { display: flex; align-items: center; gap: 3px; }
+.bl-part input { width: 110px; padding: 3px 6px; }
+.bl-parton { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.bl-parton .check { margin: 0; font-weight: 400; }
+.bl-ties { display: flex; flex-wrap: wrap; gap: 4px; padding-top: 4px; }
+.bl-batch { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 8px; max-height: 60vh; overflow: auto; }
+.bl-bcard { display: flex; flex-direction: column; gap: 3px; margin: 0; cursor: pointer; font-weight: 400; }
+.nm-packs { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
+.nm-packs .check { display: flex; align-items: center; gap: 6px; margin: 0; font-weight: 400; }
+.nm-species { max-height: 220px; overflow: auto; }
+@media (max-width: 640px) { .bl-row { grid-template-columns: 1fr auto auto; } .bl-row .bl-l { grid-column: 1 / -1; padding: 0; } }
+.bl-top > button { flex: 0 0 auto; width: auto; }
+.bl-v textarea { min-height: 3.2em; height: auto; resize: vertical; }
+.bl-lock { opacity: .4; } .bl-lock.on { opacity: 1; }

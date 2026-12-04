@@ -12,7 +12,8 @@ import { generateCity, renderCity, CITY_DEFAULTS, CITY_EXTENTS, cityFrameStyle, 
 import { ICONS, iconGroups, iconThumb, drawIcon, registerCustomIcons } from '../gen/icons.js';
 import { BUILDINGS, SETS, PIECE, layoutOf, transformer, placePiece, groupAt, pickUpPiece } from '../gen/cityPresets.js';
 import { curveFromPts, samplePath, segMid, hitCurve, pullSegment, addElbow, removeElbow, straighten, cloneLine } from '../gen/bend.js';
-import { placeName, realmBase, realmName } from '../gen/names.js';
+import { placeName, realmBase, realmName, withNameStyle } from '../gen/names.js';
+import { styleOptionsHTML, valueToStyle } from '../names/engine.js';
 import { rng } from '../gen/core.js';
 import * as A from '../assets.js';
 
@@ -84,6 +85,8 @@ const CITY_HELP = {
 };
 
 // remembered between visits in this session
+// new place names while hand-editing a world map follow the map's chosen name style
+const styled = fn => withNameStyle(valueToStyle(memo.world?.nameStyle || 'any'), fn);
 const memo = { mode: 'world', world: { ...WORLD_DEFAULTS, seed: randomSeed() }, city: { ...CITY_DEFAULTS, seed: randomSeed() },
   tool: { tool: 'raise', size: 8, strength: 0.5, biome: 2, realm: -2, riverW: 2.2, labelSize: 1, icon: 'castle', iconSize: 1 },
   ctool: { tool: 'bld-add', stampTab: 'buildings', stamp: 'church', stampRot: 0, stampScale: 1, stampLabel: true, stampSnap: true, size: 70, roof: '', road: '#b8946a', wallClosed: true, roadSnap: true, uniform: true, riverW: 1, icon: 'castle', iconSize: 1 } };
@@ -152,7 +155,8 @@ export function render(main) {
     const common = `
       <label>Map title</label><input data-k="name" value="${esc(o.name)}" placeholder="${mode === 'world' ? 'e.g. The Shattered Coast' : 'e.g. Saltmere'}">
       <label>Seed <span class="muted">— same seed, same map</span></label>
-      <div class="row"><input data-k="seed" value="${esc(o.seed)}"><button class="shrink" id="reroll" title="Random seed">🎲</button></div>`;
+      <div class="row"><input data-k="seed" value="${esc(o.seed)}"><button class="shrink" id="reroll" title="Random seed">🎲</button></div>
+      ${mode === 'world' ? `<label>Place names <span class="muted">— towns and realms in this style</span></label><select data-k="nameStyle">${styleOptionsHTML(o.nameStyle || 'any')}</select>` : ''}`;
     const world = `
       <label>Landmass template</label>
       <button class="template-btn" id="tpl"><canvas id="tpl-prev" width="120" height="76"></canvas><span><b>${esc(o.shape === 'import' ? 'Imported heightmap' : (SHAPES.find(x => x[0] === o.shape)?.[1] || 'Continent'))}</b><small>Change template…</small></span></button>
@@ -742,7 +746,7 @@ export function render(main) {
     if (on && !tw.capital) {
       const id = newRealmId(), r = rng(Math.random().toString(36));
       const used = new Set(ed.realms.map(rl => rl.color));
-      ed.realms.push({ id, name: realmName(r, realmBase(r)), color: REALM_COLORS.find(c => !used.has(c)) || REALM_COLORS[id % REALM_COLORS.length] });
+      ed.realms.push({ id, name: styled(() => realmName(r, realmBase(r))), color: REALM_COLORS.find(c => !used.has(c)) || REALM_COLORS[id % REALM_COLORS.length] });
       tw.capital = true; tw.rid = id;
     } else if (!on && tw.capital) {
       ed.realms = ed.realms.filter(rl => rl.id !== tw.rid);
@@ -1255,7 +1259,7 @@ export function render(main) {
       if (ed.h[c] < ed.sea) { toast('Towns go on land — click somewhere on the land'); return; }
       pushUndo();
       const r = rng(Math.random().toString(36)), names = new Set(ed.towns.map(x => x.name));
-      let nm; do { nm = placeName(r); } while (names.has(nm));
+      let nm, guard = 0; do { nm = styled(() => placeName(r)); } while (names.has(nm) && ++guard < 40);
       ed.towns.push({ gx, gy, name: nm, capital: false });
       selTown = ed.towns.length - 1;
       drawControls(); changed();
@@ -1468,8 +1472,8 @@ export function render(main) {
       pushUndo();
       const r = rng(Math.random().toString(36)), used = new Set();
       ed.nameSeed = Math.random().toString(36).slice(2, 7); ed.labelNames = {};
-      for (const tw of ed.towns) { let nm; do { nm = placeName(r); } while (used.has(nm)); used.add(nm); tw.name = nm; }
-      for (const rl of ed.realms) rl.name = realmName(r, realmBase(r));
+      for (const tw of ed.towns) { let nm, guard = 0; do { nm = styled(() => placeName(r)); } while (used.has(nm) && ++guard < 40); used.add(nm); tw.name = nm; }
+      for (const rl of ed.realms) rl.name = styled(() => realmName(r, realmBase(r)));
       drawControls(); changed();
     }
     else if (b.id === 'rg-borders') { pushUndo(); ed.realmPaint.fill(-2); changed(); }

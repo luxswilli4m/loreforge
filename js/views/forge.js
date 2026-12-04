@@ -74,6 +74,8 @@ export function render(main) {
   $m('#fgo').onclick = forge;
 
   async function forge() {
+    // people are made by the one character builder, in the place you picked
+    if (req.kind === 'npc') { const { openBuilder } = await import('./builder.js'); openBuilder({ depth: 'story', homeId: req.location || '', role: (req.text || '').trim() || undefined, title: 'Story Forge: a character' }); return; }
     const out = $m('#fout');
     if (req.kind === 'custom' && req.engine === 'offline') {
       toast('“Anything” needs AI — using a quest instead');

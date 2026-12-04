@@ -1,4 +1,10 @@
 // Procedural names for places on generated maps.
+// A map can name its places in a style from the name engine (its options' nameStyle); with none ('any') the classic
+// lists below are used, so maps made before name styles keep exactly the same names.
+import { placeNameIn } from '../names/engine.js';
+let STYLE = null;
+// run fn with every placeName/realmBase inside it using a style (deterministic: no weighting against the world)
+export function withNameStyle(style, fn) { const prev = STYLE; STYLE = style && style.kind && style.kind !== 'any' ? style : null; try { return fn(); } finally { STYLE = prev; } }
 const PRE = ['Ash', 'Bram', 'Cold', 'Dun', 'Elder', 'Fair', 'Gold', 'Grey', 'High', 'Iron', 'Kings', 'Mill', 'North', 'Oak', 'Raven', 'Red', 'Salt', 'Silver',
   'Stone', 'Thorn', 'West', 'Wolf', 'Wyn', 'Black', 'Brook', 'Frost', 'Har', 'Mor', 'Ell', 'Lyn', 'Sun', 'Glen', 'Hollow', 'Crow', 'Amber', 'Briar', 'Cinder',
   'Dawn', 'Ember', 'Fen', 'Gull', 'Hart', 'Ivy', 'Lark', 'Mire', 'Pike', 'Rook', 'Swan', 'Tarn', 'Wren'];
@@ -9,11 +15,13 @@ const SYL2 = ['an', 'ar', 'el', 'en', 'is', 'or', 'ur', 'ae', 'ith', 'on', 'ev',
 const SYL3 = ['ia', 'or', 'eth', 'ara', 'ion', 'und', 'ane', 'is', 'os', 'ea', 'heim', 'mar', 'dell', 'wyn', 'ros', 'dor'];
 
 export function placeName(r) {
+  if (STYLE) return placeNameIn(STYLE, r, { noWorld: true });
   let n = r.pick(PRE) + r.pick(SUF);
   n = n.replace(/(.)\1\1/, '$1$1');
   return n;
 }
 export function realmBase(r) {
+  if (STYLE) return placeNameIn(STYLE, r, { noWorld: true });
   for (let i = 0; i < 20; i++) {
     const n = r.pick(SYL1) + (r.chance(0.45) ? r.pick(SYL2) : '') + r.pick(SYL3);
     if (!/(..).*\1/i.test(n) && !/(.)\1\1/.test(n)) return n;

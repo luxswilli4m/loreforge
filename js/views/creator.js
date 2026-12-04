@@ -242,10 +242,8 @@ export function renderBuilderPage(main) {
       <div class="bp-grid">${own.map(c => `<div class="bp-card"><img src="${artURL(c.art || 'fighter', c.name)}" alt=""><div><b>${esc(c.name)}</b><div class="small muted">d${c.die}${c.cast ? ' · ' + CAST_TYPES[c.cast].split(' (')[0].toLowerCase() : ''}</div></div><button class="small" data-editcls="${c.id}">✎ Edit</button></div>`).join('')}
         <button class="bp-card bp-newcls" id="bp-cls"><span class="big">＋</span><b>Make your own class</b></button></div>
       <p class="small muted">The standard classes are Barbarian, Bard, Cleric, Druid, Fighter, Monk, Paladin, Ranger, Rogue, Sorcerer, Warlock, Wizard and Artificer. Your classes appear alongside them in the builder.</p>`;
-    main.querySelector('#bp-new').onclick = async () => {
-      const { newEntryDialog } = await import('./entries.js');
-      newEntryDialog('character', ent => openCreator(ent, () => { location.hash = `#/entry/${ent.id}`; }));
-    };
+    // the one builder: roll a person, lock what you like, then build the full sheet
+    main.querySelector('#bp-new').onclick = async () => { const { openBuilder } = await import('./builder.js'); openBuilder({ depth: 'full' }); };
     main.querySelectorAll('[data-build]').forEach(b => b.onclick = () => { const ent = w.entries.find(x => x.id === b.dataset.build); openCreator(ent, () => { location.hash = `#/entry/${ent.id}`; }); });
     main.querySelectorAll('[data-editcls]').forEach(b => b.onclick = () => openCreator(null, draw, { classOnly: own.find(c => c.id === b.dataset.editcls) }));
     main.querySelector('#bp-cls').onclick = () => openCreator(null, draw, { classOnly: 'new' });

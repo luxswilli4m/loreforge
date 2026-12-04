@@ -7,6 +7,7 @@ import { esc, md, download, slug, confirmDialog, toast, go, typeColor } from '..
 import { dataURL as assetDataURL, isAsset } from '../assets.js';
 import { travelOf, KINDS as TRAVEL_KINDS, BUILTIN as TRAVEL_PRESETS, presetIn, matchingPreset, convert, UNIT_LABEL } from '../travel.js';
 import { uid } from '../store.js';
+import { namesCard } from '../names/settingsCard.js';
 
 export async function downloadBackup() {
   const w = W();
@@ -61,6 +62,7 @@ export function render(main) {
       <div class="card">
 <div id="travel-card"></div>
       </div>
+      <div class="card" id="names-card"></div>
       <div class="card">
         <h3>Units</h3>
         <p class="muted small" style="margin:0 0 8px">How distances and weights show on character sheets, in the combat tracker and as the starting scale for new maps. Stored values convert automatically (5 ft = 1.5 m, 1 lb = 0.5 kg, as in metric D&D books).</p>
@@ -102,6 +104,7 @@ export function render(main) {
   $m('#wn').oninput = e => { w.name = e.target.value || 'Untitled world'; document.querySelector('#world-name').textContent = w.name; save(); };
   $m('#wd').oninput = e => { w.description = e.target.value; save(); };
   travelCard(main.querySelector('#travel-card'), w);
+  namesCard(main.querySelector('#names-card'), w);
   $m('#exp').onclick = () => downloadBackup();
   $m('#wiki').onclick = async () => { toast('Building wiki…'); download(`${slug(w.name)}-wiki.html`, await buildWiki(), 'text/html'); toast('Wiki exported'); };
   $m('#del').onclick = async () => {
