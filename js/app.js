@@ -1,3 +1,4 @@
+import { initSaving, statusOf, statusClick, checkNewer } from './folder.js';
 import { state, loadWorlds, openWorld, saveNow, save, uid, W, TYPES, applyCategories, recordKinds, getEntry, getSession, getJournal, getMap, getQuest, getDoc } from './store.js';
 import { $, esc, query, go, openModal, closeModal, typeColor, plain, toast, contextMenu } from './util.js';
 import * as home from './views/home.js';
@@ -160,6 +161,7 @@ export function route() {
     lastWorldId = wid;
     if (getPrefs().bg.kind === 'map') applyBackground(W());
     // move pictures out of older worlds (one-off, in the background)
+    if (W()) setTimeout(() => checkNewer(W()).catch(console.error), 400);
     if (W()) migrateWorld(W()).then(changed => { if (changed) { save(); toast('Optimised this world’s pictures'); } }).catch(console.error);
   }
   if (!W() && view !== 'worlds' && view !== 'appearance' && view !== 'cloud' && view !== 'shortcuts') {
@@ -349,6 +351,7 @@ window.addEventListener('beforeunload', () => { saveNow(); });
   initAssets();
   initUndo();
   await loadWorlds();
+  await initSaving().catch(console.error);
   const last = localStorage.getItem('loreforge:last');
   if (last && state.worlds.some(w => w.id === last)) openWorld(last);
   trackTrail(); route();
@@ -434,6 +437,16 @@ $('#u-undo').onclick = () => doUndo(false);
 $('#u-redo').onclick = () => doUndo(true);
 
 $('#u-ms').onclick = () => settings.milestoneDialog();
+
+// ---------- saving to your folder: the sidebar shows whether the open world's file is up to date ----------
+const saveEl = document.createElement('button');
+saveEl.id = 'save-ind'; saveEl.className = 'save-ind hidden';
+document.querySelector('.sidebar-foot').prepend(saveEl);
+const drawSave = () => { const st = statusOf(); saveEl.classList.toggle('hidden', !st); if (!st) return; saveEl.className = 'save-ind ' + st.cls; saveEl.innerHTML = `<span>${st.icon}</span><span class="nl">${st.label}</span>`; saveEl.title = st.tip; };
+saveEl.onclick = () => statusClick();
+window.addEventListener('lf-saving', drawSave);
+window.addEventListener('hashchange', drawSave);
+drawSave();
 
 // ---------- full-height tools fill the window ----------
 // Big workspaces (maps, the web, the generator, the cosmos…) stretch down to just above the bottom edge,

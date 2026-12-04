@@ -67,9 +67,9 @@ export const hooks = { afterSave: [], afterDelete: [] };
 export const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
 
 let saveTimer;
-export function save() {
+export function save(opts) {
   if (!state.world) return;
-  state.world.updated = Date.now();
+  if (!opts?.keepTime) state.world.updated = Date.now(); // keepTime: bookkeeping that isn't a change to the world (e.g. noting a backup)
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => dbPut(state.world).then(() => hooks.afterSave.forEach(f => f(state.world))).catch(e => console.error('Save failed', e)), 250);
 }
@@ -452,8 +452,17 @@ export async function exportBackup() {
     const b = await assetGet('img:' + ref.slice(6)); if (b) imageFiles[ref.slice(6)] = await blobToDataURL(b);
   }
   w.lastExport = Date.now();
-  save();
+  save({ keepTime: true });
   return JSON.stringify({ app: 'loreforge', version: 3, world: w, libraryFiles, imageFiles });
+}
+// put a backup file's pictures and Library files into this browser
+export async function importFiles(data) {
+  for (const [id, url] of Object.entries(data.libraryFiles || {})) {
+    try { await assetPut('lib:' + id, await (await fetch(url)).blob()); } catch (e) { console.error('Library file import failed', e); }
+  }
+  for (const [id, url] of Object.entries(data.imageFiles || {})) {
+    try { await assetPut('img:' + id, await (await fetch(url)).blob()); } catch (e) { console.error('Picture import failed', e); }
+  }
 }
 export async function importWorld(json) {
   const data = JSON.parse(json);

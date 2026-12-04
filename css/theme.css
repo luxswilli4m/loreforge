@@ -293,3 +293,11 @@ body.nav-collapsed .sync-ind { font-size: 0; } body.nav-collapsed .sync-ind span
 #main.filled { padding-bottom: 14px !important; }
 #dice-fab { cursor: grab; touch-action: none; }
 #dice-fab.dragging { cursor: grabbing; transform: scale(1.12); transition: none; box-shadow: 0 14px 30px rgba(0,0,0,.55); }
+
+/* saving to your folder: the sidebar's save button */
+.sidebar-foot .save-ind { display: flex; align-items: center; justify-content: flex-start; gap: 8px; width: 100%; font-size: .8em; padding: 5px 10px; margin: 0 0 6px; background: transparent; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); cursor: pointer; }
+.sidebar-foot .save-ind.ok { color: var(--ok); border-color: transparent; }
+.sidebar-foot .save-ind.dirty { color: var(--accent-2); border-color: var(--accent); background: rgba(255,210,122,.08); }
+.sidebar-foot .save-ind.need { color: var(--accent-2); border-style: dashed; }
+.sidebar-foot .save-ind:hover { background: var(--bg-3); }
+body.nav-collapsed .save-ind { justify-content: center; } body.nav-collapsed .save-ind .nl { display: none; }

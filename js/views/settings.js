@@ -8,6 +8,39 @@ import { dataURL as assetDataURL, isAsset } from '../assets.js';
 import { travelOf, KINDS as TRAVEL_KINDS, BUILTIN as TRAVEL_PRESETS, presetIn, matchingPreset, convert, UNIT_LABEL } from '../travel.js';
 import { uid } from '../store.js';
 import { namesCard } from '../names/settingsCard.js';
+import { savingPrefs, setSavingPrefs, folderState, canFolder, chooseFolder, reconnect, forgetFolder, saveToFolder, markOf, unbacked } from '../folder.js';
+
+// ---------- 💾 Saving: where worlds are saved, and the reminders (app-wide) ----------
+export function savingCard(box) {
+  const p = savingPrefs(), f = folderState(), w = W(), m = w && markOf(w.id), folder = p.mode === 'folder';
+  const sw = (id, on, label, hint) => `<label class="check sv-row"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}${folder ? '' : ' disabled'}> <span>${label}${hint ? `<br><span class="muted small">${hint}</span>` : ''}</span></label>`;
+  box.innerHTML = `<h3>💾 Saving</h3>
+    <p class="muted small" style="margin:0 0 8px">Every world is always kept inside this app, in this browser, as you work. You can also save each world to a folder of your choice, as one file with its pictures and Library files, so it lives on your computer too.</p>
+    <div class="seg small" style="margin-bottom:10px"><button data-svm="app" class="${folder ? '' : 'on'}">In this app only</button><button data-svm="folder" class="${folder ? 'on' : ''}">In this app and ${canFolder() ? 'a folder' : 'a file'}</button></div>
+    ${folder ? (canFolder() ? `<div class="sv-folder">📁 ${f.name ? `<b>${esc(f.name)}</b>${f.perm === 'granted' ? '' : ' <span class="muted small">(needs your OK again this visit)</span>'}` : '<span class="muted">No folder chosen yet</span>'}
+        <span style="flex:1"></span>${f.name && f.perm !== 'granted' ? '<button class="small primary" id="sv-reconnect">Reconnect</button>' : ''}<button class="small" id="sv-choose">${f.name ? 'Change folder…' : 'Choose a folder…'}</button>${f.name ? '<button class="small" id="sv-forget" title="Stop saving to this folder">✕</button>' : ''}</div>`
+      : `<p class="small sv-note">This browser can’t keep a folder, so saving downloads the world’s file (to your Downloads) instead. Chrome or Edge on a computer can save straight into a folder.</p>`) : ''}
+    ${folder && w ? `<p class="small" style="margin:8px 0">${unbacked(w) ? `⚠️ “${esc(w.name)}” has changes that aren’t saved to ${canFolder() ? 'the folder' : 'a file'}${m ? ` (last saved ${esc(new Date(m.at).toLocaleString())})` : ' yet'}.` : `✓ “${esc(w.name)}” is saved${m ? ` as <b>${esc(m.file)}</b>, ${esc(new Date(m.at).toLocaleString())}` : ''}.`} <button class="small primary" id="sv-now">💾 Save now</button></p>` : ''}
+    ${canFolder() ? sw('sv-auto', p.auto, 'Save to the folder automatically as I work', 'A second or two after each change, once the folder is connected.') : ''}
+    ${sw('sv-remind', p.remind, 'Remind me when a world isn’t backed up', 'The “Save not backed up” window when you switch worlds.')}
+    ${sw('sv-close', p.warnClose, 'Warn me when I close the window', 'Your browser shows its own “Leave site?” box (browsers don’t allow any other wording there).')}
+    <details class="sv-about"><summary>Syncing between your computers for free</summary>
+      <p class="small">Choose a folder inside your OneDrive, Google Drive, Dropbox or iCloud Drive folder. Your own cloud app copies the files to your other computers, and when a newer copy turns up Loreforge offers to load it. Nothing goes through Loreforge’s servers.</p>
+      <p class="small muted">Edit on one computer at a time and let the cloud app finish copying before switching, or you’ll be asked which copy to keep.</p></details>`;
+  const redraw = () => savingCard(box), $ = s => box.querySelector(s);
+  box.querySelectorAll('[data-svm]').forEach(b => b.onclick = async () => {
+    if (b.dataset.svm === 'folder') { if (canFolder() && !folderState().name) { if (!(await chooseFolder())) return; } else setSavingPrefs({ mode: 'folder' }); toast(canFolder() ? 'Worlds will be saved to your folder too' : 'Saving now downloads a file of the world'); }
+    else setSavingPrefs({ mode: 'app' });
+    redraw();
+  });
+  $('#sv-choose')?.addEventListener('click', async () => { if (await chooseFolder()) { toast(`Saving to ${folderState().name}`); await saveToFolder({ quiet: true }); } redraw(); });
+  $('#sv-reconnect')?.addEventListener('click', async () => { await reconnect(); redraw(); });
+  $('#sv-forget')?.addEventListener('click', async () => { if (!(await confirmDialog('Stop saving to this folder? The files already in it stay where they are.', 'Stop'))) return; await forgetFolder(); setSavingPrefs({ mode: 'app' }); redraw(); });
+  $('#sv-now')?.addEventListener('click', async () => { await saveToFolder(); redraw(); });
+  $('#sv-auto')?.addEventListener('change', e => setSavingPrefs({ auto: e.target.checked }));
+  $('#sv-remind')?.addEventListener('change', e => setSavingPrefs({ remind: e.target.checked }));
+  $('#sv-close')?.addEventListener('change', e => setSavingPrefs({ warnClose: e.target.checked }));
+}
 
 export async function downloadBackup() {
   const w = W();
@@ -78,9 +111,10 @@ export function render(main) {
         <p class="muted small">Themes, torn-paper edges, backgrounds, text size and the easy-read font live on the Appearance page.</p>
         <a class="btn" href="#/appearance">🎨 Open Appearance</a>
       </div>
+      <div class="card" id="saving-card"></div>
       <div class="card">
         <h3>Backup & sharing</h3>
-        <p class="muted small">Your world lives only in this browser. Export a backup regularly — it includes your Library files — and use it to move your world to another computer.</p>
+        <p class="muted small">Download a copy of this world any time, with its Library files, to keep somewhere safe or move it to another computer.</p>
         <div class="row" style="flex-wrap:wrap"><button id="exp">⬇ Export backup (.json)</button></div>
         <p class="muted small" style="margin-top:14px">Publish a read-only wiki for your players: one HTML file you can send, upload, or host. GM secrets and session prep are left out.</p>
         <button class="primary" id="wiki">📜 Export player wiki (.html)</button>
@@ -105,6 +139,7 @@ export function render(main) {
   $m('#wd').oninput = e => { w.description = e.target.value; save(); };
   travelCard(main.querySelector('#travel-card'), w);
   namesCard(main.querySelector('#names-card'), w);
+  savingCard(main.querySelector('#saving-card'));
   $m('#exp').onclick = () => downloadBackup();
   $m('#wiki').onclick = async () => { toast('Building wiki…'); download(`${slug(w.name)}-wiki.html`, await buildWiki(), 'text/html'); toast('Wiki exported'); };
   $m('#del').onclick = async () => {

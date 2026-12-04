@@ -1779,3 +1779,13 @@ body.nav-collapsed .ver-chip { justify-content: center; padding: 0 0 4px; }
 .wh-menu hr { border: 0; border-top: 1px solid rgba(255,255,255,.1); margin: 4px 2px; }
 .wh-mh { padding: 6px 10px 4px; font-weight: 600; font-size: 13px; }
 #wh-reshape.on { background: rgba(255,210,122,.22); border-color: #ffd27a; }
+
+/* World settings → 💾 Saving */
+.sv-folder { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); margin-bottom: 6px; }
+.sv-note { background: var(--bg); border: 1px dashed var(--line); border-radius: 8px; padding: 8px 10px; }
+.sv-row { align-items: flex-start !important; } .sv-row input { margin-top: 3px; }
+.sv-row input:disabled + span { opacity: .5; }
+.sv-about summary { cursor: pointer; font-size: .88em; color: var(--accent-2); margin-top: 8px; }
+.folder-card { border-style: dashed; }
+.sv-folder b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv-folder button { flex: none; }

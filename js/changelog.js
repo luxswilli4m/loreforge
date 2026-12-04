@@ -4,6 +4,16 @@
 // or, when an update brings several features, `sections`: one { title, icon, summary, added, improved, fixed } per feature.
 // The build stamp beside it (js/build.js) is written automatically by tools/build_precache.py.
 export const CHANGES = [
+  { v: '1.21', date: '2026-12-04', title: 'Save to a folder of your choice', icon: '💾',
+    summary: 'Your worlds are still kept inside the app as you work, and now you can also save each one to a folder on your computer, as a single file with its pictures and Library files. Choose a folder inside OneDrive, Google Drive, Dropbox or iCloud and your computers stay in step for free.',
+    added: ['💾 Saving in World settings: choose “In this app only” or “In this app and a folder”, pick or change the folder, and switch on saving to the folder automatically as you work.',
+      'A save button at the bottom of the sidebar shows whether the open world’s file is up to date: ✓ Saved to folder, 💾 Save to folder when there are changes, or 📁 Reconnect folder (browsers ask for your OK once per visit).',
+      'A “Save not backed up” window when you switch worlds with changes that aren’t in the folder yet: save and continue, continue without saving, or stay. Tick “Don’t ask me again” to stop it, and switch it back on in Settings.',
+      'When you close the window with unsaved changes, your browser asks “Leave site?” first. This can be switched off in Settings too.',
+      'If a world’s file in your folder is newer than the copy in the app (it was changed on another computer), Loreforge offers to load it. The copy it replaces is kept as a snapshot.',
+      '📁 In your folder on the Your worlds page lists worlds saved there that this app doesn’t have yet, or has an older copy of, ready to open.',
+      'Browsers that can’t keep a folder (Firefox, Safari, phones) save by downloading the world’s file instead.'],
+    improved: ['Downloading a backup no longer counts as a change to the world.', 'The backup reminder on the Overview counts saving to your folder as a backup.'] },
   { v: '1.20', date: '2026-12-04', title: 'Redraw the Dimensions wheel', icon: '☸',
     summary: 'The Dimensions wheel is now yours to shape. Right-click it for Loreforge’s own menu, and switch on ✏️ Reshape to push ring edges in and out and bend the borders between sectors.',
     added: ['A right-click menu on the wheel: choose a sector’s dimension, ✂ split it exactly where you clicked, merge it with the sector before or after, add a ring inside or outside, remove a ring, reshape borders, or reset a ring’s shape (or every shape).',

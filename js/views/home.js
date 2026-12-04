@@ -5,13 +5,14 @@ import { downloadBackup } from './settings.js';
 import { categoryMenu, addCategory } from './entries.js';
 import { connected as cloudConnected, baseOf } from '../cloud.js';
 import { milestoneDialog } from './settings.js';
+import { reconnect, markOf, guardLeave, folderMode, folderState, folderWorlds, openFromFolder, canFolder } from '../folder.js';
 
 export function renderPicker(main) {
   const worlds = state.worlds;
   main.innerHTML = `
     <div class="hero">
       <h1>Lore<span style="color:var(--accent)">forge</span></h1>
-      <p class="muted">Build your world, map it, and run your campaign — all in one place. Everything is saved privately in this browser.</p>
+      <p class="muted">Build your world, map it, and run your campaign — all in one place. ${folderMode() ? (canFolder() ? `Your worlds are kept in this app and saved to your folder${folderState().name ? ` <b>${esc(folderState().name)}</b>` : ''}.` : 'Your worlds are kept in this app and saved to files you download.') : 'Everything is kept privately in this app, in this browser.'}</p>
       <div class="row" style="justify-content:center;gap:10px;flex-wrap:wrap">
         <button class="primary shrink" id="new">＋ New world</button>
         <button class="shrink" id="sample">✨ Try a sample world</button>
@@ -25,8 +26,27 @@ export function renderPicker(main) {
         <p class="muted small">Edited ${new Date(w.updated).toLocaleDateString()}</p>
         <button class="icon danger small" data-del="${w.id}" title="Delete world">🗑 Delete</button>
       </div>`).join('')}</div>` : `<div class="empty"><div class="big">🌍</div>No worlds yet. Create one or try the sample to see how everything fits together.</div>`}
+    <div id="folder-worlds"></div>
   `;
-  const open = id => { openWorld(id); go('#/'); };
+  const open = async id => { if (W() && W().id !== id && !(await guardLeave())) return; openWorld(id); go('#/'); };
+  // worlds saved in your folder that this app doesn't have yet (e.g. made on another computer)
+  { const f = folderState(); if (folderMode() && f.supported && f.name && f.perm !== 'granted') {
+    const box = main.querySelector('#folder-worlds');
+    box.innerHTML = `<div class="card folder-card row" style="align-items:center;gap:10px;margin-top:18px">📁 <span style="flex:1">Your worlds are saved in <b>${esc(f.name)}</b>. Reconnect it to save there again and to see worlds saved from your other computers.</span><button class="primary small" id="fw-reconnect">Reconnect folder</button></div>`;
+    box.querySelector('#fw-reconnect').onclick = async () => { if (await reconnect()) renderPicker(main); };
+  } }
+  folderWorlds().then(list => {
+    const box = main.querySelector('#folder-worlds'), have = new Map(state.worlds.map(w => [w.id, w]));
+    const extra = list.filter(f => !have.has(f.id) || (f.updated || 0) > (have.get(f.id).updated || 0) + 1000);
+    if (!box || !extra.length) return;
+    box.innerHTML = `<h2>📁 In your folder</h2><p class="muted small" style="margin-top:-6px">Worlds saved in <b>${esc(folderState().name)}</b> that are newer than, or missing from, this app.</p><div class="grid">${extra.map(f => `
+      <div class="card folder-card" data-file="${esc(f.file)}"><h3>${esc(f.name)}</h3><p class="muted small">${have.has(f.id) ? 'Newer than the copy here' : 'Not in this app yet'} · saved ${esc(new Date(f.updated).toLocaleString())}</p><p class="muted small">${esc(f.file)} · ${(f.size / 1048576).toFixed(1)} MB</p><button class="small primary" data-load="${esc(f.file)}">${have.has(f.id) ? '⬇ Load the newer copy' : '⬇ Open it here'}</button></div>`).join('')}</div>`;
+    box.querySelectorAll('[data-load]').forEach(b => b.onclick = async e => {
+      e.stopPropagation(); b.disabled = true; b.textContent = 'Loading…';
+      try { const w = await openFromFolder(b.dataset.load); toast(`Loaded “${w.name}” from your folder`); open(w.id); } catch (err) { toast('Couldn’t load it: ' + (err.message || err)); b.disabled = false; }
+    });
+  }).catch(console.error);
+
   main.querySelector('#new').onclick = async () => {
     const name = await promptDialog('Name your world', '', 'e.g. The Shattered Coast');
     if (name) { const w = await createWorld(name); open(w.id); }
@@ -68,7 +88,7 @@ export function render(main) {
       <a class="btn" href="#/settings">Edit world</a></div>
     ${(() => {
       // a backup is a downloaded file, a milestone, or a sync to your server — whichever is most recent
-      const synced = cloudConnected() ? (baseOf(w.id) || 0) : 0, last = Math.max(w.lastExport || 0, w.lastMilestone || 0, synced);
+      const synced = cloudConnected() ? (baseOf(w.id) || 0) : 0, last = Math.max(w.lastExport || 0, w.lastMilestone || 0, synced, markOf(w.id)?.at || 0);
       if (w.entries.length < 5 || (last && Date.now() - last <= 14 * 864e5)) return '';
       return `<div class="backup-nag">💾 <span>${last ? `It’s been ${Math.floor((Date.now() - last) / 864e5)} days since your last backup.` : 'You haven’t backed up this world yet.'} ${synced ? '' : 'Your world only lives in this browser.'}</span><button class="primary small" id="nagexp">Download a backup</button><button class="small" id="nagms">⭐ Save a milestone</button></div>`;
     })()}
