@@ -7,6 +7,12 @@ import { moveMapPlacesDialog } from '../loose.js';
 import { linkBodyMaps } from '../places.js';
 import { deleteMap, pinEntries } from '../cleanup.js';
 import { waitingForPin, pinSpotDialog } from '../loose.js';
+import * as PH from '../science/phenomena.js';
+import * as FXS from '../science/consequences.js';
+import { paint as paintFx, mapGeo, bodyOfMap } from '../science/consequences.js';
+import { calendarFor } from '../science/panel.js';
+import { dayIndex, daysBeforeYear, fromDayIndex } from '../store.js';
+const asOf = {}; // map id → { year, day } you're looking at (none = today)
 import { speedFor, matchingPreset, KINDS as TRAVEL_KINDS } from '../travel.js';
 import { mapRain, rainOverlay, RAIN_STOPS, rainWords, wetness } from '../science/rain.js';
 import { yearInfo } from '../science/climateData.js';
@@ -104,9 +110,10 @@ export function renderMap(main, id) {
           <button data-mode="calibrate" title="Set the map scale">📐 Set scale</button>
           <button data-mode="draw" title="Draw, write and place symbols on the map">🖌️ Draw</button>
           <button id="fit" title="Fit map to view">⤢</button>
+          <button id="m-asof" class="hidden" title="What weather events have done to this map: today, or any other day">📅 Today</button>
           <button id="mv-open" class="view-pick map-view-pick" title="Jump to a continent, realm, town or any pinned place — hover a name with ▸ for what's inside it"><span>🌍 Whole map</span><span class="muted">▾</span></button>
         </div>
-        <svg id="svg">${STAMP_DEFS}<g id="vp"><image id="ly-orig" ${A.href(m.image)} width="${m.w}" height="${m.h}"/><foreignObject id="ly-trace" width="${m.w}" height="${m.h}" style="display:none;pointer-events:none"><canvas id="trc" xmlns="http://www.w3.org/1999/xhtml" style="width:100%;height:100%;display:block;image-rendering:pixelated"></canvas></foreignObject><image id="ly-fill" width="${m.w}" height="${m.h}" preserveAspectRatio="none" style="display:none"/><g id="art">${artSVG(m)}</g><g id="overlay"></g><g id="pins"></g></g></svg>
+        <svg id="svg">${STAMP_DEFS}<g id="vp"><image id="ly-orig" ${A.href(m.image)} width="${m.w}" height="${m.h}"/><foreignObject id="ly-trace" width="${m.w}" height="${m.h}" style="display:none;pointer-events:none"><canvas id="trc" xmlns="http://www.w3.org/1999/xhtml" style="width:100%;height:100%;display:block;image-rendering:pixelated"></canvas></foreignObject><image id="ly-fill" width="${m.w}" height="${m.h}" preserveAspectRatio="none" style="display:none"/><image id="ly-fx" width="${m.w}" height="${m.h}" preserveAspectRatio="none" style="pointer-events:none"/><g id="art">${artSVG(m)}</g><g id="overlay"></g><g id="pins"></g></g></svg>
         <div class="map-info hidden" id="info"></div>
       </div>
       <div class="map-side" id="side"></div>
@@ -646,6 +653,15 @@ export function renderMap(main, id) {
         Object.assign(m, { image: img.ref, w: img.w, h: img.h }); save(); renderMap(main, id);
       };
       $s('#m-del').onclick = () => deleteMapDialog(m);
+      if (fxBody && fxEvents().length) {
+        const geo = mapGeo(m, globeable(m)), at = asOf[m.id] || PH.todayOn(fxBody);
+        const live = fxEvents().filter(p => { const t = PH.elapsed(p, at.year, at.day + 0.5, yearInfo(fxBody).len(at.year)); return t >= 0 && p.cons.effects.some(e => FXS.strength(e, p.cons, t) > 0.01); });
+        side.insertAdjacentHTML('beforeend', `<div class="map-waiting small">⚡ <b>Weather events here</b> ${asOf[m.id] ? `as of ${esc(PH.dateText(fxBody, at.year, at.day))} <a href="#" id="m-asof-now">back to today</a>` : 'today'}
+          ${live.length ? `<ul style="margin:4px 0 0 16px;padding:0">${live.map(p => `<li>${PH.kindOf(p).icon} ${p.entryId ? `<a href="#/entry/${p.entryId}">${esc(p.name || PH.kindOf(p).name)}</a>` : esc(p.name || PH.kindOf(p).name)} <span class="muted">${p.cons.mode === 'permanent' ? 'permanent' : 'recovering'}</span></li>`).join('')}</ul>` : '<p class="muted" style="margin:4px 0 0">Nothing has left a mark on this day.</p>'}
+          ${fxNote ? `<p class="muted" style="margin:4px 0 0">${esc(fxNote)}</p>` : ''}${!geo?.whole ? '<button class="small" id="m-geo" style="margin-top:4px">📐 Where this map sits</button>' : ''}</div>`);
+        side.querySelector('#m-asof-now')?.addEventListener('click', e => { e.preventDefault(); delete asOf[m.id]; drawFx(); drawSide(); });
+        side.querySelector('#m-geo')?.addEventListener('click', () => geoDialog(m, fxBody, () => { drawFx(); drawSide(); }));
+      }
       // places filed onto this map's world before it had a map
       { const pid = m.placeId || (W().cosmos?.bodies || []).find(b => (b.mapIds || []).includes(m.id))?.entryId, wait = pid ? waitingForPin(pid) : [];
         if (wait.length) { side.insertAdjacentHTML('beforeend', `<div class="map-waiting small">📍 <b>${wait.length}</b> place${wait.length > 1 ? 's' : ''} on this world want${wait.length > 1 ? '' : 's'} a pin: ${wait.slice(0, 6).map(e => esc(e.name)).join(', ')}${wait.length > 6 ? '…' : ''} <button class="small" id="m-wait">Place ${wait.length > 1 ? 'them' : 'it'}</button></div>`);
@@ -815,6 +831,27 @@ export function renderMap(main, id) {
   const ro = new ResizeObserver(() => { if (!view.inited) { view.inited = true; fit(); const p = m.pins.find(x => x.id === selected); if (p) centerOn(p.x, p.y); } });
   ro.observe(stage);
 
+  // ---------- weather events' marks on the land, as of a date (today unless you choose another) ----------
+  const fxBody = bodyOfMap(m), fxEvents = () => fxBody ? PH.forBody(fxBody).filter(p => p.cons?.on && p.cons.effects?.length) : [];
+  async function drawFx() {
+    const img = main.querySelector('#ly-fx'), btn = main.querySelector('#m-asof'); if (!img) return;
+    const evs = fxEvents(); btn.classList.toggle('hidden', !evs.length); if (!evs.length) { img.removeAttribute('href'); return; }
+    const today = PH.todayOn(fxBody), at = asOf[m.id] || today, N = yearInfo(fxBody).len(at.year);
+    btn.textContent = asOf[m.id] ? `📅 ${PH.dateText(fxBody, at.year, at.day)}` : '📅 Today';
+    btn.classList.toggle('on', !!asOf[m.id]);
+    const world = await loadWorldMap(m).catch(() => null), geo = mapGeo(m, globeable(m) || world?.whole);
+    if (!geo) { img.removeAttribute('href'); fxNote = `Set where this map sits on ${fxBody.name} to see what weather events did to it.`; drawSideSafe(); return; }
+    fxNote = geo.guessed ? 'Its longitudes are a guess from its shape; set its edges to place events exactly.' : '';
+    const Wd = Math.min(1024, m.w), H = Math.max(1, Math.round(Wd * m.h / m.w));
+    const px = paintFx(fxBody, evs, at.year, at.day + 0.5, geo, Wd, H, { world: world && (globeable(m) || world.whole) ? world : null, yearLen: N, pathPoint: PH.pathPoint, elapsed: PH.elapsed });
+    if (!px) { img.removeAttribute('href'); return; }
+    const cv = document.createElement('canvas'); cv.width = Wd; cv.height = H; cv.getContext('2d').putImageData(new ImageData(px, Wd, H), 0, 0);
+    img.setAttribute('href', cv.toDataURL('image/png'));
+  }
+  let fxNote = '';
+  const drawSideSafe = () => { if (mode !== 'draw' && mode !== 'trace') drawSide(); };
+  main.querySelector('#m-asof').onclick = () => asOfDialog(fxBody, m, () => { drawFx(); drawSideSafe(); });
+  drawFx();
   applyLayers(); loadTrace().then(() => { applyLayers(); if (mode !== 'draw' && mode !== 'trace') drawSide(); });
   setMode(keepDraw && keepDraw.id === id && Date.now() - keepDraw.t < 1500 ? 'draw' : 'pan');
   keepDraw = null;
@@ -841,5 +878,32 @@ export function deleteMapDialog(m, after = () => go('#/maps')) {
       toast(pins === 'move' ? `Map deleted; ${r.n} pins moved` : pins === 'delete' ? `Map deleted, with ${r.n} place${r.n === 1 ? '' : 's'}` : 'Map deleted; its places are kept');
       after();
     };
+  });
+}
+
+// choose the day a map shows (weather events' marks on it as of then)
+function asOfDialog(b, m, done) {
+  const cal = calendarFor(b), cur = asOf[m.id] || PH.todayOn(b);
+  const dt = cal ? fromDayIndex(daysBeforeYear(cal, cur.year) + Math.floor(cur.day), cal) : null;
+  openModal(`<h2>📅 Show ${esc(m.name)} as of…</h2><p class="muted small" style="margin-top:0">The map shows what weather events have done to the land by that day. Today is always the default.</p>
+    <div class="row" style="gap:8px">${cal ? `<div><label>Day</label><input type="number" id="ao-d" min="1" value="${dt.day}"></div><div style="flex:2"><label>Month</label><select id="ao-m">${cal.months.map((mo, i) => `<option value="${i}" ${i === +dt.month ? 'selected' : ''}>${esc(mo.name)}</option>`).join('')}</select></div>` : `<div><label>Day of the year</label><input type="number" id="ao-d" min="1" value="${Math.floor(cur.day) + 1}"></div>`}<div><label>Year</label><input type="number" id="ao-y" value="${cur.year}"></div></div>
+    <div class="modal-actions"><button data-a="today">Back to today</button><button data-a="no">Cancel</button><button class="primary" data-a="ok">Show it</button></div>`, md2 => {
+    md2.querySelector('[data-a=no]').onclick = closeModal;
+    md2.querySelector('[data-a=today]').onclick = () => { delete asOf[m.id]; closeModal(); done(); };
+    md2.querySelector('[data-a=ok]').onclick = () => {
+      const y = +md2.querySelector('#ao-y').value || 1;
+      const day = cal ? dayIndex({ year: y, month: +md2.querySelector('#ao-m').value, day: Math.max(1, +md2.querySelector('#ao-d').value || 1) }, cal) - daysBeforeYear(cal, y) : Math.max(0, (+md2.querySelector('#ao-d').value || 1) - 1);
+      asOf[m.id] = { year: y, day }; closeModal(); done();
+    };
+  });
+}
+// where a map of part of a world sits on it
+function geoDialog(m, b, done) {
+  const g = mapGeo(m, false) || { latN: 60, latS: 20, lonW: -30, lonE: 30 };
+  openModal(`<h2>📐 Where ${esc(m.name)} sits on ${esc(b.name)}</h2><p class="muted small" style="margin-top:0">The latitudes and longitudes of its edges (north and east positive). Weather events are placed on the map from these.</p>
+    <div class="row" style="gap:6px"><div><label>Top edge °</label><input type="number" id="g-n" value="${+g.latN.toFixed(2)}"></div><div><label>Bottom edge °</label><input type="number" id="g-s" value="${+g.latS.toFixed(2)}"></div><div><label>Left edge °</label><input type="number" id="g-w" value="${+g.lonW.toFixed(2)}"></div><div><label>Right edge °</label><input type="number" id="g-e" value="${+g.lonE.toFixed(2)}"></div></div>
+    <div class="modal-actions"><button data-a="no">Cancel</button><button class="primary" data-a="ok">Save</button></div>`, md2 => {
+    md2.querySelector('[data-a=no]').onclick = closeModal;
+    md2.querySelector('[data-a=ok]').onclick = () => { const q = x => +md2.querySelector(x).value; m.geo = { latN: q('#g-n'), latS: q('#g-s'), lonW: q('#g-w'), lonE: q('#g-e') }; m.climate = { ...(m.climate || {}), latN: m.geo.latN, latS: m.geo.latS }; save(); closeModal(); done(); };
   });
 }

@@ -8,12 +8,13 @@
 // fills the forecast calendar for whichever place you pick, so they always agree.
 import * as C from './climate.js';
 import { climateOf, curves, seasonsOf, seasonShift, yearInfo, paramsFor, modeFor } from './climateData.js';
-import { forBody, kindOf, where, reach, forcing } from './phenomena.js';
+import { forBody, allFor, kindOf, where, reach, forcing, pathPoint, elapsed } from './phenomena.js';
+import { climateAt } from './consequences.js';
 
 // the weather events happening on a world at a moment, with where each is
 export function eventsAt(b, year, t, N) {
   const out = [], R = +b.sci?.v?.radiusKm || 6371;
-  for (const p of forBody(b)) { const at = where(p, year, t, N); if (at) out.push({ p, k: kindOf(p), at, R }); }
+  for (const p of allFor(b, year)) { const at = where(p, year, t, N); if (at) out.push({ p, k: kindOf(p), at, R }); }
   return out;
 }
 
@@ -72,10 +73,11 @@ export function weatherAt(f, lat, lon, t, opt = {}) {
   const tt = t + PAD + shift;
   const z = lerp(sampleAt(f.z[i0], tt), sampleAt(f.z[i1], tt), w1) + wobble(lat, lon);
   const di = Math.min(f.N - 1, Math.max(0, Math.floor(t)));
-  const p = Math.min(0.95, lerp(f.p[i0][di], f.p[i1][di], w1) * (opt.rainK ?? 1));
+  const cc = opt.cons ? opt.cons(lat, lon) : null;
+  const p = Math.min(0.95, lerp(f.p[i0][di], f.p[i1][di], w1) * (opt.rainK ?? 1) * (cc?.rain ?? 1));
   const q = qnorm(p) * 1.07; // the wobble widens the spread a little; this keeps the rate right
   const anom = lerp(sampleAt(f.an[i0], tt), sampleAt(f.an[i1], tt), w1);
-  const dT = opt.dT || 0; let hi = lerp(f.hi[i0][di], f.hi[i1][di], w1) + anom - dT, lo = lerp(f.lo[i0][di], f.lo[i1][di], w1) + anom - dT, zz = z, tint = null, tintK = 0, ev = null;
+  const dT = (opt.dT || 0) - (cc?.dT || 0); let hi = lerp(f.hi[i0][di], f.hi[i1][di], w1) + anom - dT, lo = lerp(f.lo[i0][di], f.lo[i1][di], w1) + anom - dT, zz = z, tint = null, tintK = 0, ev = null;
   // weather events in reach push the weather their way
   for (const e of opt.events || []) {
     const s = reach(e.p, e.at, lat, lon, e.R); if (s <= 0) continue;
@@ -94,7 +96,7 @@ export function weatherAt(f, lat, lon, t, opt = {}) {
 export function yearAt(b, year, lat, lon, opt = {}) {
   const f = fieldOf(b, year), r = mulberry(C.hashSeed(`${b.id}:${year}:${Math.round(lat * 2)}:${Math.round(lon * 2)}`));
   return Array.from({ length: f.N }, (_, d) => {
-    const w = weatherAt(f, lat, lon, d + 0.5, { ...opt, events: eventsAt(b, year, d + 0.5, f.N) }), wet = w.wet;
+    const w = weatherAt(f, lat, lon, d + 0.5, { ...opt, events: eventsAt(b, year, d + 0.5, f.N), cons: consFn(b, year, d + 0.5, f.N) }), wet = w.wet;
     const hi = w.hi - (wet ? 1.5 : 0), lo = w.lo + (wet ? 1 : 0);
     let type;
     if (wet) type = hi < 1 ? 'snow' : lo < 0.5 && hi < 4 ? 'sleet' : hi > 22 && w.inten > 0.9 ? 'storm' : 'rain';
@@ -102,4 +104,11 @@ export function yearAt(b, year, lat, lon, opt = {}) {
     if (w.ev) { const ic = w.ev.k.icon; if (w.ev.k.weather?.storm && wet) type = hi < 1 ? 'snow' : 'storm'; return { type, hi: Math.round(hi * 10) / 10, lo: Math.round(Math.min(lo, hi - 0.5) * 10) / 10, wet, season: w.season, event: { id: w.ev.p.id, icon: ic, name: w.ev.p.name || w.ev.k.name } }; }
     return { type, hi: Math.round(hi * 10) / 10, lo: Math.round(Math.min(lo, hi - 0.5) * 10) / 10, wet, season: w.season };
   });
+}
+
+// what lasting consequences do to the climate at a moment (null when nothing has any)
+export function consFn(b, year, t, N) {
+  const evs = forBody(b).filter(p => p.cons?.on && (p.cons.effects || []).some(e => e.dT || (e.rain ?? 1) !== 1));
+  if (!evs.length) return null;
+  return (lat, lon) => climateAt(b, evs, year, t, lat, lon, { yearLen: N, pathPoint, elapsed });
 }

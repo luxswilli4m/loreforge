@@ -3,6 +3,7 @@
 import { W, getEntry, TYPES } from '../store.js';
 import { esc, openModal, closeModal, toast, confirmDialog, editorHTML, attachEditor } from '../util.js';
 import * as P from '../science/phenomena.js';
+import { FX, autoFill } from '../science/consequences.js';
 import { worldMapOf, yearInfo } from '../science/climateData.js';
 import { calendarFor } from '../science/panel.js';
 import { mapTexture } from './globe.js';
@@ -11,9 +12,13 @@ import { fromDayIndex, daysBeforeYear, dayIndex } from '../store.js';
 const latTxt = v => `${Math.abs(Math.round(v * 10) / 10)}° ${v >= 0 ? 'N' : 'S'}`, lonTxt = v => `${Math.abs(Math.round(v * 10) / 10)}° ${v >= 0 ? 'E' : 'W'}`;
 
 // ---------- the card on the climate page ----------
-export function eventsCardHTML(b) {
-  const evs = P.forBody(b), N = yearInfo(b);
-  return `<section class="card cl-ev-card"><div class="row" style="align-items:center;gap:8px;flex-wrap:wrap"><h3 style="margin:0">⚡ Weather events and disasters</h3><span class="muted small">on ${esc(b.name)}</span><span style="flex:1"></span><button class="small primary" id="ev-add">＋ Weather event</button></div>
+export function eventsCardHTML(b, year) {
+  const evs = P.forBody(b), auto = b.sci?.climate?.autoStorms ? P.autoStorms(b, year).filter(a => !evs.some(p => p.fromAuto === a.id)) : [];
+  return `<section class="card cl-ev-card"><div class="row" style="align-items:center;gap:8px;flex-wrap:wrap"><h3 style="margin:0">⚡ Weather events and disasters</h3><span class="muted small">on ${esc(b.name)}</span><span style="flex:1"></span>
+    <label class="row shrink" style="margin:0;gap:6px;font-weight:400" title="Tropical cyclones that the climate makes each year, where the sea is hot enough"><input type="checkbox" id="ev-auto" ${b.sci?.climate?.autoStorms ? 'checked' : ''} style="width:auto"> 🌀 Natural storm seasons</label>
+    <button class="small" id="ev-kinds" title="Make your own kinds of event">🛠 Your own kinds</button><button class="small primary" id="ev-add">＋ Weather event</button></div>
+    ${b.sci?.climate?.autoStorms ? `<div class="ev-auto"><span class="small muted">${auto.length ? `The climate makes ${auto.length} cyclone${auto.length === 1 ? '' : 's'} this year. Keep one to name it, change it, or give it consequences.` : `No cyclones this year: the sea doesn’t get hot enough (about 26 °C), or there’s too little of it.`}</span>
+      ${auto.map(a => `<span class="ev-chip">🌀 ${esc(a.name)} <span class="muted">cat ${a.severity + 1} · ${esc(P.dateText(b, a.start.year, a.start.day))}</span><button class="icon small" data-auto-show="${a.id}" title="Play it on the globe">▶</button><button class="icon small" data-auto-keep="${a.id}" title="Keep it as one of your events">＋</button></span>`).join('')}</div>` : ''}
     ${evs.length ? `<div class="ev-list">${evs.map(p => { const k = P.kindOf(p);
       return `<div class="ev-row" style="--tc:${esc(k.color)}"><span class="ev-ic">${k.icon}</span><div style="flex:1;min-width:0"><b>${esc(p.name || k.name)}</b> <span class="muted small">${esc(k.name)}${P.severityText(p) ? ' · ' + esc(P.severityText(p)) : ''}</span>
         <div class="small muted">${esc(P.dateText(b, p.start.year, p.start.day))}${p.permanent ? ' · permanent' : ` · ${+p.days || 1} day${+p.days === 1 ? '' : 's'}`} · ${p.motion?.mode === 'path' ? `travels a path (${p.motion.path.length} points)` : p.motion?.mode === 'circulate' ? 'drifts round the world' : `at ${latTxt(p.lat)}, ${lonTxt(p.lon)}`}${p.cause?.kind === 'spell' ? ` · 🪄 ${esc(p.cause.spell || 'a spell')}` : ''}</div></div>
@@ -21,7 +26,12 @@ export function eventsCardHTML(b) {
       : '<p class="muted small" style="margin:6px 0 0">None yet. Add a cyclone, an eruption, a mana storm or your own kind of event. It shows on the live weather globe, changes the forecast where it passes, and can go in the Encyclopaedia and the Timeline.</p>'}
   </section>`;
 }
-export function bindEventsCard(main, b, { onChange, onShow, at }) {
+export function bindEventsCard(main, b, { onChange, onShow, at, year }) {
+  main.querySelector('#ev-auto')?.addEventListener('change', e => { b.sci.climate.autoStorms = e.target.checked; import('../store.js').then(S => S.save()); onChange?.(); });
+  main.querySelector('#ev-kinds')?.addEventListener('click', () => kindsDialog(onChange));
+  const autoOf = id => P.autoStorms(b, year?.() ?? 1).find(a => a.id === id);
+  main.querySelectorAll('[data-auto-show]').forEach(x => x.onclick = () => onShow?.(autoOf(x.dataset.autoShow)));
+  main.querySelectorAll('[data-auto-keep]').forEach(x => x.onclick = () => { const a = autoOf(x.dataset.autoKeep); if (!a) return; const p = P.keepStorm(a, b); toast(`Kept ${p.name}`); eventDialog(b, p, { onDone: onChange }); });
   main.querySelector('#ev-add')?.addEventListener('click', () => eventDialog(b, null, { at: at?.(), onDone: onChange }));
   main.querySelectorAll('[data-ev-edit]').forEach(x => x.onclick = () => eventDialog(b, P.list().find(p => p.id === x.dataset.evEdit), { onDone: onChange }));
   main.querySelectorAll('[data-ev-show]').forEach(x => x.onclick = () => onShow?.(P.list().find(p => p.id === x.dataset.evShow)));
@@ -31,7 +41,21 @@ export function bindEventsCard(main, b, { onChange, onShow, at }) {
 export function eventDialog(b, p, { at, onDone, draft } = {}) {
   const isNew = !p, today = P.todayOn(b);
   const d = draft || (p ? JSON.parse(JSON.stringify(p)) : null) || P.blank(b, 'cyclone', { lat: at?.lat, lon: at?.lon, year: at?.year ?? today.year, day: at?.day ?? today.day });
+  d.cons = d.cons || { on: false, mode: 'temporary', lastsDays: '', autofill: true, effects: [] }; d.rules = d.rules || [];
   const kinds = P.kindsAll(), cal = calendarFor(b), yi = yearInfo(b);
+  const consHTML = () => { const c = d.cons, k = kinds[d.kind] || kinds.cyclone, effs = c.on && c.autofill ? autoFill(d, k) : c.effects;
+    return `<div class="ev-sec"><label class="row shrink" style="margin:0;gap:6px"><input type="checkbox" id="e-cons" ${c.on ? 'checked' : ''} style="width:auto"> <b>🌍 Real world consequences</b> <span class="muted small" style="font-weight:400">it leaves its mark on the land, the maps and the climate</span></label>
+      ${c.on ? `<div class="row" style="gap:10px;align-items:center;flex-wrap:wrap;margin-top:6px"><div class="seg small" style="width:auto"><button data-cm="temporary" class="${c.mode !== 'permanent' ? 'on' : ''}">⏳ Temporary</button><button data-cm="permanent" class="${c.mode === 'permanent' ? 'on' : ''}">♾ Permanent</button></div>
+        ${c.mode !== 'permanent' ? `<span class="small">Each effect lasts</span><input type="number" id="e-clast" min="0" step="any" value="${c.lastsDays ?? ''}" placeholder="auto" style="width:80px"><span class="small">days, then recovers</span>` : '<span class="small muted">Nothing recovers: the land stays changed.</span>'}
+        <label class="row shrink" style="margin:0;gap:6px;font-weight:400"><input type="checkbox" id="e-cauto" ${c.autofill ? 'checked' : ''} style="width:auto"> ✨ Auto fill from the ${esc(k.scale.label.toLowerCase())}</label></div>
+        <div class="ev-fx">${effs.map((e, i) => `<div class="ev-fx-row" data-fx="${i}"><select data-k="kind" ${c.autofill ? 'disabled' : ''}>${Object.entries(FX).map(([id, f]) => `<option value="${id}" ${e.kind === id ? 'selected' : ''}>${f.icon} ${esc(f.name)}</option>`).join('')}</select>
+          <label title="How far it reaches">↔ <input type="number" data-k="radius" step="any" value="${+(+e.radius).toFixed(2)}" ${c.autofill ? 'disabled' : ''}> km</label>${e.inland != null ? `<label title="Only land this close to the sea">🏖 <input type="number" data-k="inland" step="any" value="${+(+e.inland).toFixed(2)}" ${c.autofill ? 'disabled' : ''}> km in</label>` : ''}
+          <label title="Days to reach its full extent">grows <input type="number" data-k="ramp" step="any" value="${+(+e.ramp).toFixed(2)}" ${c.autofill ? 'disabled' : ''}> d</label>${c.mode !== 'permanent' ? `<label title="Days it stays at full strength">holds <input type="number" data-k="hold" step="any" value="${Math.round(+e.hold)}" ${c.autofill ? 'disabled' : ''}> d</label><label title="Days to recover afterwards">heals <input type="number" data-k="recover" step="any" value="${Math.round(+e.recover)}" ${c.autofill ? 'disabled' : ''}> d</label>` : ''}
+          <label title="Temperature change it causes (°C)">🌡 <input type="number" data-k="dT" step="any" value="${+e.dT || 0}" ${c.autofill ? 'disabled' : ''}></label>${d.motion.mode === 'path' ? `<label title="Along the whole path, not just its start"><input type="checkbox" data-k="along" ${e.along ? 'checked' : ''} ${c.autofill ? 'disabled' : ''} style="width:auto"> path</label>` : ''}${e.global ? '<span class="tag">whole world</span>' : ''}
+          ${c.autofill ? '' : '<button class="icon small" data-fxdel title="Remove">✕</button>'}</div>`).join('') || '<p class="muted small">No lasting effects.</p>'}</div>
+        ${c.autofill ? '<p class="muted small" style="margin:4px 0 0">Worked out from the kind and severity. Untick Auto fill to change any of it.</p>' : '<button class="small" id="e-fxadd">＋ Effect</button>'}` : ''}</div>`; };
+  const rulesHTML = () => `<div class="ev-sec"><div class="row" style="gap:8px;align-items:center"><b>🎲 Rules at the table</b><span class="muted small">buffs, debuffs, saves and damage, in 5e terms</span><span style="flex:1"></span>${(P.RULES[d.kind] || kinds[d.kind]?.rules?.length) ? '<button class="small" id="e-rfill">Fill in the usual</button>' : ''}<button class="small" id="e-radd">＋ Rule</button></div>
+    ${d.rules.map((r, i) => `<div class="ev-rule" data-rule="${i}"><input data-r="what" value="${esc(r.what)}" placeholder="What it affects (e.g. Ranged attacks, Concentration)"><input data-r="mod" value="${esc(r.mod)}" placeholder="Effect (advantage, disadvantage, +1d4, DC 12 Con save each hour…)"><button class="icon small" data-rdel title="Remove">✕</button></div>`).join('') || '<p class="muted small" style="margin:4px 0 0">None. They show on the GM Screen while it’s happening.</p>'}</div>`;
   const grp = g => Object.entries(kinds).filter(([, k]) => k.group === g);
   let paint;
   openModal('<div id="evd"></div>', m => {
@@ -75,6 +99,7 @@ export function eventDialog(b, p, { at, onDone, draft } = {}) {
         <label class="row shrink" style="margin:10px 0 0;gap:6px;font-weight:400"><input type="checkbox" id="e-codex" ${d.inCodex ? 'checked' : ''} style="width:auto"> 📚 Give it an Encyclopaedia entry (searchable, in the Web, @-linkable)</label>
         <label class="row shrink" style="margin:4px 0 0;gap:6px;font-weight:400"><input type="checkbox" id="e-tl" ${d.onTimeline ? 'checked' : ''} style="width:auto"> ⏳ Put its start and end on the Timeline</label>
       </div></div>
+      ${consHTML()}${rulesHTML()}
       <label>Notes <span class="muted small">(what happened, who was there, what it left behind; type @ to link)</span></label>${editorHTML('e-notes', d.notes, 6)}
       <div class="modal-actions">${isNew ? '' : '<button class="danger" data-a="del" style="margin-right:auto">Delete</button>'}<button data-a="no">Cancel</button><button class="primary" data-a="yes">${isNew ? 'Add it' : 'Save'}</button></div>`;
       wire();
@@ -92,6 +117,9 @@ export function eventDialog(b, p, { at, onDone, draft } = {}) {
       d.permanent = q('#e-perm').checked; if (q('#e-days')) d.days = Math.max(0.05, +q('#e-days').value || 1);
       d.inCodex = q('#e-codex').checked; d.onTimeline = q('#e-tl').checked;
       d.notes = q('#e-notes')?.value ?? d.notes;
+      if (q('#e-cons')) { d.cons.on = q('#e-cons').checked; if (q('#e-clast')) d.cons.lastsDays = q('#e-clast').value === '' ? '' : +q('#e-clast').value; if (q('#e-cauto')) d.cons.autofill = q('#e-cauto').checked;
+        if (!d.cons.autofill) root.querySelectorAll('[data-fx]').forEach(row => { const e = d.cons.effects[+row.dataset.fx]; if (!e) return; row.querySelectorAll('[data-k]').forEach(inp => { const kk = inp.dataset.k; e[kk] = inp.type === 'checkbox' ? inp.checked : kk === 'kind' ? inp.value : +inp.value; }); }); }
+      root.querySelectorAll('[data-rule]').forEach(row => { const r = d.rules[+row.dataset.rule]; if (r) { r.what = row.querySelector('[data-r=what]').value; r.mod = row.querySelector('[data-r=mod]').value; } });
     };
     const wire = () => {
       const q = s2 => root.querySelector(s2);
@@ -104,6 +132,14 @@ export function eventDialog(b, p, { at, onDone, draft } = {}) {
       q('#e-perm').onchange = () => { keep(); paint(); };
       q('#e-pick').onclick = () => { keep(); mapDialog(b, d, () => eventDialog(b, p, { draft: d, onDone })); };
       const sp = q('#e-speed'); if (sp && d.motion.path?.length > 1) { const km = pathKm(b, d.motion.end === 'loop' ? [...d.motion.path, d.motion.path[0]] : d.motion.path); sp.textContent = `(${Math.round(km).toLocaleString()} km, about ${Math.round(km / (d.motion.days * 24))} km/h)`; }
+      q('#e-cons')?.addEventListener('change', () => { keep(); paint(); });
+      root.querySelectorAll('[data-cm]').forEach(x => x.onclick = () => { keep(); d.cons.mode = x.dataset.cm; paint(); });
+      q('#e-cauto')?.addEventListener('change', () => { const was = d.cons.autofill; keep(); if (was && !d.cons.autofill) d.cons.effects = autoFill(d, kinds[d.kind]); paint(); });
+      q('#e-fxadd')?.addEventListener('click', () => { keep(); d.cons.effects.push({ id: Math.random().toString(36).slice(2, 8), kind: 'flood', radius: d.radius || 50, ramp: 1, hold: 14, recover: 30, dT: 0, rain: 1, along: d.motion.mode === 'path' }); paint(); });
+      root.querySelectorAll('[data-fxdel]').forEach(x => x.onclick = () => { keep(); d.cons.effects.splice(+x.closest('[data-fx]').dataset.fx, 1); paint(); });
+      q('#e-radd').onclick = () => { keep(); d.rules.push({ what: '', mod: '' }); paint(); };
+      q('#e-rfill')?.addEventListener('click', () => { keep(); for (const r of P.RULES[d.kind] || kinds[d.kind]?.rules || []) if (!d.rules.some(x => x.what === r.what)) d.rules.push({ ...r }); paint(); });
+      root.querySelectorAll('[data-rdel]').forEach(x => x.onclick = () => { keep(); d.rules.splice(+x.closest('[data-rule]').dataset.rule, 1); paint(); });
       q('[data-a=no]').onclick = closeModal;
       q('[data-a=del]')?.addEventListener('click', async () => {
         const hasE = p.entryId && getEntry(p.entryId);
@@ -174,7 +210,7 @@ async function mapDialog(b, d, done) {
 // ---------- drawing events on a globe ----------
 export function drawOnGlobe(ctx, project, b, year, t, N, { S }) {
   const R = +b.sci?.v?.radiusKm || 6371;
-  for (const p of P.forBody(b)) {
+  for (const p of P.allFor(b, year)) {
     const k = P.kindOf(p), at = P.where(p, year, t, N), m = p.motion;
     if (m?.mode === 'path' && m.path?.length > 1 && (at || Math.abs(P.elapsed(p, year, t, N)) < N)) {
       const full = m.end === 'loop' ? [...m.path, m.path[0]] : m.path;
@@ -193,4 +229,50 @@ export function drawOnGlobe(ctx, project, b, year, t, N, { S }) {
     ctx.font = `600 ${Math.max(10, S / 40)}px Inter, sans-serif`; ctx.fillStyle = '#fff'; ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.lineWidth = 3; const lab = p.name || k.name; ctx.strokeText(lab, c.x, c.y + S / 22); ctx.fillText(lab, c.x, c.y + S / 22);
     ctx.restore();
   }
+}
+
+// ---------- your own kinds of event ----------
+export function kindsDialog(onDone) {
+  const w = W(); w.phenomenonKinds = w.phenomenonKinds || [];
+  let sel = null;
+  openModal('<div id="kd"></div>', m => {
+    m.classList.add('modal-wide');
+    const root = m.querySelector('#kd');
+    const paint = () => {
+      const k = sel;
+      root.innerHTML = `<h2>🛠 Your own kinds of event</h2><p class="muted small" style="margin-top:0">Make a kind once (a “Glass rain”, a “Wild Hunt storm”, a “Godfall”), then add as many events of it as you like. They appear under “Your own” when you add a weather event.</p>
+        <div class="kd-grid"><div class="kd-list">${w.phenomenonKinds.map(x => `<button class="kd-item ${x === k ? 'on' : ''}" data-kd="${x.id}">${esc(x.icon || '⚡')} ${esc(x.name)}</button>`).join('')}<button class="small" id="kd-new">＋ New kind</button></div>
+        <div>${k ? `<div class="row" style="gap:8px"><div style="width:80px"><label>Icon</label><input id="kd-ic" value="${esc(k.icon || '⚡')}"></div><div style="flex:1"><label>Name</label><input id="kd-name" value="${esc(k.name)}"></div><div style="width:90px"><label>Colour</label><input type="color" id="kd-col" value="${esc(k.color || '#b06bff')}"></div></div>
+          <label>Description</label><input id="kd-hint" value="${esc(k.hint || '')}" placeholder="What it is, in a line">
+          <label>How it’s measured</label><div class="row" style="gap:8px;flex-wrap:wrap"><input id="kd-sl" value="${esc(k.scale?.label || 'Strength')}" placeholder="Scale name" style="flex:1"><select id="kd-st" style="width:auto"><option value="steps" ${k.scale?.num ? '' : 'selected'}>Named levels</option><option value="num" ${k.scale?.num ? 'selected' : ''}>A number</option></select></div>
+          ${k.scale?.num ? `<div class="row" style="gap:6px"><div><label>From</label><input type="number" id="kd-min" value="${k.scale.num.min}"></div><div><label>To</label><input type="number" id="kd-max" value="${k.scale.num.max}"></div><div><label>Unit</label><input id="kd-unit" value="${esc(k.scale.num.unit)}"></div></div>` : `<label>Levels, one per line</label><textarea id="kd-steps" rows="3">${esc((k.scale?.steps || []).join('\n'))}</textarea>`}
+          <div class="row" style="gap:8px;flex-wrap:wrap"><div><label>Usual reach (km)</label><input type="number" id="kd-rad" value="${k.radius || 100}"></div><div><label>Usually</label><select id="kd-move"><option value="still" ${k.move === 'still' ? 'selected' : ''}>stays put</option><option value="circulate" ${k.move === 'circulate' ? 'selected' : ''}>circles the globe</option><option value="path" ${k.move === 'path' ? 'selected' : ''}>travels a path</option></select></div></div>
+          <label>Weather it brings</label><div class="row" style="gap:10px;flex-wrap:wrap">${[['storm', 'Storms'], ['wet', 'Rain'], ['dry', 'Dry spells']].map(([f, l]) => `<label class="row shrink" style="margin:0;gap:4px;font-weight:400"><input type="checkbox" data-wx="${f}" ${k.weather?.[f] ? 'checked' : ''} style="width:auto"> ${l}</label>`).join('')}
+            <label class="row shrink" style="margin:0;gap:4px;font-weight:400">Temperature ± <input type="number" id="kd-dt" value="${k.weather?.dTfix || ''}" style="width:70px"> °C</label><label class="row shrink" style="margin:0;gap:4px;font-weight:400"><input type="checkbox" id="kd-tint" ${k.weather?.tint ? 'checked' : ''} style="width:auto"> tint the sky its colour</label></div>
+          <label>What it leaves on the land (with Real world consequences)</label><div class="kd-fx">${Object.entries(FX).map(([id, f]) => `<label class="row shrink" style="margin:0;gap:4px;font-weight:400"><input type="checkbox" data-fxk="${id}" ${(k.fx || []).includes(id) ? 'checked' : ''} style="width:auto"> ${f.icon} ${esc(f.name)}</label>`).join('')}</div>
+          <label>Rules at the table</label><textarea id="kd-rules" rows="3" placeholder="One per line: what it affects: the effect (e.g. Spell attacks: disadvantage)">${esc((k.rules || []).map(r => `${r.what}: ${r.mod}`).join('\n'))}</textarea>
+          <div class="row" style="gap:6px;margin-top:10px"><button class="danger small" id="kd-del">Delete this kind</button></div>` : '<p class="muted">Choose a kind, or make a new one.</p>'}</div></div>
+        <div class="modal-actions"><button class="primary" data-a="ok">Done</button></div>`;
+      root.querySelectorAll('[data-kd]').forEach(x => x.onclick = () => { read(); sel = w.phenomenonKinds.find(z => z.id === x.dataset.kd); paint(); });
+      root.querySelector('#kd-new').onclick = () => { read(); sel = { id: 'my-' + Math.random().toString(36).slice(2, 7), name: 'New kind', icon: '⚡', color: '#b06bff', radius: 100, move: 'still', scale: { label: 'Strength', steps: ['Mild', 'Strong', 'Extreme'] }, weather: {}, fx: [], rules: [] }; w.phenomenonKinds.push(sel); paint(); };
+      root.querySelector('#kd-st')?.addEventListener('change', e => { read(); sel.scale = e.target.value === 'num' ? { label: sel.scale.label, num: { min: 0, max: 10, step: 1, unit: '', def: 5 } } : { label: sel.scale.label, steps: ['Mild', 'Strong', 'Extreme'] }; paint(); });
+      root.querySelector('#kd-del')?.addEventListener('click', async () => { if (P.list().some(p => p.kind === sel.id)) return toast('Some events are this kind; delete or change them first'); w.phenomenonKinds = w.phenomenonKinds.filter(z => z !== sel); sel = null; save2(); paint(); });
+      root.querySelector('[data-a=ok]').onclick = () => { read(); save2(); closeModal(); onDone?.(); };
+    };
+    const read = () => {
+      if (!sel || !root.querySelector('#kd-name')) return;
+      const q = x => root.querySelector(x);
+      sel.icon = q('#kd-ic').value.trim() || '⚡'; sel.name = q('#kd-name').value.trim() || 'Unnamed kind'; sel.color = q('#kd-col').value; sel.hint = q('#kd-hint').value;
+      sel.scale.label = q('#kd-sl').value || 'Strength';
+      if (sel.scale.num) { sel.scale.num.min = +q('#kd-min').value; sel.scale.num.max = +q('#kd-max').value; sel.scale.num.unit = q('#kd-unit').value; sel.scale.num.def = (sel.scale.num.min + sel.scale.num.max) / 2; sel.scale.num.step = Math.abs(sel.scale.num.max - sel.scale.num.min) > 20 ? 1 : 0.1; }
+      else { const st = q('#kd-steps').value.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 12); sel.scale.steps = st.length ? st : ['Mild']; }
+      sel.radius = Math.max(0.1, +q('#kd-rad').value || 100); sel.move = q('#kd-move').value;
+      sel.weather = {}; root.querySelectorAll('[data-wx]').forEach(x => { if (x.checked) sel.weather[x.dataset.wx] = true; }); if (+q('#kd-dt').value) sel.weather.dTfix = +q('#kd-dt').value;
+      if (q('#kd-tint').checked) { const h = sel.color.replace('#', ''); sel.weather.tint = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)); }
+      sel.fx = [...root.querySelectorAll('[data-fxk]:checked')].map(x => x.dataset.fxk);
+      sel.rules = q('#kd-rules').value.split('\n').map(l => { const i = l.indexOf(':'); return i > 0 ? { what: l.slice(0, i).trim(), mod: l.slice(i + 1).trim() } : l.trim() ? { what: l.trim(), mod: '' } : null; }).filter(Boolean);
+    };
+    const save2 = () => import('../store.js').then(S => S.save());
+    paint();
+  });
 }

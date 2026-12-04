@@ -5,7 +5,8 @@
 // Timeline all agree.
 import { W, uid, save, getEntry, newEntry, convertDate, fromDayIndex, dayIndex, daysBeforeYear, formatDate } from '../store.js';
 import { calendarFor } from './panel.js';
-import { yearInfo } from './climateData.js';
+import { yearInfo, climateOf, curves, seasonShift } from './climateData.js';
+import { autoFill } from './consequences.js';
 
 const lvl = (labels, unit = '') => labels.map((l, i) => ({ v: i, l }));
 // severity scales. num: a number with a range; steps: named levels
@@ -46,6 +47,66 @@ export const kindsAll = (w = W()) => ({ ...KINDS, ...Object.fromEntries((w.pheno
 export const kindOf = (p, w = W()) => kindsAll(w)[p.kind] || { name: 'Event', icon: '⚡', color: '#ccc', scale: { label: 'Strength', steps: ['—'] } };
 export const severityText = (p, w = W()) => { const s = kindOf(p, w).scale; if (s.num) return `${p.severity ?? s.num.def} ${s.num.unit}`; return s.steps?.[Math.min(s.steps.length - 1, +p.severity || 0)] || ''; };
 export const forBody = (b, w = W()) => list(w).filter(p => p.bodyId === b.id);
+// everything on a world in a year: your events plus the storms its climate makes (if switched on)
+export const allFor = (b, year) => [...forBody(b), ...(climateOf(b).autoStorms ? autoStorms(b, year).filter(a => !list().some(p => p.fromAuto === a.id)) : [])];
+
+// ---------- natural storm seasons ----------
+// Tropical cyclones form where the sea is hot (over about 26 °C) in late summer and early autumn, between about
+// 5° and 20° from the equator. They drift west with the trade winds, then curve away from the equator and east.
+const NAMES = ['Ada', 'Bram', 'Cass', 'Dov', 'Esk', 'Faye', 'Gil', 'Hira', 'Ilsa', 'Jory', 'Kea', 'Loth', 'Mira', 'Nell', 'Oren', 'Pell', 'Quin', 'Rhea', 'Sorrel', 'Tam', 'Una', 'Vale', 'Wren', 'Yara', 'Zev'];
+const stormCache = new Map();
+export function autoStorms(b, year) {
+  const c = climateOf(b), N = yearInfo(b).len(year), key = JSON.stringify([b.id, year, N, c.weather?.seed, c.autoStorms, c.handles, c.ocean, b.sci?.v?.tiltDeg]);
+  const hit = stormCache.get(key); if (hit) return hit;
+  let a = (hashStr(`${b.id}:${year}:${c.weather?.seed}:storms`) >>> 0) || 1; const r = () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const out = []; let n = 0;
+  for (const hemi of [1, -1]) {
+    const lat0 = 14 * hemi, cu = curves(b, lat0), hot = Math.max(...cu.hi);
+    if (hot < 26 || (c.ocean ?? 0.7) < 0.2) continue;
+    const sh = seasonShift(b, lat0), peak = (cu.hi.indexOf(hot) / 360 + 0.06) % 1;
+    const count = Math.min(9, Math.round((hot - 25) * 0.9 + r() * 3 * (c.ocean ?? 0.7)));
+    for (let i = 0; i < count; i++) {
+      const day = (((peak + (r() - 0.5) * 0.25) % 1 + 1) % 1) * N, la = hemi * (6 + r() * 12), lo = r() * 360 - 180, cat = Math.min(4, Math.floor(Math.pow(r(), 1.7) * 5));
+      const west = 15 + r() * 25, turn = la + hemi * (8 + r() * 8), endLat = la + hemi * (18 + r() * 14);
+      const path = [[la, lo], [la + hemi * 3, lo - west * 0.6], [turn, lo - west], [endLat, lo - west + 10 + r() * 25]].map(([x, y]) => [Math.max(-80, Math.min(80, x)), ((y + 180) % 360 + 360) % 360 - 180]);
+      const d = 5 + Math.round(r() * 6);
+      out.push({ id: `auto:${b.id}:${year}:${n}`, auto: true, kind: 'cyclone', name: `Cyclone ${NAMES[(n + year * 7) % NAMES.length]}`, bodyId: b.id, lat: la, lon: lo, radius: 250 + Math.round(r() * 250), severity: cat,
+        start: { year, day }, days: d, permanent: false, motion: { mode: 'path', path, days: d, end: 'vanish', dir: 'west' }, cause: { kind: 'nature' }, notes: '', custom: {}, cons: { on: false, mode: 'temporary', effects: [] }, rules: [] });
+      n++;
+    }
+  }
+  out.sort((x, y) => x.start.day - y.start.day); out.forEach((s2, i) => { s2.name = `Cyclone ${NAMES[(i + year * 7) % NAMES.length]}`; });
+  if (stormCache.size > 20) stormCache.clear(); stormCache.set(key, out); return out;
+}
+const hashStr = s2 => { let h = 2166136261; for (const ch of String(s2)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
+// keep a natural storm: it becomes one of your events (editable, in the Encyclopaedia and Timeline if you like)
+export function keepStorm(a, b) { const p = JSON.parse(JSON.stringify(a)); p.id = uid(); p.fromAuto = a.id; delete p.auto; p.inCodex = true; p.onTimeline = true; saveEvent(p, b); return p; }
+
+// ---------- rules at the table (5e terms) ----------
+// the usual effects for each kind, as a starting point
+export const RULES = {
+  cyclone: [{ what: 'Ranged weapon attacks', mod: 'disadvantage' }, { what: 'Perception (sight and hearing)', mod: 'disadvantage' }, { what: 'Flying', mod: 'impossible above the treetops' }, { what: 'Travel', mod: 'half speed or none' }],
+  tornado: [{ what: 'Creatures in its path', mod: 'DC 15 Strength save or be flung 1d10 × 10 ft, taking 1d6 bludgeoning per 10 ft' }],
+  thunder: [{ what: 'Perception (hearing)', mod: 'disadvantage' }, { what: 'Lightning strike on the tallest target', mod: '1 in 20 each hour, 3d10 lightning' }],
+  heatwave: [{ what: 'Creatures without water', mod: 'DC 5 Constitution save each hour (+1 per hour) or a level of exhaustion; heavy armour has disadvantage' }],
+  coldsnap: [{ what: 'Creatures without cold-weather gear', mod: 'DC 10 Constitution save each hour or a level of exhaustion' }],
+  blizzard: [{ what: 'Perception (sight)', mod: 'disadvantage; heavily obscured past 30 ft' }, { what: 'Travel', mod: 'half speed' }, { what: 'Without cold-weather gear', mod: 'DC 10 Constitution save each hour or exhaustion' }],
+  icestorm: [{ what: 'Ground', mod: 'difficult terrain; DC 10 Dexterity save on a dash or fall prone' }],
+  dust: [{ what: 'Perception (sight)', mod: 'disadvantage; lightly obscured' }, { what: 'Ranged attacks past 30 ft', mod: 'disadvantage' }],
+  hail: [{ what: 'Creatures in the open', mod: '1d4 bludgeoning per minute' }],
+  wildfire: [{ what: 'Smoke', mod: 'DC 10 Constitution save each minute or a level of exhaustion' }, { what: 'Creatures in the flames', mod: '2d10 fire per turn' }],
+  quake: [{ what: 'Concentration', mod: 'Constitution save each turn' }, { what: 'Standing creatures', mod: 'DC 15 Dexterity save or fall prone' }],
+  volcano: [{ what: 'Ash', mod: 'lightly obscured; DC 10 Constitution save each hour or poisoned' }, { what: 'Near the vent', mod: '4d6 fire from falling rock each round' }],
+  manastorm: [{ what: 'Spellcasting', mod: 'roll a d20 when casting: on 1–5 a wild magic surge' }, { what: 'Spell save DC', mod: '+1 (raging) or +2 (cataclysmic)' }, { what: 'Arcana checks', mod: 'advantage' }],
+  deadmagic: [{ what: 'Spells', mod: 'fail (or weaken) inside the zone' }, { what: 'Magic items', mod: 'inert while inside' }],
+  rift: [{ what: 'Saving throws against the other plane’s magic', mod: 'disadvantage' }, { what: 'Creatures from the other plane', mod: 'can cross freely' }],
+  blight: [{ what: 'Rest', mod: 'no hit dice regained on a short rest' }, { what: 'Food foraged here', mod: 'poisoned, DC 12 Constitution' }],
+  feybloom: [{ what: 'Wisdom saves against charm', mod: 'disadvantage' }, { what: 'Foraging', mod: 'advantage, food for twice as many' }],
+  eternalwinter: [{ what: 'Without cold-weather gear', mod: 'DC 10 Constitution save each hour or exhaustion' }, { what: 'Water', mod: 'frozen; travel over ice' }],
+  endlesssummer: [{ what: 'Without water', mod: 'DC 5 Constitution save each hour (+1 per hour) or exhaustion' }],
+  elemental: [{ what: 'Creatures in the surge', mod: '2d6 damage of the element each round' }, { what: 'Resistance to that element', mod: 'halves it' }],
+  omen: [{ what: 'Religion and Arcana checks about it', mod: 'advantage' }],
+};
 
 // ---------- where is it at a moment ----------
 const D = Math.PI / 180;
@@ -132,7 +193,7 @@ export function dayOfDate(b, d, fromCal) {
 // events happening on a world on a day (for the day window and the GM Screen)
 export function activeOn(b, year, day) {
   const N = yearInfo(b).len(year);
-  return forBody(b).filter(p => where(p, year, day + 0.5, N));
+  return allFor(b, year).filter(p => where(p, year, day + 0.5, N));
 }
 
 // ---------- the Encyclopaedia and the Timeline ----------
@@ -164,11 +225,15 @@ export function syncTimeline(p, b) {
     if (d1) { const z = { id: uid(), title: `${k.icon} ${p.name || k.name} ends`, date: d1, desc: `On ${b.name}.${link}`, entryIds: p.entryId ? [p.entryId] : [] }; w.events.push(z); p.eventIds.push(z.id); }
   }
 }
-export function saveEvent(p, b) { const L = list(); if (!L.includes(p)) L.push(p); syncEntry(p, b); syncTimeline(p, b); save(); }
+export function saveEvent(p, b) {
+  const L = list(); if (!L.includes(p)) L.push(p);
+  if (p.cons?.on && p.cons.autofill) p.cons.effects = autoFill(p, kindOf(p));
+  syncEntry(p, b); syncTimeline(p, b); save();
+}
 export function removeEvent(p, { entry = false } = {}) {
   const w = W(); w.phenomena = list(w).filter(x => x !== p);
   w.events = w.events.filter(ev => !(p.eventIds || []).includes(ev.id));
   if (entry && p.entryId) { import('../store.js').then(S => S.deleteEntry(p.entryId)); }
   save();
 }
-export const blank = (b, kind, at) => { const k = KINDS[kind] || KINDS.cyclone; return { id: uid(), kind, name: '', bodyId: b.id, lat: at?.lat ?? 20, lon: at?.lon ?? 0, radius: k.radius, severity: k.scale.num ? k.scale.num.def : Math.min(2, (k.scale.steps?.length || 1) - 1), start: { year: at?.year ?? 1, day: at?.day ?? 0 }, days: 5, permanent: false, motion: { mode: k.move || 'still', days: k.move === 'circulate' ? 12 : 4, dir: 'east', path: [], end: 'vanish' }, cause: { kind: 'nature', spell: '', by: '' }, notes: '', inCodex: true, onTimeline: true, custom: {} }; };
+export const blank = (b, kind, at) => { const k = KINDS[kind] || KINDS.cyclone; return { id: uid(), kind, name: '', bodyId: b.id, lat: at?.lat ?? 20, lon: at?.lon ?? 0, radius: k.radius, severity: k.scale.num ? k.scale.num.def : Math.min(2, (k.scale.steps?.length || 1) - 1), start: { year: at?.year ?? 1, day: at?.day ?? 0 }, days: 5, permanent: false, motion: { mode: k.move || 'still', days: k.move === 'circulate' ? 12 : 4, dir: 'east', path: [], end: 'vanish' }, cause: { kind: 'nature', spell: '', by: '' }, notes: '', inCodex: true, onTimeline: true, custom: {}, cons: { on: false, mode: 'temporary', lastsDays: '', autofill: true, effects: [] }, rules: [] }; };

@@ -4,7 +4,9 @@ import { esc, toast, sliderHTML, bindSlider, tipHTML, bindTips, confirmDialog, c
 import * as E from '../science/engine.js';
 import * as C from '../science/climate.js';
 import { scienceDialog, worldFacts } from '../science/panel.js';
-import { fieldOf, weatherAt, eventsAt } from '../science/weatherLive.js';
+import { fieldOf, weatherAt, eventsAt, consFn } from '../science/weatherLive.js';
+import { paint as paintFx } from '../science/consequences.js';
+import * as PH from '../science/phenomena.js';
 import { eventsCardHTML, bindEventsCard, eventDialog, drawOnGlobe } from './phenomena.js';
 import { solveFor, averageOf, paramsFor, seasonShift, climateOf, modeFor, curves, seasonsOf, yearInfo, weatherYear, lockDay, worldsWithClimate, run, SEASON_COLOURS, worldMapOf } from '../science/climateData.js';
 import { createGlobe, mapTexture, textureFromCanvas, openMapGlobe } from './globe.js';
@@ -98,7 +100,7 @@ export function render(main, id) {
         ${globeMode === 'temp' ? `<div class="cl-legend">${[-40, -20, 0, 10, 20, 30, 45].map(t => `<span><i style="background:${(() => { const st = [[-40, [70, 90, 200]], [-15, [120, 170, 240]], [0, [235, 245, 255]], [12, [120, 200, 120]], [24, [240, 200, 80]], [36, [230, 110, 50]], [50, [170, 30, 40]]]; let c = st[st.length - 1][1]; for (let i = 1; i < st.length; i++) if (t <= st[i][0]) { const f = (t - st[i - 1][0]) / (st[i][0] - st[i - 1][0]); c = st[i - 1][1].map((x, j) => Math.round(x + (st[i][1][j] - x) * f)); break; } return `rgb(${c.join(',')})`; })()}"></i>${t}°</span>`).join('')}<span class="muted small">average for the day, colder with height</span></div>` : ''}
         <div class="cl-globe"><div class="cl-globe-wrap"><canvas id="cl-globe"></canvas></div><div class="cl-place" id="cl-place"></div></div>
       </section>
-      ${eventsCardHTML(b)}
+      ${eventsCardHTML(b, wxYear)}
       <section class="card"><div class="row" style="align-items:center;gap:8px"><h3 style="margin:0">Seasons</h3><span class="muted small cl-sub">${seasons.length} in ${esc(b.name)}’s year · days in ${cal ? esc(cal.name || 'its calendar') : 'its orbit'}</span><span style="flex:1"></span>
         <button class="small" id="cl-suggest" title="Space the seasons evenly, with the coldest in the middle of the first">✨ Line up with the curve</button><button class="small" id="cl-addseason">＋ Season</button></div>
         <p class="muted small" style="margin:4px 0 0">Start days are for the northern hemisphere; south of the equator each season arrives about half a year later, and the chart and weather follow that automatically.</p>
@@ -132,7 +134,7 @@ export function render(main, id) {
     chart(); drawWeather(); rainChart();
     bindControls(mode);
     initGlobe();
-    bindEventsCard(main, b, { onChange: () => { wxGrid = null; draw(); }, at: () => picked ? { lat: picked.lat, lon: picked.lon } : null,
+    bindEventsCard(main, b, { year: () => wxYear, onChange: () => { wxGrid = null; fxGrid = null; draw(); }, at: () => picked ? { lat: picked.lat, lon: picked.lon } : null,
       onShow: p => { globeMode = 'live'; wxYear = p.start.year; globeDay = Math.max(0, Math.min(0.9999, p.start.day / N())); { const s0 = p.motion?.mode === 'path' && p.motion.path?.[0] ? p.motion.path[0] : [p.lat, p.lon]; gstate.lon = s0[1] * Math.PI / 180; gstate.lat = Math.max(-1.2, Math.min(1.2, s0[0] * Math.PI / 180)); } gstate.spin = false; wxGrid = null; draw(); main.querySelector('#cl-globe')?.scrollIntoView({ block: 'center' }); } });
     orbitCard();
   };
@@ -516,7 +518,7 @@ export function render(main, id) {
     if (gPlay.on && gsl && !gPlay.t) tick();
     globe = createGlobe(cv, cv.parentElement, {
       size: Math.min(420, Math.max(240, (main.querySelector('.cl-globe')?.clientWidth || 600) * 0.48)), state: gstate,
-      shade: globeMode === 'temp' ? shadeTemp : globeMode === 'live' ? shadeLive : (world ? null : shadeSea),
+      shade: withFx(globeMode === 'temp' ? shadeTemp : globeMode === 'live' ? shadeLive : (world ? null : shadeSea)),
       overlay: (ctx, project, o) => { if (globeMode === 'live') windArrows(ctx, project, o); drawOnGlobe(ctx, project, b, wxYear, (globeDay ?? (c.midsummer ?? 0.47)) * N(), N(), o); },
       lines: () => [c.lat ?? 45],
       marker: () => picked,
@@ -562,6 +564,21 @@ export function render(main, id) {
     if (!world) return base;
     try { const info = { b, whole: true, latN: 90, latS: -90, peakM: c.peakM || 6000 }, d = world.data, r = mapRainOf(info, world), gi = Math.min(d.GH - 1, Math.floor(v / 1024 * d.GH)) * d.GW + Math.min(d.GW - 1, Math.floor(u / 2048 * d.GW)); return r[gi] * N() / 365; } catch { return base; }
   }
+  // ---------- what weather events have left on the land, drawn over any globe mode ----------
+  const FXW = 512, FXH = 256; let fxGrid = null, fxKey = '';
+  function fxNow() {
+    const t = (globeDay ?? (c.midsummer ?? 0.47)) * N(), key = `${wxYear}:${Math.floor(t * 4)}`;
+    if (fxGrid !== null && fxKey === key) return fxGrid;
+    const evs = PH.forBody(b).filter(p => p.cons?.on);
+    fxGrid = evs.length ? paintFx(b, evs, wxYear, t, { latN: 90, latS: -90, lonW: -180, lonE: 180 }, FXW, FXH, { world, yearLen: N(), pathPoint: PH.pathPoint, elapsed: PH.elapsed }) || false : false;
+    fxKey = key; return fxGrid;
+  }
+  const withFx = base => (v, u, col) => {
+    let c2 = base ? base(v, u, col) : col; const g = fxNow(); if (!g) return c2;
+    const i = (Math.min(FXH - 1, Math.floor(v / 1024 * FXH)) * FXW + Math.min(FXW - 1, Math.floor(u / 2048 * FXW))) * 4, a = g[i + 3] / 255; if (a <= 0) return c2;
+    const r = (c2 & 255) * (1 - a) + g[i] * a, gg = ((c2 >> 8) & 255) * (1 - a) + g[i + 1] * a, bb = ((c2 >> 16) & 255) * (1 - a) + g[i + 2] * a;
+    return (255 << 24) | (Math.round(bb) << 16) | (Math.round(gg) << 8) | Math.round(r);
+  };
   // ---------- live weather on the globe ----------
   // the weather field sampled on a coarse grid for the moment shown, then read per pixel
   const GW_ = 192, GH_ = 96; let wxGrid = null, wxGridT = null, rkGrid = null;
@@ -574,10 +591,10 @@ export function render(main, id) {
   function liveGrid() {
     const t = (globeDay ?? (c.midsummer ?? 0.47)) * N();
     if (wxGrid && Math.abs(wxGridT - t) < 1e-6) return wxGrid;
-    const F = fieldOf(b, wxYear), g = { cloud: new Float32Array(GW_ * GH_), wet: new Float32Array(GW_ * GH_), T: new Float32Array(GW_ * GH_), tk: new Float32Array(GW_ * GH_), tc: new Int32Array(GW_ * GH_) }, evs = eventsAt(b, wxYear, t, N());
+    const F = fieldOf(b, wxYear), g = { cloud: new Float32Array(GW_ * GH_), wet: new Float32Array(GW_ * GH_), T: new Float32Array(GW_ * GH_), tk: new Float32Array(GW_ * GH_), tc: new Int32Array(GW_ * GH_) }, evs = eventsAt(b, wxYear, t, N()), cf = consFn(b, wxYear, t, N());
     for (let y = 0; y < GH_; y++) { const lat = 90 - (y + 0.5) / GH_ * 180, v = Math.floor((y + 0.5) / GH_ * 1024);
       for (let x = 0; x < GW_; x++) { const lon = (x + 0.5) / GW_ * 360 - 180, u = Math.floor((x + 0.5) / GW_ * 2048);
-        const w = weatherAt(F, lat, lon, t, { dT: 6.5 * elevAt(v, u) / 1000, rainK: rainKAt(v, u), events: evs }), i = y * GW_ + x;
+        const w = weatherAt(F, lat, lon, t, { dT: 6.5 * elevAt(v, u) / 1000, rainK: rainKAt(v, u), events: evs, cons: cf }), i = y * GW_ + x;
         g.cloud[i] = w.cloud; g.wet[i] = w.wet ? Math.min(1.6, w.inten) : -1; g.T[i] = (w.hi + w.lo) / 2; if (w.tint) { g.tk[i] = w.tintK; g.tc[i] = (w.tint[0] << 16) | (w.tint[1] << 8) | w.tint[2]; } } }
     wxGrid = g; wxGridT = t; return g;
   }

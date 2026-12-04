@@ -16,7 +16,7 @@ let lastGen = null;
 // weather events happening on that world today
 function evToday(b) {
   try { const t = P.todayOn(b), on = P.activeOn(b, t.year, t.day); if (!on.length) return '';
-    return `<div class="gm-evs">${on.map(p => { const k = P.kindOf(p); return `<p class="small" style="margin:6px 0 0">${k.icon} <b>${esc(p.name || k.name)}</b> <span class="muted">${esc(P.severityText(p))}</span>${p.entryId ? ` <a href="#/entry/${p.entryId}">open</a>` : ''}</p>`; }).join('')}</div>`; } catch { return ''; }
+    return `<div class="gm-evs">${on.map(p => { const k = P.kindOf(p); return `<p class="small" style="margin:6px 0 0">${k.icon} <b>${esc(p.name || k.name)}</b> <span class="muted">${esc(P.severityText(p))}</span>${p.entryId ? ` <a href="#/entry/${p.entryId}">open</a>` : ''}</p>${(p.rules || []).filter(r => r.what || r.mod).map(r => `<p class="small muted" style="margin:2px 0 0 18px">• ${esc(r.what)}${r.mod ? `: ${esc(r.mod)}` : ''}</p>`).join('')}`; }).join('')}</div>`; } catch { return ''; }
 }
 function wxCard() {
   const w = W(), wx = weatherOn(w.calendar, w.calendar.current), sk = skyOn(w.calendar, w.calendar.current);

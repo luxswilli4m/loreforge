@@ -1946,3 +1946,19 @@ button.tl-drift { background: none; border: 1px dashed currentColor; padding: 2p
 .ev-map canvas { display: block; width: 100%; height: auto; cursor: crosshair; touch-action: none; }
 .wx-day { position: relative; }
 .wx-ev { position: absolute; right: -3px; top: -5px; font-size: 10px; font-style: normal; }
+
+.ev-sec { margin-top: 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.ev-fx { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.ev-fx-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12px; }
+.ev-fx-row select { width: auto; max-width: 210px; }
+.ev-fx-row label { display: inline-flex; align-items: center; gap: 3px; margin: 0; font-weight: 400; }
+.ev-fx-row input[type=number] { width: 70px; padding: 2px 4px; }
+.ev-rule { display: grid; grid-template-columns: 1fr 1.6fr auto; gap: 6px; margin-top: 4px; }
+
+.ev-auto { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+.ev-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 8px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; }
+.kd-grid { display: grid; grid-template-columns: 200px 1fr; gap: 14px; }
+.kd-list { display: flex; flex-direction: column; gap: 4px; }
+.kd-item { text-align: left; }
+.kd-item.on { border-color: var(--accent); }
+.kd-fx { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 2px 10px; font-size: 12px; }
