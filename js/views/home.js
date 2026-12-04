@@ -5,6 +5,7 @@ import { downloadBackup } from './settings.js';
 import { categoryMenu, addCategory } from './entries.js';
 import { connected as cloudConnected, baseOf } from '../cloud.js';
 import { milestoneDialog } from './settings.js';
+import { has as hasKey, keyDialog } from '../licence.js';
 import { reconnect, markOf, guardLeave, folderMode, folderState, folderWorlds, openFromFolder, canFolder } from '../folder.js';
 
 export function renderPicker(main) {
@@ -27,7 +28,9 @@ export function renderPicker(main) {
         <button class="icon danger small" data-del="${w.id}" title="Delete world">🗑 Delete</button>
       </div>`).join('')}</div>` : `<div class="empty"><div class="big">🌍</div>No worlds yet. Create one or try the sample to see how everything fits together.</div>`}
     <div id="folder-worlds"></div>
+    <p class="muted small" style="text-align:center;margin-top:28px"><a href="#" id="have-key">🔑 Have an unlock key?</a></p>
   `;
+  main.querySelector('#have-key').onclick = e => { e.preventDefault(); keyDialog(); };
   const open = async id => { if (W() && W().id !== id && !(await guardLeave())) return; openWorld(id); go('#/'); };
   // worlds saved in your folder that this app doesn't have yet (e.g. made on another computer)
   { const f = folderState(); if (folderMode() && f.supported && f.name && f.perm !== 'granted') {
@@ -67,7 +70,7 @@ export function renderPicker(main) {
     if (del) {
       e.stopPropagation();
       const w = state.worlds.find(x => x.id === del.dataset.del);
-      if (await confirmDialog(`Delete “${w.name}” and everything in it? Export a backup first if you might want it back. If cloud sync is on, the cloud copy is deleted too.`)) {
+      if (await confirmDialog(`Delete “${w.name}” and everything in it? Export a backup first if you might want it back. ${hasKey('cloud') ? 'If cloud sync is on, the cloud copy is deleted too.' : ''}`)) {
         await deleteWorld(w.id); renderPicker(main);
       }
       return;

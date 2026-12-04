@@ -4,6 +4,16 @@
 // or, when an update brings several features, `sections`: one { title, icon, summary, added, improved, fixed } per feature.
 // The build stamp beside it (js/build.js) is written automatically by tools/build_precache.py.
 export const CHANGES = [
+  { v: '1.22', date: '2026-12-04', title: 'Announcements and unlock keys', icon: '📣',
+    summary: 'A new Announcements page for news about Loreforge, and unlock keys for extras. Everything in Loreforge stays free; cloud sync now needs a key.',
+    sections: [
+    { title: 'Announcements', icon: '📣',
+      summary: 'News about Loreforge: what’s coming, what’s changed and anything you should know.',
+      added: ['📣 Announcements in the sidebar, with a count of new ones.', 'New announcements open in a window once when you come into the app, after the patch notes if there are any.', 'Announcements are fetched fresh each visit and kept for when you’re offline. Posting one doesn’t count as an app update.'] },
+    { title: 'Unlock keys', icon: '🔑',
+      summary: 'Extras are switched on with a key. Keys are checked on your device, so they need no internet and can’t be made up or altered.',
+      added: ['🔑 Extras in World settings, and “Have an unlock key?” on the Your worlds page, to enter, check or remove a key.', 'Cloud sync, its Cloud & devices page and the sync indicator only appear with a key that unlocks them.'],
+      improved: ['A device already connected to a sync server keeps syncing without a key.', 'Text about cloud sync (offline notices, deleting a world, milestones) only appears when cloud sync is unlocked.'] }] },
   { v: '1.21', date: '2026-12-04', title: 'Save to a folder of your choice', icon: '💾',
     summary: 'Your worlds are still kept inside the app as you work, and now you can also save each one to a folder on your computer, as a single file with its pictures and Library files. Choose a folder inside OneDrive, Google Drive, Dropbox or iCloud and your computers stay in step for free.',
     added: ['💾 Saving in World settings: choose “In this app only” or “In this app and a folder”, pick or change the folder, and switch on saving to the folder automatically as you work.',

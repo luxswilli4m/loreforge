@@ -4,7 +4,7 @@ import hashlib, json, os, re
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KEEP = ('.js', '.css', '.json', '.html', '.png', '.svg', '.webmanifest', '.woff2', '.jpg', '.webp')
-SKIP_DIRS = {'.git', 'cloudflare', 'tools', 'node_modules'}
+SKIP_DIRS = {'.git', 'cloudflare', 'tools', 'node_modules', 'news'}  # news/: announcements change without being an app update
 
 files = []
 for d, dirs, fs in os.walk(ROOT):

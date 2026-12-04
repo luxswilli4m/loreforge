@@ -8,6 +8,7 @@ import { dataURL as assetDataURL, isAsset } from '../assets.js';
 import { travelOf, KINDS as TRAVEL_KINDS, BUILTIN as TRAVEL_PRESETS, presetIn, matchingPreset, convert, UNIT_LABEL } from '../travel.js';
 import { uid } from '../store.js';
 import { namesCard } from '../names/settingsCard.js';
+import { has as hasKey, keyInfo, keyDialog, FEATURES } from '../licence.js';
 import { savingPrefs, setSavingPrefs, folderState, canFolder, chooseFolder, reconnect, forgetFolder, saveToFolder, markOf, unbacked } from '../folder.js';
 
 // ---------- 💾 Saving: where worlds are saved, and the reminders (app-wide) ----------
@@ -112,6 +113,7 @@ export function render(main) {
         <a class="btn" href="#/appearance">🎨 Open Appearance</a>
       </div>
       <div class="card" id="saving-card"></div>
+      <div class="card" id="key-card"></div>
       <div class="card">
         <h3>Backup & sharing</h3>
         <p class="muted small">Download a copy of this world any time, with its Library files, to keep somewhere safe or move it to another computer.</p>
@@ -140,6 +142,12 @@ export function render(main) {
   travelCard(main.querySelector('#travel-card'), w);
   namesCard(main.querySelector('#names-card'), w);
   savingCard(main.querySelector('#saving-card'));
+  const keyCard = () => { const box = main.querySelector('#key-card'); if (!box) return; const k = keyInfo();
+    box.innerHTML = `<h3>🔑 Extras</h3><p class="muted small" style="margin:0 0 8px">Everything in Loreforge is free. An unlock key switches on extras such as ${Object.values(FEATURES).map(f => `${f.icon} ${f.name.toLowerCase()}`).join(', ')}.</p>
+      ${k ? `<p class="small" style="margin:0 0 8px">✓ <b>${esc(k.name || 'Your key')}</b> is on this device${k.f.includes('*') ? ' (developer key: everything unlocked)' : ''}.</p>` : hasKey('cloud') ? '<p class="small" style="margin:0 0 8px">☁️ Cloud sync stays on for this device because it was set up before keys existed.</p>' : ''}
+      <button class="small" id="key-open">${k ? 'Manage key…' : 'Enter a key…'}</button>`;
+    box.querySelector('#key-open').onclick = keyDialog; };
+  keyCard(); window.addEventListener('lf-licence', keyCard);
   $m('#exp').onclick = () => downloadBackup();
   $m('#wiki').onclick = async () => { toast('Building wiki…'); download(`${slug(w.name)}-wiki.html`, await buildWiki(), 'text/html'); toast('Wiki exported'); };
   $m('#del').onclick = async () => {
@@ -150,7 +158,7 @@ export function render(main) {
   const drawSnaps = async () => {
     const el = $m('#snaps'); if (!el) return;
     const dest = await where();
-    $m('#mswhere') && ($m('#mswhere').innerHTML = `Saved to <b>${WHERE_LABEL[dest]}</b>${dest === 'device' ? ' — sign in under ☁️ Cloud & devices to keep them on your server or GitHub.' : '.'}`);
+    $m('#mswhere') && ($m('#mswhere').innerHTML = `Saved to <b>${WHERE_LABEL[dest]}</b>${dest === 'device' && hasKey('cloud') ? ' — sign in under ☁️ Cloud & devices to keep them on your server or GitHub.' : '.'}`);
     let list = [];
     try { list = await listMilestones(w.id); } catch (e) { el.innerHTML = `<p class="danger-text small">${esc(e.message)}</p>`; return; }
     el.innerHTML = list.length ? list.map(s => `<div class="table-row"><span><b>${esc(s.name)}</b><br><span class="muted small">${new Date(s.at).toLocaleString()} · ${s.entries} entries</span></span><span style="flex:1"></span><button class="small" data-restore="${esc(s.id)}">Restore</button><button class="icon small" data-msdel="${esc(s.id)}" title="Delete">🗑</button></div>`).join('')

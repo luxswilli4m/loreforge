@@ -1,0 +1,11 @@
+{
+  "items": [
+    {
+      "id": "2026-12-04-welcome",
+      "date": "2026-12-04",
+      "level": "info",
+      "title": "Announcements are here",
+      "body": "This is where news about Loreforge will appear: what's coming next, changes worth knowing about, and anything that needs your attention. New announcements pop up once when you open the app, and they all stay here.\n\nThe full list of changes in each update is still in the patch notes, under the version number at the top of the sidebar."
+    }
+  ]
+}

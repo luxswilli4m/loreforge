@@ -1,3 +1,5 @@
+import { initLicence, has as hasKey } from './licence.js';
+import { renderNews, newsOnStart, unread as newsUnread } from './news.js';
 import { initSaving, statusOf, statusClick, checkNewer } from './folder.js';
 import { state, loadWorlds, openWorld, saveNow, save, uid, W, TYPES, applyCategories, recordKinds, getEntry, getSession, getJournal, getMap, getQuest, getDoc } from './store.js';
 import { $, esc, query, go, openModal, closeModal, typeColor, plain, toast, contextMenu } from './util.js';
@@ -68,6 +70,7 @@ const NAV = [
   { href: '#/settings', icon: '⚙️', label: 'World settings', match: /^settings/ },
   { href: '#/appearance', icon: '🎨', label: 'Appearance', match: /^appearance/ },
   { href: '#/shortcuts', icon: '⌨️', label: 'Shortcuts', match: /^shortcuts/ },
+  { href: '#/news', icon: '📣', label: 'Announcements', match: /^news/ },
   { href: '#/cloud', icon: '☁️', label: 'Cloud & devices', match: /^cloud/ },
   { href: '#/worlds', icon: '🌍', label: 'Switch world', match: /^worlds/ },
 ];
@@ -119,6 +122,9 @@ function bindNavDrag(nav) {
   });
 }
 
+// tabs only some people have: Cloud & devices needs an unlock key; Announcements shows how many are new
+const navShown = n => !n || n.href !== '#/cloud' || hasKey('cloud');
+const navBadge = n => { const k = n?.href === '#/news' ? newsUnread().length : 0; return k ? `<b class="nav-badge">${k}</b>` : ''; };
 function renderNav(path) {
   const nav = $('#nav');
   if (!W()) {
@@ -127,9 +133,10 @@ function renderNav(path) {
       { href: '#/worlds', icon: '🌍', label: 'Your worlds', match: /^(worlds|)$/ },
       { href: '#/appearance', icon: '🎨', label: 'Appearance', match: /^appearance/ },
       { href: '#/shortcuts', icon: '⌨️', label: 'Shortcuts', match: /^shortcuts/ },
+      { href: '#/news', icon: '📣', label: 'Announcements', match: /^news/ },
       { href: '#/cloud', icon: '☁️', label: 'Cloud & devices', match: /^cloud/ },
-    ];
-    nav.innerHTML = basic.map(n => `<a href="${n.href}" class="${n.match.test(path) ? 'active' : ''}" title="${n.label}"><span>${n.icon}</span><span class="nl">${n.label}</span></a>`).join('');
+    ].filter(navShown);
+    nav.innerHTML = basic.map(n => `<a href="${n.href}" class="${n.match.test(path) ? 'active' : ''}" title="${n.label}"><span>${n.icon}</span><span class="nl">${n.label}</span>${navBadge(n)}</a>`).join('');
     return;
   }
   $('#world-name').textContent = W().name;
@@ -137,7 +144,7 @@ function renderNav(path) {
   // pages for record kinds use the icon you gave that kind (an emoji or your own picture)
   const RK = recordKinds(), navRec = { '#/journals': 'journal', '#/quests': 'quest', '#/maps': 'map', '#/campaign': 'session', '#/timeline': 'event', '#/library': 'doc' };
   const navIcon = n => { const k = navRec[n.href], r = k && W().recordKinds?.[k]; return r && (r.img || r.icon) ? RK[k].ih : n.icon; };
-  nav.innerHTML = navOrdered().map(n => n ? `<a href="${n.href}" draggable="true" data-nav="${n.href}" class="${n.match.test(path) ? 'active' : ''}" title="${n.label} — drag to move this tab"><span>${navIcon(n)}</span><span class="nl">${n.label}</span></a>` : '<div class="nav-sep"></div>').join('')
+  nav.innerHTML = navOrdered().filter(navShown).map(n => n ? `<a href="${n.href}" draggable="true" data-nav="${n.href}" class="${n.match.test(path) ? 'active' : ''}" title="${n.label} — drag to move this tab"><span>${navIcon(n)}</span><span class="nl">${n.label}</span>${navBadge(n)}</a>` : '<div class="nav-sep"></div>').join('')
     + (favs.length ? `<div class="nav-sep"></div><div class="nav-pins-head"><span>⭐</span><span class="nl"> Pinned</span></div>${favs.map(e => `<a href="#/entry/${e.id}" class="nav-pin ${path === 'entry/' + e.id ? 'active' : ''}" title="${esc(e.name)}"><span class="type-dot" style="--tc:${typeColor(e.type)}"></span><span class="nl">${esc(e.name)}</span></a>`).join('')}` : '');
 }
 
@@ -164,7 +171,7 @@ export function route() {
     if (W()) setTimeout(() => checkNewer(W()).catch(console.error), 400);
     if (W()) migrateWorld(W()).then(changed => { if (changed) { save(); toast('Optimised this world’s pictures'); } }).catch(console.error);
   }
-  if (!W() && view !== 'worlds' && view !== 'appearance' && view !== 'cloud' && view !== 'shortcuts') {
+  if (!W() && view !== 'worlds' && view !== 'appearance' && view !== 'cloud' && view !== 'shortcuts' && view !== 'news') {
     renderNav('worlds');
     cleanup = home.renderPicker(main);
     return;
@@ -211,7 +218,8 @@ export function route() {
     library: () => library.renderList(main),
     doc: () => library.renderDoc(main, a),
     forge: () => forge.render(main),
-    cloud: () => cloudView.render(main),
+    cloud: () => { if (hasKey('cloud')) return cloudView.render(main); location.replace('#/'); import('./licence.js').then(L => L.keyDialog()); },
+    news: () => renderNews(main),
   }[view];
   cleanup = r ? r() : home.render(main);
 }
@@ -352,13 +360,22 @@ window.addEventListener('beforeunload', () => { saveNow(); });
   initUndo();
   await loadWorlds();
   await initSaving().catch(console.error);
+  await initLicence().catch(console.error);
   const last = localStorage.getItem('loreforge:last');
   if (last && state.worlds.some(w => w.id === last)) openWorld(last);
   trackTrail(); route();
   setTimeout(() => applyBackground(W()), 60);
   onConflict(cloudView.conflictPrompt);
-  initCloud();
+  startCloud();
+  newsOnStart().catch(console.error);
 })();
+
+// cloud sync only runs with a key that unlocks it (or on a device that was already connected before keys existed)
+let cloudOn = false;
+function startCloud() { if (cloudOn || !hasKey('cloud')) return; cloudOn = true; initCloud(); }
+const navNow = () => renderNav(location.hash.replace(/^#\/?/, '').split('?')[0]);
+window.addEventListener('lf-licence', () => { startCloud(); navNow(); syncEl.classList.toggle('hidden', !hasKey('cloud')); });
+window.addEventListener('lf-news', navNow);
 
 // ---------- Dice tray & keyboard shortcuts ----------
 const tray = initTray();
@@ -398,12 +415,13 @@ SC.initShortcuts({
 const syncEl = document.createElement('a');
 syncEl.id = 'sync-ind'; syncEl.href = '#/cloud';
 document.querySelector('.sidebar-foot').prepend(syncEl);
+syncEl.classList.toggle('hidden', !hasKey('cloud'));
 let reloadTimer;
 window.addEventListener('lf-sync', e => {
   const s = e.detail;
   const map = { idle: ['☁️', 'Synced'], syncing: ['↻', 'Syncing…'], pending: ['☁️', 'Saving soon…'], error: ['⚠️', 'Sync problem'], offline: ['📴', 'Offline'], conflict: ['⚠️', 'Needs attention'], off: ['☁️', 'Not syncing'] };
   const [ic, label] = map[s.state] || map.off;
-  syncEl.className = 'sync-ind ' + s.state;
+  syncEl.className = 'sync-ind ' + s.state + (hasKey('cloud') ? '' : ' hidden');
   syncEl.innerHTML = `<span>${ic}</span>${cloudConnected() ? label : 'Set up sync'}`;
   syncEl.title = s.msg || '';
   // another device's changes arrived: refresh the view (unless the person is typing)
@@ -534,12 +552,12 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
 const offEl = document.createElement('div');
 offEl.className = 'offline-ind';
 offEl.innerHTML = '<span>📴</span><span class="nl">Offline mode</span>';
-offEl.title = 'You’re offline. Everything you write is saved on this computer as normal, and every tool works without the internet. Cloud sync waits until you’re back online.';
+offEl.title = 'You’re offline. Everything you write is saved on this computer as normal, and every tool works without the internet.';
 document.querySelector('.sidebar-foot').prepend(offEl);
 const showOnline = (first) => {
   const off = !navigator.onLine;
   document.body.classList.toggle('is-offline', off);
-  if (!first) toast(off ? '📴 You’re offline. Everything still saves on this computer; cloud sync waits until you’re back.' : '🌐 Back online.');
+  if (!first) toast(off ? `📴 You’re offline. Everything still saves on this computer${hasKey('cloud') ? '; cloud sync waits until you’re back' : ''}.` : '🌐 Back online.');
 };
 window.addEventListener('online', () => showOnline());
 window.addEventListener('offline', () => showOnline());
