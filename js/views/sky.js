@@ -2,7 +2,8 @@
 // stars and draw constellations for each culture.
 import { W, save, uid, dayIndex, daysBeforeYear, fromDayIndex, convertDate, formatDate, getEntry } from '../store.js';
 import { esc, md, toast, openModal, closeModal, confirmDialog, sliderHTML, bindSlider, tipHTML, bindTips } from '../util.js';
-import { worldsWithClimate, yearInfo } from '../science/climateData.js';
+import { worldsWithClimate, yearInfo, worldMapOf } from '../science/climateData.js';
+import { mapTexture } from './globe.js';
 import { scienceDialog, calendarFor } from '../science/panel.js';
 import { magWords } from '../science/space.js';
 import { skyData, skySet, isFreeSky, skyAt, poleStars, riseSet, bestSeason, zodiac, starName, fromAltAz, eclOf, eqOf, fixedStars, systemOf } from '../science/sky.js';
@@ -53,7 +54,7 @@ export function render(main, id, cultureArg) {
           <div class="sk-sl">${sliderHTML({ id: 'sk-doy', label: 'Day of the year', min: 0, max: N() - 1, step: 1, value: Math.floor(st.doy), fmt: () => dateLabel() })}</div>
           <div class="sk-sl">${sliderHTML({ id: 'sk-hr', label: b.sci.v.locked && !free ? 'Where you stand' : 'Time of day', min: 0, max: 0.999, step: 0.001, value: st.hr, fmt: v => b.sci.v.locked && !free ? (Math.abs(v - 0.5) < 0.25 ? 'Day side' : 'Night side') : hrLabel(v) })}</div>
           <div class="sk-sl">${free ? sliderHTML({ id: 'sk-pole', label: 'How high the sky’s pole stands', min: -90, max: 90, step: 1, value: +set.poleAlt, fmt: v => `${v}°` })
-            : sliderHTML({ id: 'sk-lat', label: 'Latitude', min: -90, max: 90, step: 1, value: +set.lat, fmt: v => `${Math.abs(v)}° ${v >= 0 ? 'N' : 'S'}` })}</div>
+            : sliderHTML({ id: 'sk-lat', label: 'Latitude', min: -90, max: 90, step: 1, value: +set.lat, fmt: v => `${Math.abs(v)}° ${v >= 0 ? 'N' : 'S'}` }) + `<button class="small" id="sk-mappick" title="Click a spot on ${esc(b.name)}’s world map to stand there">🗺 Pick on the map</button>`}</div>
         </div>
       </section>
       <div class="sk-cols">
@@ -264,6 +265,36 @@ export function render(main, id, cultureArg) {
       };
     });
   }
+  // stand somewhere: click a whole-world map (2:1, equirectangular) and read its latitude and longitude
+  async function mapPick(useId) {
+    const maps = (b.mapIds || []).map(id => (W().maps || []).find(x => x.id === id)).filter(x => x && !x.layerOf), wm = worldMapOf(b);
+    const m = maps.find(x => x.id === useId) || wm || maps[0];
+    if (!m) return toast(`${b.name} has no map yet. Link or make one on its Cosmos card, or use the latitude slider.`);
+    const whole = m === wm, span = m.latSpan || { top: 60, bottom: 20, left: -30, right: 30 };
+    const t = (await mapTexture(m).catch(() => null))?.tex; if (!t) return toast('Couldn’t load that map.');
+    const ratio = whole ? 0.5 : (m.h && m.w ? m.h / m.w : 0.6);
+    openModal(`<h2>🗺 Where are you standing?</h2>
+      ${maps.length > 1 ? `<label>Map</label><select id="skpm">${maps.map(x => `<option value="${x.id}" ${x === m ? 'selected' : ''}>${esc(x.name || 'Map')}${x === wm ? ' (whole world)' : ''}</option>`).join('')}</select>` : ''}
+      ${whole ? `<p class="muted small">Its whole width is a full trip around ${esc(b.name)}: top edge the north pole, bottom edge the south.</p>`
+        : `<p class="muted small">This map shows part of ${esc(b.name)}, so tell Loreforge which latitudes and longitudes its edges sit at (kept with the map).</p>
+        <div class="row" style="gap:6px"><div><label>Top edge °</label><input type="number" id="spt" min="-90" max="90" value="${span.top}"></div><div><label>Bottom edge °</label><input type="number" id="spb" min="-90" max="90" value="${span.bottom}"></div><div><label>Left edge °</label><input type="number" id="spl" min="-180" max="180" value="${span.left}"></div><div><label>Right edge °</label><input type="number" id="spr" min="-180" max="180" value="${span.right}"></div></div>
+        <p class="muted small" style="margin-top:2px">North and east are positive, south and west negative.</p>`}
+      <div class="sk-pick" style="aspect-ratio:${1 / ratio}"><canvas id="skp" width="${t.canvas.width}" height="${t.canvas.height}" style="height:100%"></canvas><div class="sk-pick-dot" id="skpd"></div></div>
+      <p class="small" id="skpv"></p>
+      <div class="modal-actions"><button data-a="no">Cancel</button><button class="primary" data-a="ok">Stand here</button></div>`, md2 => {
+      const cv = md2.querySelector('#skp'), dot = md2.querySelector('#skpd'); cv.getContext('2d').drawImage(t.canvas, 0, 0);
+      const ed = () => whole ? { top: 90, bottom: -90, left: -180, right: 180 } : { top: +md2.querySelector('#spt').value, bottom: +md2.querySelector('#spb').value, left: +md2.querySelector('#spl').value, right: +md2.querySelector('#spr').value };
+      let fx = 0.5, fy = (() => { const e = ed(); return Math.max(0, Math.min(1, (e.top - set.lat) / ((e.top - e.bottom) || 1))); })();
+      const at = () => { const e = ed(); return { lat: Math.round(Math.max(-90, Math.min(90, e.top + (e.bottom - e.top) * fy))), lon: Math.round(e.left + (e.right - e.left) * fx) }; };
+      const show = () => { const p = at(); dot.style.left = fx * 100 + '%'; dot.style.top = fy * 100 + '%'; md2.querySelector('#skpv').textContent = `${Math.abs(p.lat)}° ${p.lat >= 0 ? 'N' : 'S'}, ${Math.abs(p.lon)}° ${p.lon >= 0 ? 'E' : 'W'}`; };
+      show();
+      cv.onclick = e => { const r = cv.getBoundingClientRect(); fx = (e.clientX - r.left) / r.width; fy = (e.clientY - r.top) / r.height; show(); };
+      md2.querySelectorAll('#spt,#spb,#spl,#spr').forEach(x => x.oninput = show);
+      md2.querySelector('#skpm')?.addEventListener('change', e => { closeModal(); mapPick(e.target.value); });
+      md2.querySelector('[data-a=no]').onclick = closeModal;
+      md2.querySelector('[data-a=ok]').onclick = () => { const p = at(); if (!whole) m.latSpan = ed(); set.lat = p.lat; set.lon = p.lon; save(); closeModal(); draw(); toast(`Standing at ${Math.abs(p.lat)}° ${p.lat >= 0 ? 'N' : 'S'}, ${Math.abs(p.lon)}° ${p.lon >= 0 ? 'E' : 'W'}`); };
+    });
+  }
   function obsDialog() {
     openModal(`<h2>📍 A star from an observation</h2>
       <p class="muted small">Someone at <b>${ctx.free ? `a sky pole ${Math.round(set.poleAlt)}° up` : `${Math.abs(Math.round(set.lat))}° ${set.lat >= 0 ? 'N' : 'S'}`}</b> on <b>${esc(dateLabel())}</b>${b.sci.v.locked && !free ? '' : ` at <b>${hrLabel(st.hr)}</b>`} saw a star… (set the latitude, day and time on the page first).</p>
@@ -287,11 +318,12 @@ export function render(main, id, cultureArg) {
     main.querySelector('#sk-sci').onclick = () => scienceDialog(b, () => draw());
     main.querySelectorAll('[data-view]').forEach(x => x.onclick = () => { st.view = x.dataset.view; st.drawFrom = null; draw(); });
     main.querySelectorAll('[data-tool]').forEach(x => x.onclick = () => { st.tool = x.dataset.tool; st.drawFrom = null; if (st.tool === 'draw' && !st.conId) st.conId = cz.constellations.find(k => !cult() || k.cultureId === cult())?.id || ''; if (st.tool === 'draw' && !st.conId) return conDialog(null, d => { if (d) st.conId = d.id; else st.tool = 'select'; draw(); }); draw(); });
-    main.querySelector('#sk-con')?.addEventListener('change', e => { if (e.target.value === '__new') return conDialog(null, d => { if (d) st.conId = d.id; draw(); }); st.conId = e.target.value; st.drawFrom = null; refresh(true); });
+    main.querySelector('#sk-con')?.addEventListener('change', e => { if (e.target.value === '__new') { e.target.value = st.conId || ''; return conDialog(null, d => { if (d) st.conId = d.id; draw(); }); } st.conId = e.target.value; st.drawFrom = null; refresh(true); });
     main.querySelector('#sk-lines').onchange = e => { st.lines = e.target.checked; refresh(true); };
     main.querySelector('#sk-labels').onchange = e => { st.labels = e.target.checked; refresh(true); };
     main.querySelector('#sk-grid').onchange = e => { st.grid = e.target.checked; refresh(true); };
     main.querySelector('#sk-obs').onclick = obsDialog;
+    main.querySelector('#sk-mappick')?.addEventListener('click', () => mapPick());
     main.querySelector('#sk-newcon').onclick = () => conDialog(null, d => { if (d) { st.view = 'chart'; st.tool = 'draw'; st.conId = d.id; } draw(); });
     main.querySelectorAll('[data-con-edit]').forEach(x => x.onclick = () => conDialog(cz.constellations.find(k => k.id === x.dataset.conEdit)));
     main.querySelectorAll('[data-con-draw]').forEach(x => x.onclick = () => { st.view = 'chart'; st.tool = 'draw'; st.conId = x.dataset.conDraw; draw(); });

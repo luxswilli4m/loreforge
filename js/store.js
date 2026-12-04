@@ -151,6 +151,7 @@ export function normalizeWorld(w) {
   if (out.hierV < 4) { tidyPlaces(out); out.hierV = 4; }
   // every star, planet and moon in the star chart gets its own entry
   if (out.hierV < 5) { ensureBodyEntries(out); out.hierV = 5; }
+  try { if (out.calendar?.current && out.calendar.months?.length) out.calendar.current = healDate(out.calendar.current, out.calendar); } catch { /* leave the date as it is */ }
   return out;
 }
 
@@ -256,10 +257,15 @@ export function newEntry(type = 'character', name = 'New entry') {
 }
 
 export function deleteEntry(id) {
-  const w = W();
+  const w = W(), before = w.entries.length, removed = w.entries.find(e => e.id === id);
   w.entries = w.entries.filter(e => e.id !== id);
   w.relations = w.relations.filter(r => r.from !== id && r.to !== id);
-  for (const m of w.maps) for (const p of m.pins) if (p.entryId === id) p.entryId = '';
+  // its pins go too (a pin with its own label stays, as a plain marker); places inside it move up a level
+  const gone = w.entries.length < before ? removed : null;
+  for (const m of w.maps) m.pins = (m.pins || []).filter(p => p.entryId !== id || (p.label && (p.entryId = '', true)));
+  if (gone) for (const e of w.entries) if (e.parentId === id) e.parentId = gone.parentId || '';
+  for (const b of w.cosmos?.bodies || []) if (b.entryId === id) b.entryId = '';
+  for (const s of w.cosmos?.systems || []) if (s.entryId === id) s.entryId = '';
   save();
 }
 
@@ -357,6 +363,13 @@ export function dayIndex(d, cal) {
   let n = daysBeforeYear(cal, +d.year);
   for (let i = 0; i < +d.month; i++) n += monthDays(cal, +d.year, i);
   return n + (+d.day || 1) - 1;
+}
+// a date whose month or day no longer exists (the months were rebuilt): pull it back onto the calendar
+export function healDate(d, cal) {
+  cal = calOf(cal); if (!d || !cal.months?.length) return d;
+  const n = cal.months.length; let m = Math.floor(+d.month); if (!(m >= 0)) m = 0; if (m >= n) m = n - 1;
+  const len = Math.max(1, monthDays(cal, +d.year || 1, m) || +cal.months[m].days || 1), day = Math.max(1, Math.min(len, Math.floor(+d.day) || 1));
+  return m === +d.month && day === +d.day ? d : { ...d, month: m, day };
 }
 export function fromDayIndex(n, cal) {
   cal = calOf(cal);

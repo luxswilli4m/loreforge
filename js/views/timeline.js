@@ -1,15 +1,15 @@
 import { isCelestial, kindOf as kindOfPlace } from '../places.js';
 import { erasFor, eraCovers, eraStartIn, ERA_COLORS } from '../store.js';
-import { W, uid, save, formatDate, dateKey, eraFor, dayIndex, fromDayIndex, monthDays, isLeapYear, daysBeforeYear, yearDays, relabelDates, calendarShapeChanged, yearLength, getEntry, mentionsIn, allCalendars, calOf, convertDate, epochFor, TYPES, flowOf, clockOf, materialDim } from '../store.js';
+import { W, uid, save, formatDate, dateKey, eraFor, dayIndex, fromDayIndex, monthDays, isLeapYear, daysBeforeYear, yearDays, relabelDates, calendarShapeChanged, yearLength, getEntry, mentionsIn, allCalendars, calOf, convertDate, epochFor, TYPES, flowOf, clockOf, materialDim, healDate } from '../store.js';
 import { calendarFlowMaths } from './dimensions.js';
-import { VERSIONS, versionOf, orbitFor, outOfDate } from '../science/calendars.js';
+import { VERSIONS, versionOf, orbitFor, outOfDate, buildVersion } from '../science/calendars.js';
 import { versionDialog } from '../science/versionDialog.js';
 import { weatherOn, bodyForCalendar, seasonAtT } from '../science/climateData.js';
 import { seasonAt } from '../science/climate.js';
 import { skyOn, monthMarks, isMoonFestivalDay, moonsOfCalendar } from '../science/tides.js';
 import { isSkyFestivalDay, SKY_RULES, zodiac } from '../science/sky.js';
 import { seasonsOf } from '../science/climateData.js';
-import { esc, md, openModal, closeModal, confirmDialog, editorHTML, attachEditor, typeColor, toast } from '../util.js';
+import { esc, md, openModal, closeModal, confirmDialog, editorHTML, attachEditor, typeColor, toast, searchDropdown, matchWords } from '../util.js';
 
 export function datePickerHTML(id, d, calendar) {
   const cal = calendar ? calOf(calendar) : W().calendar;
@@ -32,6 +32,7 @@ let tlMode = 'list';      // 'list' | 'chart'
 let calZoom = 'month';    // 'month' | 'year' | 'decade'
 let chartView = null;     // { t0, t1 } visible span of the overview, in years
 let viewCalId = 'main';   // which calendar dates are shown in
+let viewDay = null;       // a day you're looking at (main-calendar terms); never changes the world's date
 const vcal = () => calOf(allCalendars().some(c => c.id === viewCalId) ? viewCalId : 'main');
 const conv = d => d ? convertDate(d, 'main', vcal()) : d;
 export const calLabel = c => c.name || (c.id === 'main' ? 'Main calendar' : 'Calendar') + (c.planetId && getEntry(c.planetId) ? ` · ${getEntry(c.planetId).name}` : '');
@@ -46,7 +47,9 @@ function items() {
 export function render(main) {
   const w = W();
   const cal = w.calendar, vc = vcal();
+  { const h = healDate(cal.current, cal); if (h !== cal.current) { cal.current = h; save({ keepTime: true }); } }
   if (!calView) { const c = conv(cal.current); calView = { year: c.year, month: c.month }; }
+  if (!(calView.month < vcal().months.length)) calView.month = Math.max(0, vcal().months.length - 1);
   const list = items();
   let lastEra;
   const listHTML = list.length ? `<div class="timeline">${list.map(it => {
@@ -74,8 +77,9 @@ export function render(main) {
     <div class="page-head"><h1>Timeline</h1>
       <div class="seg small" id="tlmode"><button data-tm="list" class="${tlMode === 'list' ? 'on' : ''}">☰ List</button><button data-tm="chart" class="${tlMode === 'chart' ? 'on' : ''}">⟷ Overview</button><button data-tm="cosmos" class="${tlMode === 'cosmos' ? 'on' : ''}" title="Every world's calendar side by side">🪐 Cosmos timeline</button></div>
       <label class="row shrink" style="margin:0;gap:6px;color:var(--text)"><input type="checkbox" id="ss" ${showSessions ? 'checked' : ''}> Show sessions</label>
-      <button id="calset">🗓 Calendar settings</button><button class="primary" id="add">＋ Event</button></div>
-    <p class="row" style="gap:10px;align-items:center;flex-wrap:wrap"><span><span class="muted">Today in-world:</span> <b>${esc(formatDate(conv(cal.current), true, vc))}</b>${seasonOf(conv(cal.current), vc) ? ` <span class="tag">${esc(seasonOf(conv(cal.current), vc))}</span>` : ''}</span>${allCalendars().length > 1 ? `<label class="row shrink" style="margin:0;gap:6px"><span class="muted small">Show dates in</span><select id="vcal" style="width:auto">${allCalendars().map(c => `<option value="${c.id}" ${c === vc ? 'selected' : ''}>${esc(calLabel(c))}</option>`).join('')}</select></label>` : ''}${versionSeg(vc)}<span class="tl-bars">${eraSwitch()}${calSwitch()}</span></p>
+      <input id="tl-find" class="page-search" placeholder="🔍 Find an event…"><button id="calset">🗓 Calendar settings</button><button class="primary" id="add">＋ Event</button></div>
+    <p class="row" style="gap:10px;align-items:center;flex-wrap:wrap"><span><span class="muted">Today in-world:</span> <b>${esc(formatDate(conv(cal.current), true, vc))}</b>${seasonOf(conv(cal.current), vc) ? ` <span class="tag">${esc(seasonOf(conv(cal.current), vc))}</span>` : ''}</span>
+      ${viewDay ? `<span class="tl-viewing">👁 Viewing <b>${esc(formatDate(conv(viewDay), true, vc))}</b> <button class="small" id="tl-vd" title="Look at another day">📅</button><button class="small primary" id="tl-present" title="Back to today in-world">⏮ Back to present</button></span>` : `<button class="small" id="tl-vd" title="Look at another day: moves the calendar and the overview there, without changing today in-world">📅 View a day</button>`}${allCalendars().length > 1 ? `<label class="row shrink" style="margin:0;gap:6px"><span class="muted small">Show dates in</span><select id="vcal" style="width:auto">${allCalendars().map(c => `<option value="${c.id}" ${c === vc ? 'selected' : ''}>${esc(calLabel(c))}</option>`).join('')}</select></label>` : ''}${versionSeg(vc)}<span class="tl-bars">${eraSwitch()}${calSwitch()}</span></p>
     ${tlMode === 'cosmos' ? `
       <div class="card tl-chart-card"><div class="tl-chart-tools"><span class="muted small">${esc(calViewLabel())} · click a calendar’s name to see dates in it</span><span style="flex:1"></span>
         <button class="small" id="ct-out">－</button><button class="small" id="ct-in">＋</button><button class="small" id="ct-fit">⤢ Fit</button></div>
@@ -100,6 +104,12 @@ export function render(main) {
   main.querySelector('#era-add')?.addEventListener('click', () => eraDialog(null, main));
   main.querySelectorAll('[data-era-ed]').forEach(b => b.onclick = () => eraDialog(W().eras.find(e => e.id === b.dataset.eraEd), main));
   main.querySelectorAll('[data-ver]').forEach(b => b.onclick = () => versionDialog(vc, () => { calView = null; render(main); }, b.dataset.ver));
+  main.querySelector('#tl-drift')?.addEventListener('click', () => driftDialog(main));
+  main.querySelector('#tl-vd')?.addEventListener('click', () => viewDayDialog(main));
+  // find an event or session: jump the calendar and the overview to its day
+  searchDropdown(main.querySelector('#tl-find'), q => items().map(it => ({ ...it, title: it.ev?.title || it.s?.title || it.s?.name || '', desc: it.ev?.desc || it.s?.notes || '' })).filter(it => matchWords(it.title + ' ' + it.desc, q)).map(it => ({ label: it.title || 'Untitled', icon: it.kind === 'session' ? '🎲' : '⏳', sub: formatDate(conv(it.date), false, vcal()),
+    pick: () => { viewDay = { ...it.date }; const c = conv(it.date); calView = { year: c.year, month: c.month }; calZoom = 'month'; render(main); } })));
+  main.querySelector('#tl-present')?.addEventListener('click', () => { viewDay = null; calView = null; chartView = null; render(main); });
   main.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => eventDialog(w.events.find(e => e.id === b.dataset.edit), main));
   main.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
     if (await confirmDialog('Delete this event?')) { w.events = w.events.filter(e => e.id !== b.dataset.del); save(); render(main); }
@@ -112,7 +122,7 @@ export function render(main) {
 function versionSeg(cal) {
   const cur = versionOf(cal), o = orbitFor(cal);
   if (o.why && cur === 'yours') return '';
-  return `<span class="seg small shrink tl-ver" title="Count the days your way, kept in step with the orbit, or as the orbit says">${Object.entries(VERSIONS).map(([k, l]) => `<button data-ver="${k}" class="${cur === k ? 'on' : ''}">${l}</button>`).join('')}</span>${outOfDate(cal) ? '<span class="sci-warn small" title="The orbit changed since this version was built">⚠ orbit changed</span>' : ''}`;
+  return `<span class="seg small shrink tl-ver" title="Count the days your way, kept in step with the orbit, or as the orbit says">${Object.entries(VERSIONS).map(([k, l]) => `<button data-ver="${k}" class="${cur === k ? 'on' : ''}">${l}</button>`).join('')}</span>${outOfDate(cal) ? '<button class="sci-warn small tl-drift" id="tl-drift" title="See what changed and fix it">⚠ orbit changed</button>' : ''}`;
 }
 
 // ---------- eras: their own layer over every calendar ----------
@@ -229,6 +239,7 @@ function drawCal(main) {
     const noted = d => !!W().dayNotes[keyOf(at(d))]?.text;
     const yearlyOn = d => yearlyFor(at(d));
     const today = +cur.year === +calView.year && +cur.month === +calView.month ? +cur.day : -1;
+    const vd = viewDay && conv(viewDay), viewing = vd && +vd.year === +calView.year && +vd.month === +calView.month ? +vd.day : -1;
     const len = monthDays(cal, calView.year, calView.month);
     const moonMk = (() => { try { return monthMarks(cal, calView.year, calView.month, len); } catch { return {}; } })();
     box.innerHTML = nav(`${month?.name || ''} · ${yearLabel(calView.year)}`, month?.inter ? (len ? `${len} day${len === 1 ? '' : 's'} between the months` : 'only in leap years') : isLeapYear(cal, calView.year) && cal.leap && +cal.leap.month === +calView.month ? 'leap year: +' + (len - (+month.days || 0)) + ' day' : '') + `
@@ -236,7 +247,7 @@ function drawCal(main) {
       ${cal.weekdays.map(d => `<div class="head">${esc(d.slice(0, 2))}</div>`).join('')}
       ${'<div style="background:transparent"></div>'.repeat(offset)}
       ${Array.from({ length: monthDays(cal, calView.year, calView.month) }, (_, i) => i + 1).map(d => { const y = yearlyOn(d), n = noted(d);
-        return `<div class="cal-day ${marks.has(d) ? 'has' : ''} ${d === today ? 'today' : ''} ${dayPopFor && +dayPopFor.year === +calView.year && +dayPopFor.month === +calView.month && +dayPopFor.day === d ? 'picked' : ''}" data-d="${d}" ${y.length ? `style="--yc:${y[0].color || 'var(--accent-2, #c9a0ff)'}"` : ''}
+        return `<div class="cal-day ${marks.has(d) ? 'has' : ''} ${d === today ? 'today' : ''} ${d === viewing ? 'viewing' : ''} ${dayPopFor && +dayPopFor.year === +calView.year && +dayPopFor.month === +calView.month && +dayPopFor.day === d ? 'picked' : ''}" data-d="${d}" ${y.length ? `style="--yc:${y[0].color || 'var(--accent-2, #c9a0ff)'}"` : ''}
           title="${esc([marks.has(d) ? 'Has events' : '', n ? 'Has notes' : '', ...y.map(x => x.title)].filter(Boolean).join(' · ') || 'Click for this day')}">${d}${n ? '<i class="cd-note"></i>' : ''}${moonMk[d] ? `<i class="cd-moon">${moonMk[d]}</i>` : ''}${y.length ? '<i class="cd-year"></i>' : ''}</div>`; }).join('')}
     </div>`;
   } else if (calZoom === 'year') {
@@ -278,6 +289,7 @@ function drawChart(main, list) {
   const pad = (hi - lo) * 0.06;
   const fit = () => { chartView = { t0: lo - pad, t1: hi + pad }; };
   if (!chartView) fit();
+  if (viewDay && chartView.jump !== dateKey(viewDay)) { const v = tOf(viewDay), half = (chartView.t1 - chartView.t0) / 2; chartView = { t0: v - half, t1: v + half, jump: dateKey(viewDay) }; }
   let hover = null, boxes = [], mouseX = null, drag = null;
 
   function niceStep(span, px) {
@@ -317,6 +329,7 @@ function drawChart(main, list) {
     const xn = X(now);
     c.strokeStyle = accent; c.setLineDash([4, 4]); c.beginPath(); c.moveTo(xn, 30); c.lineTo(xn, H2); c.stroke(); c.setLineDash([]);
     c.fillStyle = accent; c.font = '600 11px Inter, sans-serif'; c.fillText('Today', xn, H2 - 6);
+    if (viewDay) { const xv = X(tOf(viewDay)); c.strokeStyle = '#7fc8ff'; c.lineWidth = 2; c.beginPath(); c.moveTo(xv, 30); c.lineTo(xv, H2); c.stroke(); c.lineWidth = 1; c.fillStyle = '#7fc8ff'; c.fillText('Viewing', xv, 42); }
     // events above the axis in lanes, sessions below
     boxes = [];
     const lanesUp = [], lanesDown = [];
@@ -755,4 +768,50 @@ function yearlyDialog(y, d, done) {
       closeModal(); done();
     });
   }, { back: { label: formatDate(d, true, vcal()), fn: done } });
+}
+
+
+// ---------- look at another day (the world's own date stays put) ----------
+function viewDayDialog(main) {
+  const vc = vcal(), d0 = conv(viewDay || W().calendar.current);
+  openModal(`<h2>📅 View a day</h2><p class="muted small">Moves the calendar and the overview to that day, in ${esc(calLabel(vc))}. Today in-world stays ${esc(formatDate(conv(W().calendar.current), false, vc))}.</p>
+    <div class="row" style="gap:8px"><div><label>Day</label><input type="number" id="vd-d" min="1" value="${d0.day}"></div><div style="flex:2"><label>Month</label><select id="vd-m">${vc.months.map((m, i) => `<option value="${i}" ${i === +d0.month ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></div><div><label>Year</label><input type="number" id="vd-y" value="${d0.year}"></div></div>
+    <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap">${[[-365, '−1 year'], [-30, '−30 days'], [-7, '−7 days'], [-1, '−1 day'], [1, '+1 day'], [7, '+7 days'], [30, '+30 days'], [365, '+1 year']].map(([n, l]) => `<button class="small" data-jump="${n}">${l}</button>`).join('')}</div>
+    <div class="modal-actions"><button data-a="no">Cancel</button><button class="primary" data-a="ok">View it</button></div>`, m => {
+    const read = () => healDate({ year: +m.querySelector('#vd-y').value || 1, month: +m.querySelector('#vd-m').value, day: +m.querySelector('#vd-d').value || 1 }, vc);
+    m.querySelectorAll('[data-jump]').forEach(b => b.onclick = () => { const d = fromDayIndex(dayIndex(read(), vc) + +b.dataset.jump, vc); m.querySelector('#vd-y').value = d.year; m.querySelector('#vd-m').value = d.month; m.querySelector('#vd-d').value = d.day; });
+    m.querySelector('[data-a=no]').onclick = closeModal;
+    m.querySelector('[data-a=ok]').onclick = () => { const d = read(); viewDay = convertDate(d, vc, 'main'); calView = { year: d.year, month: d.month }; calZoom = 'month'; closeModal(); render(main); };
+  });
+}
+
+// ---------- “orbit changed”: what's different, and where to go about it ----------
+function driftDialog(main) {
+  const w = W(), stale = allCalendars().filter(c => outOfDate(c));
+  const block = cal => {
+    const o = orbitFor(cal), b = o.body, ver = versionOf(cal), now = buildVersion(cal, ver, o), was = cal.months;
+    const rows = [];
+    const yWas = was.reduce((a, m) => a + (+m.days || 0), 0), yNow = now.months.reduce((a, m) => a + (+m.days || 0), 0);
+    rows.push(`<li>Year: was <b>${(+cal.versionYear).toFixed(3)}</b> of its days when this version was built, now <b>${o.year.toFixed(3)}</b> (${o.year > cal.versionYear ? '+' : ''}${(o.year - cal.versionYear).toFixed(3)}).</li>`);
+    if (yWas !== yNow) rows.push(`<li>Months would hold <b>${yNow}</b> days a year instead of ${yWas}.</li>`);
+    const names = new Set([...was.map(m => m.name), ...now.months.map(m => m.name)]);
+    for (const n of names) { const a = was.find(m => m.name === n), z = now.months.find(m => m.name === n);
+      if (!a) rows.push(`<li>New month: <b>${esc(n)}</b> (${z.days} days)</li>`); else if (!z) rows.push(`<li>Month gone: <b>${esc(n)}</b></li>`); else if (+a.days !== +z.days) rows.push(`<li><b>${esc(n)}</b>: ${a.days} → ${z.days} days</li>`); }
+    const lw = cal.leap ? `${cal.leap.k} every ${cal.leap.n} years` : 'none', ln = now.leap ? `${now.leap.k} every ${now.leap.n} years` : 'none';
+    if (lw !== ln) rows.push(`<li>Leap days: ${lw} → ${ln}</li>`);
+    const cur = cal === w.calendar ? healDate(cal.current, cal) : null;
+    if (cur && (+cal.current.month >= was.length)) rows.push(`<li class="sci-warn">Today’s date pointed at a month that no longer exists; it’s been moved to ${esc(formatDate(cur, false, cal))}.</li>`);
+    for (const n of now.notes || []) rows.push(`<li class="muted">${esc(n)}</li>`);
+    return `<section class="drift-cal"><h3 style="margin:8px 0 4px">${esc(calLabel(cal))} <span class="muted small">(${esc(VERSIONS[ver])} version)</span></h3>
+      <p class="small" style="margin:0 0 4px">Why: ${b ? `<a href="#/climate/${b.id}" data-go>${esc(b.name)}</a>’s orbit or day changed` : 'its planet changed'}. ${b ? `<a href="#/cosmos" data-go>See it in the Cosmos</a> · <a href="#/climate/${b.id}" data-go>Orbit & climate</a>${b.entryId ? ` · <a href="#/entry/${b.entryId}" data-go>Its encyclopaedia page</a>` : ''}` : ''}</p>
+      <ul class="small" style="margin:4px 0 8px 18px">${rows.join('')}</ul>
+      <div class="row" style="gap:6px"><button class="small primary" data-rebuild="${esc(cal.id || 'main')}">🔄 Rebuild it from the new orbit</button><button class="small" data-keep="${esc(cal.id || 'main')}">Keep the old months (stop warning)</button></div></section>`;
+  };
+  openModal(`<h2>⚠ The orbit changed</h2><p class="muted small">These calendars were built from an orbit that has since changed. Events and dates keep the same moment when you rebuild.</p>${stale.length ? stale.map(block).join('') : '<p>Everything is up to date now.</p>'}
+    <div class="modal-actions"><button data-a="no">Close</button></div>`, m => {
+    m.querySelector('[data-a=no]').onclick = closeModal;
+    m.querySelectorAll('[data-go]').forEach(a => a.addEventListener('click', closeModal));
+    m.querySelectorAll('[data-rebuild]').forEach(b => b.onclick = () => { const cal = allCalendars().find(c => (c.id || 'main') === b.dataset.rebuild); closeModal(); if (cal) versionDialog(cal, () => { calView = null; render(main); }, versionOf(cal)); });
+    m.querySelectorAll('[data-keep]').forEach(b => b.onclick = () => { const cal = allCalendars().find(c => (c.id || 'main') === b.dataset.keep); if (cal) { cal.versionYear = orbitFor(cal).year; save(); } closeModal(); render(main); toast('Kept the months as they are'); });
+  });
 }

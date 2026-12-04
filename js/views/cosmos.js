@@ -1,11 +1,13 @@
 // Cosmos: a spinnable 3D star chart of worlds, moons, stars and planes, with portals between them.
 // Bodies can open their maps; everything lives in world.cosmos = { bodies: [], links: [] }.
-import { W, uid, save, getMap, getEntry, newEntry, TYPES, ensureDimensions, dimsOf, materialDim } from '../store.js';
+import { W, uid, save, getMap, getEntry, newEntry, TYPES, ensureDimensions, dimsOf, materialDim, calOf, dayIndex, fromDayIndex, flowOf, formatDate, allCalendars } from '../store.js';
+import { yearFromDistance } from '../science/engine.js';
 import { clockDialog } from './dimensions.js';
-import { esc, md, openModal, closeModal, confirmDialog, editorHTML, attachEditor, typeColor, toast, contextMenu, closeContextMenu, go } from '../util.js';
+import { esc, md, openModal, closeModal, confirmDialog, editorHTML, attachEditor, typeColor, toast, contextMenu, closeContextMenu, go, searchDropdown, matchWords } from '../util.js';
 import * as A from '../assets.js';
 import { ensureCosmosRoots, ensureSystemEntries, ensureBodyEntries, separatePlanes, makePlace, linkBodyMaps, kindOf as placeKind } from '../places.js';
 import { deleteEntry } from '../store.js';
+import { deleteBody, descendants } from '../cleanup.js';
 import { parentOf } from '../hierarchy.js';
 import { continentName, realmBase } from '../gen/names.js';
 import { rng } from '../gen/core.js';
@@ -74,8 +76,40 @@ export function render(main) {
     const mA = starStats(A).mass || 1, mB = starStats(B).mass || 1, heavy = mA >= mB ? A : B, light = heavy === A ? B : A;
     return { heavy, light, mH: Math.max(mA, mB), mL: Math.min(mA, mB), gapU: Math.max(16, (+pr.sepAU || 0.2) * unitsPerAU(sy)) };
   }
-  const lightPos = (pi, t) => { const a = t * 0.35 + (pi.light.id.charCodeAt(0) % 7); return [pi.heavy.x + Math.cos(a) * pi.gapU, pi.heavy.y, pi.heavy.z + Math.sin(a) * pi.gapU]; };
-  const P = b => { if (cur !== 'all') { if (b.kind === 'star') { const pi = pairInfo(sysOf(b.systemId)); if (pi && pi.light === b) return lightPos(pi, tNow); } return [b.x, b.y, b.z]; } const [sx, sy_, sz] = SY(sysOf(b.systemId)); return [sx + b.x * U, sy_ + b.y * U, sz + b.z * U]; };
+  // ---------- time: everything orbits at its true period, on a viewing date that never changes the world's own date ----------
+  // The viewing date is kept as Material Plane hours since year 1 (the same spine convertDate uses), so every calendar,
+  // in any dimension, can be read off it. Where things are drawn in the editor is where they are "now" (the world's date).
+  const hrsOf = cal => +cal?.hoursPerDay > 0 ? +cal.hoursPerDay : 24;
+  const vhOf = (d, cal) => { cal = calOf(cal); return dayIndex(d, cal) * hrsOf(cal) * flowOf(cal) + (+cal.epoch || 0); };
+  const nowVH = () => vhOf(w.calendar.current, w.calendar);
+  const readAt = (vh, cal) => { cal = calOf(cal); const per = hrsOf(cal) * flowOf(cal), x = (vh - (+cal.epoch || 0)) / per + 1e-9, n = Math.floor(x); return { date: fromDayIndex(n, cal), hour: (x - n) * hrsOf(cal), hours: hrsOf(cal) }; };
+  const SPEEDS_T = [[1, '1 hour'], [6, '6 hours'], [24, '1 day'], [168, '1 week'], [720, '1 month'], [8766, '1 year'], [87660, '10 years']];
+  const TV = { vh: nowVH(), speed: (() => { const v = +localStorage.getItem('lf-cz-speed'); return SPEEDS_T.some(s => s[0] === Math.abs(v)) ? v : 24; })(), playing: localStorage.getItem('lf-cz-play') !== '0' };
+  const daysOn = () => (TV.vh - nowVH()) / 24; // Earth days from "now" to the viewing date
+  const TAU = Math.PI * 2, hash = s => [...String(s)].reduce((a, ch) => a + ch.charCodeAt(0), 0);
+  const upaCache = new Map(); const upa = sy => { if (!upaCache.has(sy?.id)) upaCache.set(sy?.id, sy ? unitsPerAU(sy) : 60); return upaCache.get(sy?.id); };
+  // how long a body takes to go round what it orbits, in Earth days: the science values if set, else worked out from the drawing
+  function periodOf(b, host) {
+    const v = b.sci?.v || {}, d = Math.hypot(b.x - host.x, b.y - host.y, b.z - host.z);
+    if (host.kind === 'star' || host.kind === 'blackhole') { if (+v.yearEarthDays > 0) return +v.yearEarthDays; return yearFromDistance(Math.max(0.01, d / upa(sysOf(b.systemId))), host.kind === 'star' ? starStats(host).mass || 1 : 5); }
+    if (+v.periodDays > 0) return +v.periodDays;
+    return 27.3 * Math.pow(Math.max(d, 4) / 30, 1.5);
+  }
+  const pairPeriod = pi => yearFromDistance(Math.max(0.005, +sysOf(pi.heavy.systemId)?.pair?.sepAU || 0.2), pi.mH + pi.mL);
+  let live = new Map();
+  // where a body is on the viewing date, in its own system's coordinates
+  function liveOf(b, depth = 0) {
+    if (live.has(b.id)) return live.get(b.id);
+    let pos = [b.x, b.y, b.z];
+    const pi = b.kind === 'star' ? pairInfo(sysOf(b.systemId)) : null, host = depth < 6 && !(pi && pi.light === b) ? orbitHostOf(b) : null;
+    if (pi && pi.light === b) { const h = liveOf(pi.heavy, depth + 1), a = (hash(b.id) % 7) + TAU * daysOn() / pairPeriod(pi); pos = [h[0] + Math.cos(a) * pi.gapU, h[1], h[2] + Math.sin(a) * pi.gapU]; }
+    else if (host && host.kind !== 'plane' && host.kind !== 'demiplane') {
+      const h = liveOf(host, depth + 1), rx = b.x - host.x, rz = b.z - host.z, a = TAU * daysOn() / Math.max(0.01, periodOf(b, host)), ca = Math.cos(a), sa = Math.sin(a);
+      pos = [h[0] + rx * ca - rz * sa, h[1] + (b.y - host.y), h[2] + rx * sa + rz * ca];
+    }
+    live.set(b.id, pos); return pos;
+  }
+  const P = b => { const p = liveOf(b); if (cur !== 'all') return p; const [sx, sy_, sz] = SY(sysOf(b.systemId)); return [sx + p[0] * U, sy_ + p[1] * U, sz + p[2] * U]; };
   const byName = () => [...cz.systems].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
   const sysBar = () => `<div class="cz-systems" id="sysbar">
       <button data-sys="all" class="${cur === 'all' ? 'on' : ''}" title="Every star system and plane at once">🌌 Whole cosmos</button>
@@ -83,14 +117,14 @@ export function render(main) {
         <div class="sys-drop hidden" id="sysdrop"><input id="sysq" placeholder="🔍 Search ${cz.systems.length} star system${cz.systems.length === 1 ? '' : 's'} and planes…" autocomplete="off"><div class="sys-list" id="syslist"></div></div></div>` : ''}
       <button id="cz-addsys" title="A new star system, with its own star and worlds">＋ Star system</button><button id="cz-addplane" title="A plane or dimension of its own: the Feywild, the Shadowfell, a demiplane…">＋ Plane</button></div>`;
   main.innerHTML = `
-    <div class="page-head">${backTo ? `<a class="btn" id="cz-back" href="${esc(backTo)}" title="Back to the Dimension view">← Dimensions</a>` : ''}<h1>Cosmos</h1>${sysBar()}<span style="flex:1"></span>
+    <div class="page-head">${backTo ? `<a class="btn" id="cz-back" href="${esc(backTo)}" title="Back to the Dimension view">← Dimensions</a>` : ''}<h1>Cosmos</h1>${sysBar()}<input id="cz-find" class="page-search" placeholder="🔍 Find a star, world, moon…"><span style="flex:1"></span>
       ${cur === 'all' ? `<div class="seg small shrink" style="width:auto" title="Where the star systems sit"><button data-lay="art" class="${cz.layout !== 'sci' ? 'on' : ''}" title="Where you placed them">🎨 Artistic</button><button data-lay="sci" class="${cz.layout === 'sci' ? 'on' : ''}" title="At their true distances in light-years">🔬 True distances</button></div>
         <label class="row shrink" style="margin:0;gap:4px;font-weight:400" title="Dashed lines with the light-years between nearby systems"><input type="checkbox" id="cz-ly" ${cz.showLy ? 'checked' : ''} style="width:auto"> ly</label><button id="cz-dist" title="Set the distances between star systems">📐 Distances</button>` : ''}
       <button id="cz-measure" title="Click two things to measure between them">📏 Measure</button><button id="cz-clock" title="Each dimension’s minutes, hours, days and years, and how fast time runs there">🕰 Standard clock</button>
       <a class="btn" href="#/dimensions" title="Every dimension as slices of a cylinder or a wheel">🛢 Dimensions</a><label class="row shrink" style="margin:0;gap:4px;font-weight:400" title="Name each dimension in the whole-cosmos view"><input type="checkbox" id="cz-dimnames" ${cz.showDimNames !== false ? 'checked' : ''} style="width:auto"> Dimension names</label>
       <button id="cz-spin">${cam.spin ? '⏸ Pause' : '▶ Spin'}</button><button id="cz-link">＋ Connection</button><button class="primary" id="cz-add" title="A star, planet, moon, comet, station… in the system on screen">＋ Celestial body</button></div>
     <div class="cosmos-shell">
-      <div class="cosmos-stage" id="stage"><canvas></canvas><div class="tl-tip hidden" id="tip"></div>
+      <div class="cosmos-stage" id="stage"><canvas></canvas><div class="cz-clock" id="czclock"></div><div class="tl-tip hidden" id="tip"></div>
         <div class="cz-hint-bar">Drag to turn · middle-drag to pan · scroll to zoom · right-click for options · Shift-drag a selected body to move it · double-click to focus</div>
         ${vis().length || cur === 'all' && cz.bodies.length ? '' : `<div class="cosmos-empty"><div class="big">🌌</div><p>Chart the worlds, moons, stars and planes of your setting, and the portals between them.</p>
           <div class="row" style="justify-content:center;gap:8px"><button class="primary" id="cz-example">✨ Start with an example cosmos</button><button id="cz-add2">＋ Add a world</button></div></div>`}
@@ -133,7 +167,7 @@ export function render(main) {
     const Wd = stage.clientWidth, Hd = stage.clientHeight, dpr = devicePixelRatio || 1;
     if (cv.width !== Math.round(Wd * dpr) || cv.height !== Math.round(Hd * dpr)) { cv.width = Math.round(Wd * dpr); cv.height = Math.round(Hd * dpr); cv.style.width = Wd + 'px'; cv.style.height = Hd + 'px'; }
     const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.lineJoin = 'round';
-    const time = (now - t0) / 1000; tNow = time;
+    const time = (now - t0) / 1000; tNow = time; live = new Map(); upaCache.clear();
     c.drawImage(spaceBg(Wd, Hd), 0, 0);
     for (const [x, y, z, sz, tw] of stars) {
       const p = project(x + cam.tx, y + cam.ty, z + cam.tz, Wd, Hd); if (!p) continue;
@@ -237,8 +271,11 @@ export function render(main) {
       for (let k = 0; k <= 48; k++) { const a = k / 48 * Math.PI * 2, q = project(cx0 + Math.cos(a) * rr, cy0, cz0 + Math.sin(a) * rr, Wd, Hd); if (q) ring.push(q); }
       c.beginPath(); ring.forEach((q, k) => k ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y)); c.strokeStyle = '#ffd27a'; c.globalAlpha = 0.45; c.lineWidth = 1; c.setLineDash([4, 4]); c.stroke(); c.setLineDash([]); c.globalAlpha = 1;
     }
-    // bodies, far to near
+    // bodies, far to near. Star glows go down first, blended, so a star passing behind another fades smoothly
     const order = [...proj.values()].sort((a, b) => a.depth - b.depth);
+    c.save(); c.globalCompositeOperation = 'lighter';
+    for (const p of order) if (p.b.kind === 'star') { const col = p.b.color || '#9aa4b8', g = c.createRadialGradient(p.x, p.y, p.r * 0.2, p.x, p.y, p.r * 3.2); g.addColorStop(0, col + 'aa'); g.addColorStop(0.3, col + '55'); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.beginPath(); c.arc(p.x, p.y, p.r * 3.2, 0, Math.PI * 2); c.fill(); }
+    c.restore();
     for (const p of order) drawBody(c, p, time);
     // labels for selected and hovered
     c.textAlign = 'center'; c.font = '600 13px Inter, sans-serif';
@@ -303,8 +340,7 @@ export function render(main) {
     const sel = selected?.kind === 'body' && selected.id === b.id, hov = hover?.body === b;
     c.save();
     if (b.kind === 'star') {
-      const g = c.createRadialGradient(x, y, r * 0.2, x, y, r * 3.2); g.addColorStop(0, col); g.addColorStop(0.3, col + '88'); g.addColorStop(1, 'rgba(0,0,0,0)');
-      c.fillStyle = g; c.beginPath(); c.arc(x, y, r * 3.2, 0, Math.PI * 2); c.fill();
+      // (its glow was drawn already, with every other star's)
       const g2 = c.createRadialGradient(x, y, 0, x, y, r); g2.addColorStop(0, '#fffbe8'); g2.addColorStop(0.6, col); g2.addColorStop(1, col + 'cc');
       c.fillStyle = g2; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
     } else if (b.kind === 'plane' || b.kind === 'demiplane') {
@@ -372,19 +408,75 @@ export function render(main) {
 
   // Spinning: the cosmos (and its twinkling, turning bodies) animates at about 30 frames a second.
   // Paused: time stands still and it only redraws when you move the camera, hover or click.
-  let animT = 0, lastNow = 0, lastDraw = 0, lastKey = '', poke = 0, measure = null;
+  let animT = 0, lastNow = 0, lastDraw = 0, lastKey = '', poke = 0, measure = null, lastClock = 0;
   ['pointermove', 'pointerdown', 'pointerup', 'wheel', 'dblclick', 'contextmenu'].forEach(ev => stage.addEventListener(ev, () => { poke++; }, { passive: true }));
   window.addEventListener('keyup', () => { poke++; });
   function loop(now) {
     if (!document.body.contains(cv)) return;
     const dt = lastNow ? Math.min(100, now - lastNow) : 0; lastNow = now;
     if (cam.spin && !drag) { cam.yaw += 0.0015 * dt / 16.7; animT += dt; }
+    if (TV.playing && !drag?.body) { TV.vh += TV.speed * dt / 1000; animT += dt; }
+    if (now - lastClock > 250) { drawClock(); lastClock = now; }
     // ease the camera towards its focus point
     if (cam.focus) { const f = cam.focus; cam.tx += (f[0] - cam.tx) * 0.08; cam.ty += (f[1] - cam.ty) * 0.08; cam.tz += (f[2] - cam.tz) * 0.08; if (Math.hypot(f[0] - cam.tx, f[1] - cam.ty, f[2] - cam.tz) < 0.3) cam.focus = null; }
     const key = `${cam.yaw}|${cam.pitch}|${cam.dist}|${cam.tx}|${cam.ty}|${cam.tz}|${cur}|${stage.clientWidth}|${stage.clientHeight}|${poke}|${cz.bodies.length}`;
-    if (cam.spin ? now - lastDraw >= 32 : key !== lastKey) { draw(animT + t0); lastDraw = now; lastKey = key; }
+    if (cam.spin || TV.playing ? now - lastDraw >= 32 : key !== lastKey) { draw(animT + t0); lastDraw = now; lastKey = key; }
     raf = requestAnimationFrame(loop);
   }
+
+  // ---------- the date reader: the viewing date in the universal calendar, or the selected world's, plus extra timers ----------
+  const clockEl = main.querySelector('#czclock'), TK = 'lf-cz-timers-' + w.id;
+  let timers = (() => { try { return JSON.parse(localStorage.getItem(TK) || '[]'); } catch { return []; } })(), clockHTML = '', clockOpen = localStorage.getItem('lf-cz-clock') !== 'min';
+  const calName = cal => { const ent = cal.planetId && getEntry(cal.planetId); return ent ? `${ent.name}` : cal.name || 'Calendar'; };
+  const clockOfCal = cal => { const r = readAt(TV.vh, cal), h = Math.floor(r.hour), m = Math.floor((r.hour - h) * 60); return `${esc(formatDate(r.date, false, cal))} <span class="muted">· ${h}:${String(m).padStart(2, '0')}</span>`; };
+  const selCal = () => { const b = selected?.kind === 'body' && cz.bodies.find(x => x.id === selected.id); return b?.entryId ? worldCalendar(w, b.entryId) : null; };
+  const speedLabel = () => `${TV.speed < 0 ? '◀ ' : ''}${SPEEDS_T.find(x => x[0] === Math.abs(TV.speed))?.[1] || ''} a second`;
+  function drawClock() {
+    if (!clockEl) return;
+    const cal = selCal() || w.calendar, selB = selected?.kind === 'body' && cz.bodies.find(x => x.id === selected.id), mainLabel = selCal() ? `🪐 ${esc(calName(cal))}` : `🌐 ${esc(w.calendar.name || 'Universal')}${selB ? ` <span class="muted small" title="Give it a calendar in the Timeline to read its own days">(${esc(selB.name)} has no calendar of its own)</span>` : ''}`, off = Math.abs(TV.vh - nowVH()) > 0.5;
+    const html = !clockOpen ? `<button class="cz-ck-mini" data-ck="open" title="Show the date reader">🕰 ${clockOfCal(cal)}</button>` : `<div class="cz-ck-top"><b>${mainLabel}</b><span style="flex:1"></span><button class="icon small" data-ck="min" title="Shrink">▾</button></div>
+      <div class="cz-ck-date">${clockOfCal(cal)}</div>
+      <div class="cz-ck-ctl"><button class="small" data-ck="now" title="Back to the world’s date"${off ? '' : ' disabled'}>⏮ Today</button><button class="small" data-ck="rev" title="Run backwards">${TV.speed < 0 ? '▶' : '◀'}</button><button class="small" data-ck="slow" title="Slower">−</button><button class="small primary" data-ck="play" title="${TV.playing ? 'Pause' : 'Play'}">${TV.playing ? '⏸' : '▶'}</button><button class="small" data-ck="fast" title="Faster">＋</button><span class="small muted">${speedLabel()}</span><span style="flex:1"></span><button class="small" data-ck="goto" title="Jump to a date">📅</button></div>
+      ${timers.map(id => { const c2 = allCalendars().find(x => x.id === id); return c2 ? `<div class="cz-ck-timer"><span>${c2.planetId ? '🪐' : '📅'} ${esc(calName(c2))}</span><span>${clockOfCal(c2)}</span><button class="icon small" data-rm="${esc(id)}" title="Remove">✕</button></div>` : ''; }).join('')}
+      <div class="cz-ck-foot"><button class="small" data-ck="add">＋ Timer</button><span class="muted small">${off ? 'Viewing only: the world’s date stays ' + esc(formatDate(w.calendar.current)) : 'Today in your world'}</span></div>`;
+    if (html !== clockHTML) { clockEl.innerHTML = html; clockHTML = html; clockEl.classList.toggle('min', !clockOpen); }
+  }
+  clockEl.addEventListener('click', e => {
+    const rm = e.target.closest('[data-rm]')?.dataset.rm; if (rm) { timers = timers.filter(x => x !== rm); localStorage.setItem(TK, JSON.stringify(timers)); drawClock(); return; }
+    const a = e.target.closest('[data-ck]')?.dataset.ck; if (!a) return;
+    const i = SPEEDS_T.findIndex(x => x[0] === Math.abs(TV.speed)), sgnS = TV.speed < 0 ? -1 : 1, keepS = () => { try { localStorage.setItem('lf-cz-speed', TV.speed); localStorage.setItem('lf-cz-play', TV.playing ? '1' : '0'); } catch { /* storage unavailable */ } };
+    if (a === 'play') TV.playing = !TV.playing;
+    if (a === 'now') { TV.vh = nowVH(); }
+    if (a === 'rev') TV.speed = -TV.speed;
+    if (a === 'slow') TV.speed = sgnS * SPEEDS_T[Math.max(0, i - 1)][0];
+    if (a === 'fast') TV.speed = sgnS * SPEEDS_T[Math.min(SPEEDS_T.length - 1, i + 1)][0];
+    if (a === 'min' || a === 'open') { clockOpen = a === 'open'; localStorage.setItem('lf-cz-clock', clockOpen ? 'open' : 'min'); }
+    if (a === 'add') {
+      const cals = allCalendars().filter(c2 => !timers.includes(c2.id));
+      if (!cals.length) return toast('Every calendar already has a timer. Make more calendars in the Timeline, or on a world’s Calendar.');
+      contextMenu(e.clientX, e.clientY, [{ header: 'Add a timer for…' }, ...cals.map(c2 => ({ label: calName(c2) + (c2.planetId ? '' : ` (${c2.name})`), icon: c2.planetId ? '🪐' : '📅', action: () => { timers.push(c2.id); localStorage.setItem(TK, JSON.stringify(timers)); drawClock(); } }))]);
+      return;
+    }
+    if (a === 'goto') {
+      const cal = selCal() || w.calendar, r = readAt(TV.vh, cal);
+      openModal(`<h2>📅 Show the cosmos on…</h2><p class="muted small">In ${esc(calName(cal))}’s calendar. This only moves the view: your world’s date stays ${esc(formatDate(w.calendar.current))}.</p>
+        <div class="row" style="gap:8px"><div><label>Day</label><input type="number" id="gd" min="1" value="${r.date.day}"></div><div style="flex:2"><label>Month</label><select id="gm">${cal.months.map((mo, k) => `<option value="${k}" ${k === +r.date.month ? 'selected' : ''}>${esc(mo.name)}</option>`).join('')}</select></div><div><label>Year</label><input type="number" id="gy" value="${r.date.year}"></div></div>
+        <div class="modal-actions"><button data-a="no">Cancel</button><button class="primary" data-a="ok">Go</button></div>`, m => {
+        m.querySelector('[data-a=no]').onclick = closeModal;
+        m.querySelector('[data-a=ok]').onclick = () => { TV.vh = vhOf({ year: +m.querySelector('#gy').value, month: +m.querySelector('#gm').value, day: Math.max(1, +m.querySelector('#gd').value || 1) }, cal); TV.playing = false; closeModal(); drawClock(); poke++; };
+      });
+      return;
+    }
+    keepS(); drawClock(); poke++;
+  });
+  drawClock();
+
+  // ---------- find a body ----------
+  { const fi = main.querySelector('#cz-find'); if (fi) searchDropdown(fi, q => [
+    ...cz.bodies.filter(b => matchWords(b.name, q)).map(b => ({ label: b.name, icon: b.kind === 'star' ? '⭐' : b.kind === 'blackhole' ? '🕳️' : isMoonBody(b) ? '🌙' : '🪐', sub: `${b.kind}${sysOf(b.systemId)?.name ? ' · ' + sysOf(b.systemId).name : ''}`,
+      pick: () => { if (cur !== b.systemId) switchTo(b.systemId); selected = { kind: 'body', id: b.id }; cam.focus = [b.x, b.y, b.z]; cam.dist = Math.max(120, Math.min(cam.dist, 260)); drawSide(); poke++; } })),
+    ...(cz.systems || []).filter(s => matchWords(s.name, q)).map(s => ({ label: s.name, icon: '✨', sub: 'star system', pick: () => switchTo(s.id) })),
+  ]); }
 
   // ---------- picking ----------
   function pick(mx, my) {
@@ -407,6 +499,7 @@ export function render(main) {
     if (e.button === 1) { e.preventDefault(); drag = { x: mx, y: my, pan: true, last: [mx, my], moved: true }; cam.focus = null; cv.style.cursor = 'grabbing'; return; }
     const h = pick(mx, my);
     const movable = cur !== 'all' && e.shiftKey && h?.body && selected?.kind === 'body' && selected.id === h.body.id;
+    if (movable && Math.abs(TV.vh - nowVH()) > 1e-6) { TV.vh = nowVH(); TV.playing = false; drawClock(); toast('Back to today’s positions to move it (bodies are placed where they are on the world’s date)'); }
     drag = { x: mx, y: my, yaw: cam.yaw, pitch: cam.pitch, moved: false, body: movable ? h.body : null, last: [mx, my] };
   });
   cv.addEventListener('pointermove', e => {
@@ -496,19 +589,26 @@ export function render(main) {
   // removing a body asks what happens to its Encyclopaedia entry
   function removeBody(b) {
     const ent = getEntry(b.entryId), shared = ent && (cz.systems.some(s2 => s2.entryId === ent.id) || cz.bodies.some(o => o !== b && o.entryId === ent.id));
-    const kids = ent ? w.entries.filter(e => e.parentId === ent.id).length : 0;
+    const kids = ent && !shared ? descendants(ent.id) : [], maps = (b.mapIds || []).map(getMap).filter(Boolean), pinsN = maps.reduce((a, m) => a + (m.pins || []).length, 0);
+    const moons = cz.links.filter(l => l.kind === 'orbit' && l.a === b.id).map(l => cz.bodies.find(x => x.id === l.b)).filter(Boolean);
+    const box = (id, on, label, sub) => `<label class="dm-opt"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}> <span><b>${label}</b>${sub ? `<br><span class="muted small">${sub}</span>` : ''}</span></label>`;
     openModal(`<h2>Remove ${esc(b.name)} from the cosmos?</h2>
-      <p class="muted small">Its maps are kept either way.${ent ? ` It has an Encyclopaedia entry, <b>${esc(ent.name)}</b>${kids ? `, with ${kids} place${kids > 1 ? 's' : ''} inside it` : ''}.` : ''}</p>
-      <div class="modal-actions"><button data-a="no">Cancel</button>${ent && !shared ? `<button class="danger" data-a="both" title="${kids ? 'The places inside it move up a level' : ''}">Remove and delete the entry</button>` : ''}<button class="${ent && !shared ? '' : 'danger'}" data-a="keep">${ent && !shared ? 'Remove, keep the entry' : 'Remove'}</button></div>`, m => {
-      m.addEventListener('click', e => {
-        const a = e.target.dataset.a; if (!a) return;
-        if (a !== 'no') {
-          cz.bodies = cz.bodies.filter(x => x !== b); cz.links = cz.links.filter(l => l.a !== b.id && l.b !== b.id);
-          if (a === 'both' && ent) { for (const k of w.entries) if (k.parentId === ent.id) k.parentId = ent.parentId || ''; deleteEntry(ent.id); toast(`${b.name} and its entry are gone`); }
-          save(); selected = null; drawSide();
-        }
-        closeModal();
-      });
+      <p class="muted small">Choose what goes with it. Anything left unticked stays in the Encyclopaedia and the Web.</p>
+      ${ent && !shared ? box('rb-entry', false, `Its Encyclopaedia entry, ${esc(ent.name)}`, 'Places inside it move up a level unless you delete them too.') : ''}
+      ${kids.length ? box('rb-places', false, `The ${kids.length} place${kids.length > 1 ? 's' : ''} inside it`, kids.slice(0, 8).map(e => esc(e.name)).join(', ') + (kids.length > 8 ? '…' : '')) : ''}
+      ${maps.length ? box('rb-maps', false, `Its ${maps.length} map${maps.length > 1 ? 's' : ''}`, maps.map(m => esc(m.name)).join(', ') + (pinsN ? ` · ${pinsN} pins` : '')) : ''}
+      ${maps.length && pinsN ? `<div style="margin-left:26px" class="small"><label class="row shrink" style="gap:6px;margin:0;font-weight:400"><input type="checkbox" id="rb-pins" style="width:auto"> and the places pinned on them</label></div>` : ''}
+      ${moons.length ? box('rb-moons', false, `Its ${moons.length} moon${moons.length > 1 ? 's' : ''}`, moons.map(x => esc(x.name)).join(', ') + ' (with the same choices)') : ''}
+      <div class="row" style="gap:6px;margin-top:6px"><button class="small" id="rb-all">Tick everything</button><button class="small" id="rb-none">Untick everything</button></div>
+      <div class="modal-actions"><button data-a="no">Cancel</button><button class="danger" data-a="yes">Remove</button></div>`, m => {
+      const ck = id => !!m.querySelector('#' + id)?.checked;
+      m.querySelector('#rb-all').onclick = () => m.querySelectorAll('input[type=checkbox]').forEach(x => { x.checked = true; });
+      m.querySelector('#rb-none').onclick = () => m.querySelectorAll('input[type=checkbox]').forEach(x => { x.checked = false; });
+      m.querySelector('[data-a=no]').onclick = closeModal;
+      m.querySelector('[data-a=yes]').onclick = () => {
+        deleteBody(b.id, { entry: ck('rb-entry'), places: ck('rb-places'), maps: ck('rb-maps'), mapPins: ck('rb-pins') ? 'delete' : 'keep', moons: ck('rb-moons') });
+        closeModal(); selected = null; drawSide(); poke++; toast(`${b.name} removed`);
+      };
     });
   }
   function bodyMenu(b, x, y) {

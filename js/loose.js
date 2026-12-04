@@ -1,7 +1,8 @@
 // Places that aren't inside anything in the Cosmos yet (usually continents and realms from a map generated
 // without a planet), and a window to file them into worlds in one go.
-import { W, save, getEntry } from './store.js';
-import { esc, openModal, closeModal, toast } from './util.js';
+import { W, save, getEntry, uid } from './store.js';
+import { esc, openModal, closeModal, toast, contextMenu } from './util.js';
+import * as A from './assets.js';
 import { isCelestial, kindOf } from './places.js';
 
 const top = e => { let p = e, n = 0; while (p?.parentId && n++ < 40) { const q = getEntry(p.parentId); if (!q) break; p = q; } return p; };
@@ -53,3 +54,48 @@ export function moveMapPlacesDialog(mapObj, placeId, onDone) {
     m.querySelector('[data-a=yes]').onclick = () => { let n = 0; m.querySelectorAll('[data-mv]:checked').forEach(x => { const e = getEntry(x.dataset.mv); if (e) { e.parentId = placeId; n++; } }); save(); closeModal(); if (n) toast(`Moved ${n} place${n === 1 ? '' : 's'} onto ${target.name}`); onDone?.(); };
   });
 }
+
+// right-click a place that's not in the Cosmos: choose its world, then where on that world's map it stands
+export function chooseWorldMenu(e, x, y, onDone) {
+  const targets = worldTargets();
+  if (!targets.length) return toast('Add a planet in the Cosmos first');
+  contextMenu(x, y, [{ header: `Put ${e.name} on…` }, ...targets.map(t => ({ icon: '🪐', label: t.name + (mapsOf(t.id).length ? '' : ' (no map yet)'), action: () => placeOnWorld(e, t.id, onDone) }))]);
+}
+// the maps that show a world: its own (placeId), or listed on its body in the Cosmos
+export function mapsOf(placeId, w = W()) {
+  const ids = new Set(w.maps.filter(m => !m.layerOf && m.placeId === placeId).map(m => m.id));
+  for (const b of w.cosmos?.bodies || []) if (b.entryId === placeId) for (const id of b.mapIds || []) ids.add(id);
+  return w.maps.filter(m => ids.has(m.id) && !m.layerOf);
+}
+export function placeOnWorld(e, placeId, onDone) {
+  const w = W(), target = getEntry(placeId); if (!target) return;
+  e.parentId = placeId; save();
+  const maps = mapsOf(placeId).filter(m => m.image);
+  if (!maps.length) { e.pendingPin = placeId; save(); toast(`${e.name} is on ${target.name} now. It has no map yet: when one is made, you’ll be asked where ${e.name} goes.`); onDone?.(); return; }
+  pinSpotDialog(e, maps, onDone);
+}
+// click the map where a place stands; it gets a pin there
+export async function pinSpotDialog(e, maps, onDone) {
+  let m = maps[0], pt = null;
+  const draw = async md2 => {
+    const url = await A.url(m.image).catch(() => '');
+    md2.querySelector('#ps-img').src = url; pt = null; md2.querySelector('#ps-dot').style.display = 'none';
+  };
+  openModal(`<h2>📍 Where is ${esc(e.name)}?</h2><p class="muted small">Click the map where it stands. You can drag the pin later on the map itself.</p>
+    ${maps.length > 1 ? `<select id="ps-map">${maps.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select>` : `<p class="small" style="margin:0 0 6px"><b>${esc(m.name)}</b></p>`}
+    <div class="ps-wrap"><img id="ps-img" alt=""><div class="sk-pick-dot" id="ps-dot" style="display:none"></div></div>
+    <div class="modal-actions"><button data-a="skip">No pin for now</button><button class="primary" data-a="ok" disabled>Pin it here</button></div>`, md2 => {
+    modalWide(md2); draw(md2);
+    md2.querySelector('#ps-map')?.addEventListener('change', ev => { m = maps.find(x => x.id === ev.target.value) || m; draw(md2); md2.querySelector('[data-a=ok]').disabled = true; });
+    md2.querySelector('#ps-img').onclick = ev => { const r = ev.target.getBoundingClientRect(); pt = { fx: (ev.clientX - r.left) / r.width, fy: (ev.clientY - r.top) / r.height }; const d = md2.querySelector('#ps-dot'); Object.assign(d.style, { display: 'block', left: pt.fx * 100 + '%', top: pt.fy * 100 + '%' }); md2.querySelector('[data-a=ok]').disabled = false; };
+    md2.querySelector('[data-a=skip]').onclick = () => { closeModal(); onDone?.(); };
+    md2.querySelector('[data-a=ok]').onclick = () => {
+      if (!pt) return;
+      m.pins = m.pins || []; m.pins.push({ id: uid(), x: pt.fx * m.w, y: pt.fy * m.h, entryId: e.id, label: '' });
+      delete e.pendingPin; save(); closeModal(); toast(`Pinned ${e.name} on ${m.name}`); onDone?.();
+    };
+  });
+}
+const modalWide = md2 => md2.classList.add('modal-wide');
+// places filed onto a world before it had a map
+export const waitingForPin = placeId => W().entries.filter(e => e.pendingPin === placeId && !W().maps.some(m => (m.pins || []).some(p => p.entryId === e.id)));

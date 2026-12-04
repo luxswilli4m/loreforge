@@ -1,8 +1,8 @@
 // Web: an interactive relationship map of every entry, with right-click tools.
 import { W, TYPES, recordKinds, mentionsIn, getEntry, getMap, newEntry, deleteEntry, save, uid } from '../store.js';
-import { esc, query, go, rerender, toast, openModal, closeModal, confirmDialog, promptDialog, contextMenu, closeContextMenu, editorHTML, attachEditor, REL_SUGGESTIONS, typeColor, sliderHTML, bindSlider, pct } from '../util.js';
+import { esc, query, go, rerender, toast, openModal, closeModal, confirmDialog, promptDialog, contextMenu, closeContextMenu, editorHTML, attachEditor, REL_SUGGESTIONS, typeColor, sliderHTML, bindSlider, pct, searchDropdown, matchWords } from '../util.js';
 import { renderTree } from './placetree.js';
-import { loosePlaces, fileLooseDialog } from '../loose.js';
+import { loosePlaces, fileLooseDialog, chooseWorldMenu } from '../loose.js';
 import { categoryEditItems } from './entries.js';
 import { REL_KINDS, relKind, relColor, familyLink, parentOf, mapHref, relKindPicker, wireRelKindPicker } from '../hierarchy.js';
 
@@ -206,7 +206,7 @@ export function render(main) {
             <button class="icon small" id="wp-mini" title="${opt.panel === 'mini' ? 'Expand the filters' : 'Shrink to icons'}">${opt.panel === 'mini' ? '⇥' : '⇤'}</button>
             <button class="icon small wp-lab" id="wp-close" title="Hide the filters">✕</button></div>
           <div class="wp-scroll">
-            ${sec('types', 'Entry types', `<div class="wp-list">${[...Object.entries(TYPES), ...Object.entries(RK()).map(([k, t]) => [k, t, true])].map(([k, t, rec], i, all) => `${rec && !all[i - 1]?.[2] ? '<span class="wp-sep" title="Other records — these show when “Other records” is switched on under Show"></span>' : ''}<button class="chip ${hidden.has(k) ? '' : 'on'}" style="--tc:${t.color}" data-type="${k}" title="${t.plural} — click to show or hide, right-click for more"><span class="wp-ic">${t.ih}</span><span class="wp-lab">${t.plural}</span></button>`).join('')}
+            ${sec('types', 'Entry types', `<div class="wp-list"><div class="wp-allnone wp-lab"><button class="small" id="wp-all" title="Show every type and every record">All</button><button class="small" id="wp-none" title="Hide every type and record">None</button></div>${[...Object.entries(TYPES), ...Object.entries(RK()).map(([k, t]) => [k, t, true])].map(([k, t, rec], i, all) => `${rec && !all[i - 1]?.[2] ? `<span class="wp-sep"></span><button class="wp-toggle wp-recs ${opt.records ? 'on' : ''}" id="wp-recs" title="Other records: journals, quests, sessions, maps, timeline events and library documents. Turning this on shows them all; off hides them all."><span class="wp-sw"></span><span class="wp-lab">🗂️ Other records</span></button>` : ''}<button class="chip ${hidden.has(k) ? '' : 'on'}" style="--tc:${t.color}" data-type="${k}" title="${t.plural} — click to show or hide, right-click for more"><span class="wp-ic">${t.ih}</span><span class="wp-lab">${t.plural}</span></button>`).join('')}
               <button class="wp-edit" id="wp-cats" title="Edit the categories: rename, change icons and colours, add or remove types"><span class="wp-ic">✏️</span><span class="wp-lab">Edit categories…</span></button></div>`)}
             <div id="wopts"></div>
             ${sec('key', 'Key & tips', '<div id="legend" class="wp-legend"></div>')}
@@ -241,8 +241,7 @@ export function render(main) {
     const tog = (k, on, label, tip) => `<button class="wp-toggle ${on ? 'on' : ''}" data-o="${k}" title="${label.replace(/^\S+ /, '')}: ${tip}"><span class="wp-sw"></span><span class="wp-lab">${label}</span></button>`;
     wopts.innerHTML = sec('show', 'Show', `${tog('masters', opt.masters, '◎ Master nodes', 'A centre node for the world, a node for each entry type, and every entry hanging off its type')}
         ${tog('nest', opt.nest, '⤷ Places inside places', 'Towns inside realms, realms inside planets… as sub-nodes')}
-        ${tog('mentions', showMentions, '@ Mentions', 'Dashed lines wherever one entry mentions another')}
-        ${tog('records', !!opt.records, '🗂️ Other records', 'Journals, quests, sessions, maps, timeline events and library documents, each linked to the entries it mentions')}`)
+        ${tog('mentions', showMentions, '@ Mentions', 'Dashed lines wherever one entry mentions another')}`)
       + sec('levels', 'Levels', `<div class="depth-ctl" title="How many levels of sub-nodes to show (towns inside realms inside planets…)">
         <button class="icon small" id="dminus" title="Show one level less">−</button><b id="depthv"></b><button class="icon small" id="dplus" title="Show one level more">+</button></div>
         <select id="djump" title="Jump straight to a level" style="margin-top:6px"></select>
@@ -367,7 +366,20 @@ export function render(main) {
   placeCard();
   wpanel.addEventListener('toggle', e => { const d = e.target.closest?.('.wp-sec'); if (d && !syncing && opt.panel !== 'mini') { opt.secs[d.dataset.sec] = d.open; savePrefs(); } }, true);
   syncSecs(); wpanelReady = true;
-  main.querySelectorAll('[data-type]').forEach(b => b.onclick = () => { hidden.has(b.dataset.type) ? hidden.delete(b.dataset.type) : hidden.add(b.dataset.type); b.classList.toggle('on'); rebuild(); alpha = Math.max(alpha, 0.6); });
+  const recKinds = () => Object.keys(RK()), recsBtn = main.querySelector('#wp-recs');
+  const syncRecs = () => { recsBtn?.classList.toggle('on', !!opt.records); main.querySelectorAll('[data-type]').forEach(b => { b.classList.toggle('on', !hidden.has(b.dataset.type)); b.classList.toggle('wp-off', recKinds().includes(b.dataset.type) && !opt.records); }); };
+  main.querySelectorAll('[data-type]').forEach(b => b.onclick = () => {
+    const k = b.dataset.type, isRec = recKinds().includes(k);
+    // a record kind clicked while records are off: switch records on, showing just that kind
+    if (isRec && !opt.records) { opt.records = true; for (const r of recKinds()) hidden.add(r); hidden.delete(k); }
+    else hidden.has(k) ? hidden.delete(k) : hidden.add(k);
+    if (isRec && recKinds().every(r => hidden.has(r))) opt.records = false;
+    syncRecs(); savePrefs(); rebuild(); alpha = Math.max(alpha, 0.6);
+  });
+  recsBtn?.addEventListener('click', () => { opt.records = !opt.records; for (const r of recKinds()) opt.records ? hidden.delete(r) : hidden.add(r); syncRecs(); savePrefs(); rebuild(); alpha = 1; });
+  main.querySelector('#wp-all')?.addEventListener('click', () => { hidden.clear(); opt.records = true; syncRecs(); savePrefs(); rebuild(); alpha = 1; });
+  main.querySelector('#wp-none')?.addEventListener('click', () => { for (const k of [...Object.keys(TYPES), ...recKinds()]) hidden.add(k); opt.records = false; syncRecs(); savePrefs(); rebuild(); alpha = 1; });
+  syncRecs();
   main.querySelectorAll('[data-wm]').forEach(b => b.onclick = () => {
     if (b.dataset.wm === 'tree') { opt.mode = 'tree'; savePrefs(); rerender(); return; }
     opt.mode = b.dataset.wm; main.querySelectorAll('[data-wm]').forEach(x => x.classList.toggle('on', x === b));
@@ -1074,6 +1086,7 @@ export function render(main) {
     contextMenu(x, y, [
       { header: e.name },
       { icon: '📖', label: 'Open entry', action: () => go(`#/entry/${e.id}`) },
+      ...(e.type === 'location' && loosePlaces().some(x => x.id === e.id) ? [{ icon: '🪐', label: 'Put it on a world…', action: () => chooseWorldMenu(e, x, y, rebuild) }] : []),
       ...(mh ? [{ icon: '🗺️', label: 'Open its map', action: () => go(mh) }] : []),
       { icon: '🗂️', label: 'Open in side panel', action: () => { const a = document.createElement('a'); a.href = `#/entry/${e.id}`; document.body.appendChild(a); a.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true })); a.remove(); } },
       { icon: '✎', label: 'Edit', action: () => go(`#/entry/${e.id}/edit`) },
@@ -1318,6 +1331,16 @@ export function render(main) {
   freezeBtn.onclick = () => setFrozen(!opt.frozen);
   main.querySelector('#relayout').onclick = () => { if (opt.mode === 'family') return fitFamily(); if (opt.frozen) setFrozen(false); relayout(); };
   main.querySelector('#newnode').onclick = () => newHere({ x: (W_ / 2 - view.x) / view.k, y: (H_ / 2 - view.y) / view.k });
+  searchDropdown(main.querySelector('#find'), q => {
+    if (opt.mode === 'family') return (fam?.ids || []).map(getEntry).filter(e => e && matchWords(e.name, q)).map(e => ({ label: e.name, icon: TYPES[e.type]?.ih, sub: 'in the family tree', pick: () => { selected = e.id; const p = fam.pos[e.id]; if (p) { view.x = W_ / 2 - p.x * view.k; view.y = H_ / 2 - p.y * view.k; } drawCard(); } }));
+    const shown = nodes.filter(n => !n.virt && matchWords(n.name, q)), ids = new Set(shown.map(n => n.id));
+    const rank = n => n.name.toLowerCase().startsWith(q) ? 0 : 1;
+    const out = shown.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name)).map(n => { const e = getEntry(n.id), t = TYPES[e?.type] || RK()[n.type];
+      return { label: n.name, icon: t?.ih, sub: t?.label || '', pick: () => { selected = n.id; center(n); drawCard(); } }; });
+    // entries the filters hide: picking one shows its type again
+    for (const e of W().entries) if (!ids.has(e.id) && matchWords(e.name, q)) out.push({ label: e.name, icon: TYPES[e.type]?.ih, sub: `${TYPES[e.type]?.label || ''} · hidden by the filters, pick to show`, pick: () => { hidden.delete(e.type); syncRecs(); rebuild(); setTimeout(() => { const n = nodes.find(x => x.id === e.id); if (n) { selected = n.id; center(n); drawCard(); } }, 60); } });
+    return out;
+  });
   main.querySelector('#find').addEventListener('input', e => {
     const q = e.target.value.toLowerCase(); if (!q) return;
     if (opt.mode === 'family') {

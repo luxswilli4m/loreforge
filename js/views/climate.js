@@ -32,6 +32,9 @@ export function render(main, id) {
   const w = W();
   let wxYear = (() => { if (!cal) return 1; const cur = cal.id === 'main' ? w.calendar.current : convertDate(w.calendar.current, 'main', cal); return +cur?.year || 1; })();
   let pickedDay = null, globeMode = 'map', globeDay = null, picked = null, globe = null;
+  // playing the temperature globe through the year: days a second
+  const GSPD = [[1, '1 day a second'], [3, '3 days a second'], [7, 'a week a second'], [15, '15 days a second'], [30, 'a month a second'], [60, '2 months a second']];
+  const gPlay = { on: false, i: 2, t: null };
   const gstate = {};
   // where the planet is in its orbit: today in-world, or northern midsummer if it has no calendar
   let orbitDay = (() => { if (!cal) return c.midsummer ?? 0.47; const cur = cal.id === 'main' ? w.calendar.current : convertDate(w.calendar.current, 'main', cal); try { return Math.max(0, Math.min(0.999, (dayIndex(cur, cal) - daysBeforeYear(cal, +cur.year)) / yi.len(+cur.year))); } catch { return 0.47; } })();
@@ -86,7 +89,7 @@ export function render(main, id) {
         <div class="seg small shrink" style="width:auto"><button data-gm="map" class="${globeMode === 'map' ? 'on' : ''}">🗺 Map</button><button data-gm="temp" class="${globeMode === 'temp' ? 'on' : ''}">🌡 Temperature</button></div>
         <span style="flex:1"></span>
         <label class="row shrink" style="margin:0;gap:6px" title="How tall the highest mountain on the world map is. Every 1,000 m up is about 6.5 °C colder.">Highest peak <input type="number" id="cl-peak" min="100" max="30000" step="100" value="${c.peakM || 6000}" style="width:90px"> m</label></div>
-        ${globeMode === 'temp' ? sliderHTML({ id: 'cl-gday', label: 'Day shown', min: 0, max: 0.999, step: 0.002, value: globeDay ?? (c.midsummer ?? 0.47), fmt: dateOf }) : ''}
+        ${globeMode === 'temp' ? `<div class="cl-gday-row"><div class="cl-gplay"><button class="small" data-gp="slow" title="Slower">−</button><button class="small primary" data-gp="play" title="Play or pause the year">${gPlay.on ? '⏸' : '▶'}</button><button class="small" data-gp="fast" title="Faster">＋</button><span class="small muted" id="cl-gspd">${GSPD[gPlay.i][1]}</span></div><div style="flex:1;min-width:200px">${sliderHTML({ id: 'cl-gday', label: 'Day shown', min: 0, max: 0.999, step: 0.002, value: globeDay ?? (c.midsummer ?? 0.47), fmt: dateOf })}</div></div>` : ''}
         ${globeMode === 'temp' ? `<div class="cl-legend">${[-40, -20, 0, 10, 20, 30, 45].map(t => `<span><i style="background:${(() => { const st = [[-40, [70, 90, 200]], [-15, [120, 170, 240]], [0, [235, 245, 255]], [12, [120, 200, 120]], [24, [240, 200, 80]], [36, [230, 110, 50]], [50, [170, 30, 40]]]; let c = st[st.length - 1][1]; for (let i = 1; i < st.length; i++) if (t <= st[i][0]) { const f = (t - st[i - 1][0]) / (st[i][0] - st[i - 1][0]); c = st[i - 1][1].map((x, j) => Math.round(x + (st[i][1][j] - x) * f)); break; } return `rgb(${c.join(',')})`; })()}"></i>${t}°</span>`).join('')}<span class="muted small">average for the day, colder with height</span></div>` : ''}
         <div class="cl-globe"><div class="cl-globe-wrap"><canvas id="cl-globe"></canvas></div><div class="cl-place" id="cl-place"></div></div>
       </section>
@@ -371,14 +374,44 @@ export function render(main, id) {
   }
   function orbitCard() {
     const cv = main.querySelector('#cl-orbit'); if (!cv) return;
-    drawOrbit(cv, orbitInfo(null));
-    bindSlider(main, 'cl-oday', { fmt: dateOf, onInput: v => { orbitDay = v; drawOrbit(cv, orbitInfo(null)); } });
-    const v = b.sci.v, e = +v.ecc || 0, F = worldFacts(b), lum = F.centre?.lum || 1;
-    main.querySelector('#cl-orbit-facts').innerHTML = `
-      <p><b>${E.fmt(+v.aAU, 3)} AU</b> from ${esc(F.centre?.both ? 'its suns' : (F.centre?.stars?.[0]?.name || 'its sun'))}${e > 0.005 ? `, swinging between ${E.fmt(+v.aAU * (1 - e), 3)} and ${E.fmt(+v.aAU * (1 + e), 3)} AU` : ''}.</p>
-      <p>A year of <b>${E.fmt(+v.yearEarthDays, 1)} Earth days</b>${+v.yearLocalDays ? ` (${E.fmt(+v.yearLocalDays, 1)} of its own)` : ''}${b.sci.over?.yearEarthDays ? ' <span class="sci-warn small">📌 pinned: physics would say ' + E.fmt(E.yearFromDistance(+v.aAU, F.centre?.mass || 1), 1) + '</span>' : ''}.</p>
-      <p>Sunlight: <b>${Math.round(lum / (+v.aAU) ** 2 * 100)}%</b> of what Earth gets${e > 0.005 ? `, ${Math.round((((1 + e) / (1 - e)) ** 2 - 1) * 100)}% stronger at its closest` : ''}.</p>
-      ${F.hz ? `<p class="muted small">Habitable zone ${E.fmt(F.hz.inner, 2)}–${E.fmt(F.hz.outer, 2)} AU. Drag “Closest to the sun” and “Northern midsummer” in the controls to turn the orbit.</p>` : ''}`;
+    let geo = drawOrbit(cv, orbitInfo(null)), dragA = null, dragS = null;
+    const redrawOrbit = () => { const o = orbitInfo(null); if (dragA != null) { o.aAU = dragA; o.dragging = true; o.scale = dragS; } geo = drawOrbit(cv, o); };
+    bindSlider(main, 'cl-oday', { fmt: dateOf, onInput: v => { orbitDay = v; redrawOrbit(); } });
+    facts();
+    // drag the world in or out (the crosshairs follow it), or type the distance
+    const near = e => { const r = cv.getBoundingClientRect(); return Math.hypot(e.clientX - r.left - geo.px, e.clientY - r.top - geo.py) < 22; };
+    const aFrom = e => { const r = cv.getBoundingClientRect(), d = Math.hypot(e.clientX - r.left - geo.cx, e.clientY - r.top - geo.cy) / geo.s; return Math.max(0.005, +d.toFixed(3)); };
+    cv.addEventListener('pointermove', e => { if (dragA == null) { cv.style.cursor = near(e) ? 'grab' : ''; return; } dragA = aFrom(e); redrawOrbit(); facts(dragA); });
+    cv.addEventListener('pointerdown', e => { if (e.button !== 0 || !near(e)) return; cv.setPointerCapture(e.pointerId); dragA = +b.sci.v.aAU || 1; dragS = geo.s; cv.style.cursor = 'grabbing'; redrawOrbit(); });
+    const end = () => { if (dragA == null) return; const a = dragA; dragA = null; cv.style.cursor = ''; setDistance(a); };
+    cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+  }
+  function facts(previewA) {
+    const v = b.sci.v, e = +v.ecc || 0, F = worldFacts(b), lum = F.centre?.lum || 1, a = previewA ?? +v.aAU, M = F.centre?.mass || 1;
+    const yr = previewA != null ? E.yearFromDistance(a, M) : +v.yearEarthDays;
+    const box = main.querySelector('#cl-orbit-facts');
+    const html = `
+      <div class="row" style="gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><label style="margin:0" title="Type a distance, or drag ${esc(b.name)} on the orbit">Distance from ${esc(F.centre?.both ? 'its suns' : 'its sun')} <input type="number" id="cl-au" min="0.005" step="0.001" value="${+a.toFixed(3)}" style="width:110px"> AU</label>${previewA != null ? '<span class="small muted">let go to set it</span>' : ''}</div>
+      <p><b>${E.fmt(a, 3)} AU</b> from ${esc(F.centre?.both ? 'its suns' : (F.centre?.stars?.[0]?.name || 'its sun'))}${e > 0.005 ? `, swinging between ${E.fmt(a * (1 - e), 3)} and ${E.fmt(a * (1 + e), 3)} AU` : ''}.</p>
+      <p>A year of <b>${E.fmt(yr, 1)} Earth days</b>${previewA == null && +v.yearLocalDays ? ` (${E.fmt(+v.yearLocalDays, 1)} of its own)` : ''}${previewA == null && b.sci.over?.yearEarthDays ? ' <span class="sci-warn small">📌 pinned: physics would say ' + E.fmt(E.yearFromDistance(a, M), 1) + '</span>' : ''}.</p>
+      <p>Sunlight: <b>${Math.round(lum / a ** 2 * 100)}%</b> of what Earth gets${e > 0.005 ? `, ${Math.round((((1 + e) / (1 - e)) ** 2 - 1) * 100)}% stronger at its closest` : ''}.</p>
+      ${F.hz ? `<p class="muted small">Habitable zone ${E.fmt(F.hz.inner, 2)}–${E.fmt(F.hz.outer, 2)} AU${a < F.hz.inner ? ' (it’s inside: too hot for open water)' : a > F.hz.outer ? ' (it’s beyond: too cold for open water)' : ''}. Drag ${esc(b.name)} in or out to move it; “Closest to the sun” and “Northern midsummer” in the controls turn the orbit.</p>` : ''}`;
+    if (previewA != null && box.querySelector('#cl-au')) { box.querySelector('#cl-au').value = +a.toFixed(3); box.querySelectorAll('p').forEach(x => x.remove()); box.insertAdjacentHTML('beforeend', html.slice(html.indexOf('<p>'))); return; }
+    box.innerHTML = html;
+    box.querySelector('#cl-au').onchange = ev => { const n = +ev.target.value; if (n > 0) setDistance(n); };
+  }
+  // one distance, everywhere: the world's science (its year follows), and its place in the Cosmos keeps the same scale
+  function setDistance(a) {
+    const v = b.sci.v, old = +v.aAU || a;
+    if (Math.abs(a - old) < 1e-6) { orbitCard(); return; }
+    v.aAU = a; b.sci.anchor = { ...(b.sci.anchor || {}), orbit: 'aAU' }; if (b.sci.over) delete b.sci.over.aAU;
+    const host = orbitParent(b);
+    if (host && old > 0 && [b.x, b.z, host.x, host.z].every(n => isFinite(+n))) {
+      const k = a / old, ox = +b.x, oy = +b.y || 0, oz = +b.z;
+      b.x = host.x + (ox - host.x) * k; b.y = (+host.y || 0) + (oy - (+host.y || 0)) * k; b.z = host.z + (oz - host.z) * k;
+      for (const m of orbitChildren(b)) if (isFinite(+m.x)) { m.x += b.x - ox; m.y = (+m.y || 0) + b.y - oy; m.z += b.z - oz; } // its moons come along
+    }
+    worldFacts(b); save(); toast(`${b.name} is now ${E.fmt(a, 3)} AU out; its year, sunlight and climate follow`); draw();
   }
 
   // ---------- make it this temperature ----------
@@ -456,7 +489,21 @@ export function render(main, id) {
     const peakIn = main.querySelector('#cl-peak');
     peakIn.onchange = () => { c.peakM = Math.max(100, +peakIn.value || 6000); save(); elev = null; globe?.redraw(); showPlace(); };
     main.querySelectorAll('[data-gm]').forEach(x => x.onclick = () => { globeMode = x.dataset.gm; draw(); });
-    bindSlider(main, 'cl-gday', { fmt: dateOf, onInput: v => { globeDay = v; rows = null; globe?.redraw(); } });
+    bindSlider(main, 'cl-gday', { fmt: dateOf, onInput: v => { globeDay = v; gPlay.d = null; rows = null; globe?.redraw(); } });
+    const gsl = main.querySelector('#cl-gday');
+    const tick = () => {
+      if (!gsl.isConnected || !gPlay.on) { gPlay.on = false; gPlay.t = null; return; }
+      const nd = ((gPlay.d ?? globeDay ?? +gsl.value) + GSPD[gPlay.i][0] / N() / 8) % 1; gsl.value = nd; gsl.dispatchEvent(new Event('input')); globeDay = gPlay.d = nd; rows = null; globe?.redraw();
+      gPlay.t = setTimeout(tick, 125);
+    };
+    main.querySelector('.cl-gplay')?.addEventListener('click', e => {
+      const a = e.target.closest('[data-gp]')?.dataset.gp; if (!a) return;
+      if (a === 'play') { gPlay.on = !gPlay.on; gPlay.d = null; e.target.closest('button').textContent = gPlay.on ? '⏸' : '▶'; if (gPlay.on && !gPlay.t) tick(); }
+      if (a === 'slow') gPlay.i = Math.max(0, gPlay.i - 1);
+      if (a === 'fast') gPlay.i = Math.min(GSPD.length - 1, gPlay.i + 1);
+      main.querySelector('#cl-gspd').textContent = GSPD[gPlay.i][1];
+    });
+    if (gPlay.on && gsl && !gPlay.t) tick();
     globe = createGlobe(cv, cv.parentElement, {
       size: Math.min(420, Math.max(240, (main.querySelector('.cl-globe')?.clientWidth || 600) * 0.48)), state: gstate,
       shade: globeMode === 'temp' ? shadeTemp : (world ? null : shadeSea),

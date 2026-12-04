@@ -68,7 +68,7 @@ export function createGlobe(cv, wrap, opts = {}) {
   // world → screen (for lines and markers); null when on the far side
   const project = (lat, lon) => {
     const R = S * 0.44 * st.zoom, cl = Math.cos(st.lat), sl = Math.sin(st.lat);
-    const lo = (lon * DEG) - (st.lon - Math.PI), x = Math.cos(lat * DEG) * Math.sin(lo), y2 = Math.sin(lat * DEG), z2 = Math.cos(lat * DEG) * Math.cos(lo);
+    const lo = (lon * DEG) - st.lon, x = Math.cos(lat * DEG) * Math.sin(lo), y2 = Math.sin(lat * DEG), z2 = Math.cos(lat * DEG) * Math.cos(lo);
     const ny = y2 * cl - z2 * sl, nz = y2 * sl + z2 * cl;
     return nz < 0 ? null : { x: S / 2 + x * R, y: S / 2 - ny * R };
   };
@@ -78,7 +78,7 @@ export function createGlobe(cv, wrap, opts = {}) {
     const nz = Math.sqrt(1 - rr), cl = Math.cos(st.lat), sl = Math.sin(st.lat);
     const y2 = ny * cl + nz * sl, z2 = -ny * sl + nz * cl;
     const lat = Math.asin(Math.max(-1, Math.min(1, y2))) / DEG;
-    let lon = (Math.atan2(nx, z2) + st.lon) / DEG - 180; lon = ((lon + 540) % 360) - 180;
+    let lon = (Math.atan2(nx, z2) + st.lon) / DEG; lon = (((lon + 180) % 360) + 360) % 360 - 180; // the same longitude the texture is drawn with
     return { lat, lon };
   };
   function draw(fast) {

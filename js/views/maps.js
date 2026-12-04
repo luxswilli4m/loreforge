@@ -1,10 +1,12 @@
 import { createArtTool, artSVG, STAMP_DEFS } from './mapart.js';
-import { W, getMap, getEntry, uid, save, TYPES } from '../store.js';
-import { esc, openModal, closeModal, confirmDialog, pickFile, imageToDataURL, toast, go, query, typeColor, promptDialog, contextMenu, closeContextMenu, cascadeMenu, sliderHTML, bindSlider, pct, rerender } from '../util.js';
+import { W, getMap, getEntry, uid, save, TYPES, realMaps } from '../store.js';
+import { esc, openModal, closeModal, confirmDialog, pickFile, imageToDataURL, toast, go, query, typeColor, promptDialog, contextMenu, closeContextMenu, cascadeMenu, sliderHTML, bindSlider, pct, rerender, searchDropdown, matchWords } from '../util.js';
 import { newEntryDialog } from './entries.js';
 import { openMapGlobe, globeable, loadWorldMap } from './globe.js';
 import { moveMapPlacesDialog } from '../loose.js';
 import { linkBodyMaps } from '../places.js';
+import { deleteMap, pinEntries } from '../cleanup.js';
+import { waitingForPin, pinSpotDialog } from '../loose.js';
 import { speedFor, matchingPreset, KINDS as TRAVEL_KINDS } from '../travel.js';
 import { mapRain, rainOverlay, RAIN_STOPS, rainWords, wetness } from '../science/rain.js';
 import { yearInfo } from '../science/climateData.js';
@@ -43,7 +45,7 @@ export async function newMapDialog(parentId = '', pin = null, defName = '') {
 export function renderList(main) {
   const maps = W().maps.filter(x => !x.layerOf);
   main.innerHTML = `
-    <div class="page-head"><h1>Maps</h1><a class="btn" href="#/generate">✨ Generate a map</a><button class="primary" id="new">⬆ Upload a map</button></div>
+    <div class="page-head"><h1>Maps</h1><input id="mp-find" class="page-search" placeholder="🔍 Find a map or pin…"><span style="flex:1"></span><a class="btn" href="#/generate">✨ Generate a map</a><button class="primary" id="new">⬆ Upload a map</button></div>
     ${maps.length ? `<div class="grid">${maps.map(m => {
       const parent = getMap(m.parentId);
       const n = (m.shots || []).length;
@@ -54,6 +56,14 @@ export function renderList(main) {
         <span class="map-folder" data-folder="${m.id}" title="Open this map’s folder: the map and its snapshots">📁${n ? `<b>${n}</b>` : ''}</span></a>`;
     }).join('')}</div>`
       : `<div class="empty"><div class="big">🗺️</div>Upload a world, region, city or dungeon map — or <a href="#/generate">generate one</a>. Pins can link to entries or open deeper maps.</div>`}`;
+  searchDropdown(main.querySelector('#mp-find'), q => {
+    const out = [];
+    for (const m of realMaps()) {
+      if (matchWords(m.name, q)) out.push({ label: m.name, icon: '🗺️', sub: `${m.pins.length} pins`, pick: () => go('#/map/' + m.id) });
+      for (const p of m.pins || []) { const nm = p.label || getEntry(p.entryId)?.name || ''; if (nm && matchWords(nm, q)) out.push({ label: nm, icon: '📍', sub: `pin on ${m.name}`, pick: () => go(`#/map/${m.id}?pin=${p.id}`) }); }
+    }
+    return out;
+  });
   main.querySelector('#new').onclick = async () => { const m = await newMapDialog(); if (m) go(`#/map/${m.id}`); };
   main.querySelectorAll('[data-folder]').forEach(el => el.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); go(`#/gallery/${el.dataset.folder}`); }));
 }
@@ -635,14 +645,11 @@ export function renderMap(main, id) {
         if (m.scale.pxPerUnit) m.scale.pxPerUnit *= sx;
         Object.assign(m, { image: img.ref, w: img.w, h: img.h }); save(); renderMap(main, id);
       };
-      $s('#m-del').onclick = async () => {
-        if (!(await confirmDialog(`Delete the map “${m.name}” and its pins?`))) return;
-        const w = W();
-        // its traced map layer goes with it
-        w.maps = w.maps.filter(x => x.id !== m.id && x.layerOf !== m.id);
-        for (const x of w.maps) { if (x.parentId === m.id) x.parentId = ''; for (const pp of x.pins) if (pp.submapId === m.id) pp.submapId = ''; }
-        save(); go('#/maps');
-      };
+      $s('#m-del').onclick = () => deleteMapDialog(m);
+      // places filed onto this map's world before it had a map
+      { const pid = m.placeId || (W().cosmos?.bodies || []).find(b => (b.mapIds || []).includes(m.id))?.entryId, wait = pid ? waitingForPin(pid) : [];
+        if (wait.length) { side.insertAdjacentHTML('beforeend', `<div class="map-waiting small">📍 <b>${wait.length}</b> place${wait.length > 1 ? 's' : ''} on this world want${wait.length > 1 ? '' : 's'} a pin: ${wait.slice(0, 6).map(e => esc(e.name)).join(', ')}${wait.length > 6 ? '…' : ''} <button class="small" id="m-wait">Place ${wait.length > 1 ? 'them' : 'it'}</button></div>`);
+          side.querySelector('#m-wait').onclick = () => { const next = i => { const e = wait[i]; if (!e) { renderMap(main, id); return; } pinSpotDialog(e, [m], () => next(i + 1)); }; next(0); }; } }
       side.querySelectorAll('[data-goto]').forEach(a => a.onclick = e => {
         e.preventDefault(); selected = a.dataset.goto; const pp = m.pins.find(x => x.id === selected); centerOn(pp.x, pp.y); drawSide();
       });
@@ -814,4 +821,25 @@ export function renderMap(main, id) {
   if (mode !== 'draw') drawSide();
   return () => {
     if (mode === 'draw') keepDraw = { id, t: Date.now() }; document.removeEventListener('keydown', onKey); document.removeEventListener('keyup', onKeyUp); ro.disconnect(); };
+}
+
+// deleting a map: what happens to its pins (and the places they stand for)
+export function deleteMapDialog(m, after = () => go('#/maps')) {
+  const w = W(), others = realMaps().filter(x => x.id !== m.id), only = pinEntries(m.id), np = (m.pins || []).length;
+  const bodyOf = x => (w.cosmos?.bodies || []).find(b => (b.mapIds || []).includes(x.id));
+  openModal(`<h2>🗑 Delete the map “${esc(m.name)}”?</h2>
+    ${np ? `<p class="muted small">It has ${np} pin${np > 1 ? 's' : ''}${only.length ? `, standing for ${only.length} place${only.length > 1 ? 's' : ''} that aren’t pinned anywhere else` : ''}. What should happen to them?</p>
+    <label class="dm-opt"><input type="radio" name="dmp" value="keep" checked> <span><b>Keep the places</b><br><span class="muted small">Their entries stay in the Encyclopaedia, the Web and the Cosmos, just without a pin.</span></span></label>
+    ${others.length ? `<label class="dm-opt"><input type="radio" name="dmp" value="move"> <span><b>Move the pins to another map</b> <select id="dm-to" style="width:auto">${others.map(x => `<option value="${x.id}">${esc(x.name)}${bodyOf(x) ? ` (${esc(bodyOf(x).name)})` : ''}</option>`).join('')}</select><br><span class="muted small">They land in the same spot on the picture; you can drag them after. Places move into that map’s place.</span></span></label>` : ''}
+    <label class="dm-opt"><input type="radio" name="dmp" value="delete"> <span><b>Delete what the pins stand for</b><br><span class="muted small">${only.length ? `Removes ${only.map(e => esc(e.name)).slice(0, 8).join(', ')}${only.length > 8 ? ` and ${only.length - 8} more` : ''} from the Encyclopaedia, the Web and everywhere they’re linked.` : 'No places are pinned only here, so nothing else is deleted.'}</span></span></label>` : '<p class="muted small">It has no pins.</p>'}
+    <div class="modal-actions"><button data-a="no">Cancel</button><button class="danger" data-a="yes">Delete the map</button></div>`, md2 => {
+    md2.querySelector('[data-a=no]').onclick = closeModal;
+    md2.querySelector('#dm-to')?.addEventListener('change', () => { md2.querySelector('input[value=move]').checked = true; });
+    md2.querySelector('[data-a=yes]').onclick = () => {
+      const pins = md2.querySelector('input[name=dmp]:checked')?.value || 'keep', toMapId = md2.querySelector('#dm-to')?.value || '';
+      const r = deleteMap(m.id, { pins, toMapId }); closeModal();
+      toast(pins === 'move' ? `Map deleted; ${r.n} pins moved` : pins === 'delete' ? `Map deleted, with ${r.n} place${r.n === 1 ? '' : 's'}` : 'Map deleted; its places are kept');
+      after();
+    };
+  });
 }

@@ -41,6 +41,7 @@ import * as encounter from './views/encounter.js';
 import * as artcards from './views/artcards.js';
 import { initCloud, onConflict, connected as cloudConnected, status as syncStatus } from './cloud.js';
 import { initTray, fabUndoStep } from './tools/tray.js';
+import { initFloaters, addFloater, removeFloater, hasFloater } from './tools/floaters.js';
 import { initAssets, migrateWorld } from './assets.js';
 import { initUndo, undoStep, redoStep, canUndo, canRedo, track as trackUndo, resetHistory } from './undo.js';
 import { newEntryDialog } from './views/entries.js';
@@ -119,9 +120,11 @@ function bindNavDrag(nav) {
   });
   nav.addEventListener('dragend', () => { clear(); nav.querySelectorAll('.dragging').forEach(x => x.classList.remove('dragging')); dragged = null; });
   nav.addEventListener('contextmenu', e => {
-    if (!e.target.closest('a[data-nav]') || !navSaved()) return;
+    const a = e.target.closest('a[data-nav]'); if (!a) return;
     e.preventDefault();
-    contextMenu(e.clientX, e.clientY, [{ header: 'Sidebar tabs' }, { icon: '↺', label: 'Put the tabs back in their usual order', action: () => { try { localStorage.removeItem(NAV_ORDER); } catch { /* storage unavailable */ } renderNav(location.hash.replace(/^#\/?/, '').split('?')[0]); } }]);
+    const href = a.dataset.nav, n = NAV.find(x => x?.href === href), label = n?.label || a.title.split(' — ')[0], icon = a.querySelector('span')?.textContent || '🪟';
+    contextMenu(e.clientX, e.clientY, [{ header: label }, { icon: '🫧', label: hasFloater(href) ? 'Remove its floating icon' : 'Floating icon', action: () => hasFloater(href) ? removeFloater(href) : addFloater({ href, label, icon }) },
+      ...(navSaved() ? [{ icon: '↺', label: 'Put the tabs back in their usual order', action: () => { try { localStorage.removeItem(NAV_ORDER); } catch { /* storage unavailable */ } renderNav(location.hash.replace(/^#\/?/, '').split('?')[0]); } }] : [])]);
   });
 }
 
@@ -181,7 +184,13 @@ export function route() {
   }
   renderNav(path);
   main.scrollTop = 0;
-  const r = {
+  const r = pagesFor(main, a, b)[view];
+  cleanup = r ? r() : home.render(main);
+}
+
+// every page, drawn into any element (the main page, or a floating window)
+function pagesFor(main, a, b) {
+  return {
     '': () => home.render(main),
     worlds: () => home.renderPicker(main),
     entries: () => entries.renderList(main, a),
@@ -225,8 +234,12 @@ export function route() {
     news: () => renderNews(main),
     host: () => tableView.renderHost(main),
     table: () => tableView.renderTable(main, a, b),
-  }[view];
-  cleanup = r ? r() : home.render(main);
+  };
+}
+export function renderPageInto(el, hash) {
+  const [view, a, b] = hash.replace(/^#\/?/, '').split('?')[0].split('/').map(decodeURIComponent);
+  if (!W() && !['appearance', 'shortcuts', 'news', 'cloud', 'worlds', ''].includes(view)) { el.innerHTML = '<p class="muted">Open a world first.</p>'; return null; }
+  const r = pagesFor(el, a, b)[view]; return r ? r() : null;
 }
 
 // ---------- Side panel (Ctrl/Cmd+click any link) ----------
@@ -387,6 +400,7 @@ window.addEventListener('lf-news', navNow);
 
 // ---------- Dice tray & keyboard shortcuts ----------
 const tray = initTray();
+initFloaters(renderPageInto);
 function shortcutsHelp() {
   const groups = {}; for (const [id, g, label, , scope] of SC.ACTIONS) { const k = SC.keyOf(id); if (k) (groups[g] = groups[g] || []).push([k, label]); }
   openModal(`<h2>Keyboard shortcuts</h2><div class="sc-help">${Object.entries(groups).map(([g, rows]) => `<div><h4>${g}</h4><table class="fields-table">${rows.map(([k, v]) => `<tr><td>${SC.pretty(k)}</td><td>${v}</td></tr>`).join('')}</table></div>`).join('')}
