@@ -1770,3 +1770,12 @@ body.nav-collapsed .ver-chip { justify-content: center; padding: 0 0 4px; }
 .fs-link { font-size: .85em; opacity: .7; }
 .fs-lock { opacity: .4; } .fs-lock.on { opacity: 1; }
 @media (max-width: 640px) { .fs-row { grid-template-columns: 1fr auto auto; } .fs-row .fs-l { grid-column: 1 / -1; } .fs-row select { grid-column: 1 / -1; max-width: none; } }
+
+/* dimensions wheel: right-click menu and reshape mode */
+.wh-menu { position: absolute; z-index: 20; min-width: 220px; padding: 5px; background: var(--panel, #161a2e); border: 1px solid rgba(255,255,255,.14); border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.5); display: flex; flex-direction: column; }
+.wh-menu button { all: unset; cursor: pointer; padding: 7px 10px; border-radius: 6px; font-size: 13px; }
+.wh-menu button:hover:not([disabled]) { background: rgba(255,210,122,.14); }
+.wh-menu button[disabled] { opacity: .4; cursor: default; }
+.wh-menu hr { border: 0; border-top: 1px solid rgba(255,255,255,.1); margin: 4px 2px; }
+.wh-mh { padding: 6px 10px 4px; font-weight: 600; font-size: 13px; }
+#wh-reshape.on { background: rgba(255,210,122,.22); border-color: #ffd27a; }

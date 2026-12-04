@@ -4,6 +4,14 @@
 // or, when an update brings several features, `sections`: one { title, icon, summary, added, improved, fixed } per feature.
 // The build stamp beside it (js/build.js) is written automatically by tools/build_precache.py.
 export const CHANGES = [
+  { v: '1.20', date: '2026-12-04', title: 'Redraw the Dimensions wheel', icon: '☸',
+    summary: 'The Dimensions wheel is now yours to shape. Right-click it for Loreforge’s own menu, and switch on ✏️ Reshape to push ring edges in and out and bend the borders between sectors.',
+    added: ['A right-click menu on the wheel: choose a sector’s dimension, ✂ split it exactly where you clicked, merge it with the sector before or after, add a ring inside or outside, remove a ring, reshape borders, or reset a ring’s shape (or every shape).',
+      '✏️ Reshape mode (from the menu or the new button beside ＋ Ring). White dots around every ring edge push that part of the edge in or out, and the edge curves smoothly between them; a purple square in the middle of every sector border bends it. Press Esc or click the button again to finish.',
+      'The side panel for a sector gains ＋ Ring inside, ＋ Ring outside and ↺ Reset shape.'],
+    improved: ['Rings can never cross: a reshaped edge stops short of the rings either side of it, and a bent border stops short of its neighbours.',
+      'Dragging a ring edge or a sector border outside reshape mode still works as before, and keeps any shape you have given it.',
+      'Names sit in the middle of reshaped sectors, and clicking, hovering and dropping dimensions follow the new shapes exactly.'] },
   { v: '1.19', date: '2026-12-04', title: 'Story Forge, built from your world', icon: '🔮',
     summary: 'Story Forge no longer uses AI. Every story is built from your own world first, in parts you can lock, re-roll, roll from your own tables or rewrite by hand.',
     sections: [
