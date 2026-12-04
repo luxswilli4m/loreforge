@@ -1,6 +1,7 @@
 import { cultureMainHTML, placeCulturesHTML, isCulture, libraryDialog } from './cultures.js';
 import { W, TYPES, recordKinds, DEFAULT_RECORDS, DEFAULT_TYPES, CORE_TYPES, defaultCategories, applyCategories, getEntry, newEntry, deleteEntry, backlinks, mentionsIn, save, uid, formatDate } from '../store.js';
 import { suggestName } from '../tools/generators.js';
+import { hosting, shareEntry } from '../host.js';
 import { personName, placeNameIn, styleOptionsHTML, valueToStyle, nameSettings } from '../names/engine.js';
 import { openBuilder } from './builder.js';
 import * as A from '../assets.js';
@@ -287,6 +288,7 @@ export function renderView(main, id) {
       ${e.type === 'location' ? `<a class="btn" href="#/forge?loc=${e.id}&kind=bounty" title="Generate a bounty, quest or rumours set here">🔮 Forge a story here</a>` : ''}
       ${e.type === 'location' ? `<button id="e-wholives" title="Roll someone who lives here, in this place’s cultures and faiths">🧙 Who lives here?</button>` : ''}
       ${hasSheet ? `<a class="btn" href="#/combat?add=${e.id}">⚔️ Add to combat</a>` : ''}
+      ${hosting() ? `<button id="e-show" title="Show this entry to the players at your table (never its GM secret)">📤 Show players</button>` : ''}
       <a class="btn" href="#/graph?focus=${e.id}">🕸️ Web</a>
       <a class="btn primary" href="#/entry/${e.id}/edit" style="background:var(--accent);color:var(--on-accent)">✎ Edit</a>
       <button class="danger" id="del">Delete</button></div>
@@ -296,6 +298,7 @@ export function renderView(main, id) {
     if (await confirmDialog(`Delete “${e.name}”? Links to it elsewhere will show as broken.`)) { deleteEntry(e.id); go(`#/entries/${e.type}`); }
   };
   main.querySelector('#addrel').onclick = () => relationDialog(e);
+  main.querySelector('#e-show')?.addEventListener('click', async () => { await shareEntry(e.id); toast(`Showing “${e.name}” to your players`); });
   main.querySelector('#e-wholives')?.addEventListener('click', () => openBuilder({ depth: 'quick', homeId: e.id, title: `Who lives in ${e.name}?` }));
   // maps of this place: upload one, or turn the entry's own picture into one (then pin it, trace it…)
   const upMap = main.querySelector('#e-upmap');

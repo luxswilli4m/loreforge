@@ -9,6 +9,7 @@ const PIXEL = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAA
 const cache = new Map();       // id -> object URL
 let remoteFetch = null;        // set by cloud sync: async id => Blob | null
 export function setRemoteFetch(fn) { remoteFetch = fn; }
+export const getRemoteFetch = () => remoteFetch;
 
 export async function getBlob(ref) {
   const id = isAsset(ref) ? idOf(ref) : ref;

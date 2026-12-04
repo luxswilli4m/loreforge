@@ -1,3 +1,5 @@
+import * as tableView from './views/table.js';
+import { S as hostS, hosting, savedHost, startHosting, people as tablePeople } from './host.js';
 import { initLicence, has as hasKey } from './licence.js';
 import { renderNews, newsOnStart, unread as newsUnread } from './news.js';
 import { initSaving, statusOf, statusClick, checkNewer } from './folder.js';
@@ -58,6 +60,7 @@ const NAV = [
   { href: '#/quests', icon: '🧭', label: 'Quests', match: /^(quests|quest)(\/|$)/ },
   { href: '#/journals', icon: '✒️', label: 'Journals', match: /^(journals|journal)/ },
   { href: '#/gm', icon: '🛡️', label: 'GM Screen', match: /^gm/ },
+  { href: '#/host', icon: '🎙', label: 'Host a session', match: /^host/ },
   { href: '#/builder', icon: '🧙', label: 'Character builder', match: /^builder/ },
   { href: '#/bestiary', icon: '🐲', label: 'Bestiary', match: /^bestiary/ },
   { href: '#/combat', icon: '⚔️', label: 'Combat tracker', match: /^combat/ },
@@ -171,7 +174,7 @@ export function route() {
     if (W()) setTimeout(() => checkNewer(W()).catch(console.error), 400);
     if (W()) migrateWorld(W()).then(changed => { if (changed) { save(); toast('Optimised this world’s pictures'); } }).catch(console.error);
   }
-  if (!W() && view !== 'worlds' && view !== 'appearance' && view !== 'cloud' && view !== 'shortcuts' && view !== 'news') {
+  if (!W() && view !== 'worlds' && view !== 'appearance' && view !== 'cloud' && view !== 'shortcuts' && view !== 'news' && view !== 'table') {
     renderNav('worlds');
     cleanup = home.renderPicker(main);
     return;
@@ -220,6 +223,8 @@ export function route() {
     forge: () => forge.render(main),
     cloud: () => { if (hasKey('cloud')) return cloudView.render(main); location.replace('#/'); import('./licence.js').then(L => L.keyDialog()); },
     news: () => renderNews(main),
+    host: () => tableView.renderHost(main),
+    table: () => tableView.renderTable(main, a, b),
   }[view];
   cleanup = r ? r() : home.render(main);
 }
@@ -368,6 +373,8 @@ window.addEventListener('beforeunload', () => { saveNow(); });
   onConflict(cloudView.conflictPrompt);
   startCloud();
   newsOnStart().catch(console.error);
+  // the GM reloaded mid-session: pick hosting up again with the same link
+  { const h = savedHost(); if (h?.active && W()?.id === h.worldId) startHosting({ resume: true }).catch(console.error); }
   import('./packs.js').then(P => P.loadOfficialPacks()).catch(console.error);
 })();
 
@@ -436,6 +443,12 @@ window.addEventListener('lf-sync', e => {
     s.reload = '';
   }
 });
+
+// ---------- hosting: the sidebar shows the session while it runs ----------
+const hostEl = document.createElement('a');
+hostEl.id = 'host-ind'; hostEl.href = '#/host'; hostEl.className = 'sync-ind host-ind hidden';
+document.querySelector('.sidebar-foot').prepend(hostEl);
+window.addEventListener('lf-host', () => { const on = hosting(); hostEl.classList.toggle('hidden', !on); if (on) { const n = tablePeople().filter(p => !p.gm).length; hostEl.innerHTML = `<span>🎙</span><span class="nl">Hosting · ${n} player${n === 1 ? '' : 's'}</span>`; hostEl.title = 'You’re hosting a session. Click to manage it.'; } });
 
 // ---------- undo / redo ----------
 const undoBar = document.createElement('div');

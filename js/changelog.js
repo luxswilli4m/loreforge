@@ -4,6 +4,22 @@
 // or, when an update brings several features, `sections`: one { title, icon, summary, added, improved, fixed } per feature.
 // The build stamp beside it (js/build.js) is written automatically by tools/build_precache.py.
 export const CHANGES = [
+  { v: '1.24', date: '2026-12-04', title: 'Host a session', icon: '🎙',
+    summary: 'Run your world for your players live. Your Loreforge hosts the table and players join from a link on any device, with nothing to install, no account and no server in between: their browsers connect straight to yours.',
+    sections: [
+    { title: 'Hosting', icon: '🎙',
+      summary: '🎙 Host a session in the sidebar starts a session for the open world and gives you a link to send your players.',
+      added: ['A link with the session’s password built in, so only people you send it to can join. Connections are encrypted end to end.',
+        'See who’s at the table, and remove someone if you need to.',
+        'Reload or close the tab by accident and hosting picks up again with the same link; players reconnect by themselves.',
+        'The sidebar shows 🎙 Hosting and how many players are connected while a session runs.'] },
+    { title: 'What players see', icon: '👀',
+      summary: 'Players get their own table screen with five tabs.',
+      added: ['📜 Handouts: show players an entry (its picture, summary, details and text, never its GM secret), a map or a note you write. 📤 Show players also appears on every entry while you host. New handouts pop up for players.',
+        '⚔️ Initiative and 🗺 Battle map: your combat tracker and battle map, live as you run them, in the same player-safe view as their second window. Hidden creatures and enemy hit points stay hidden.',
+        '🎲 Dice & chat: everyone rolls and talks in one shared log; your own rolls there are public, the dice tray stays private.',
+        '📝 Party notes everyone at the table can edit.',
+        'Pictures come straight from your app the first time a player needs them, then stay on their device.'] }] },
   { v: '1.23', date: '2026-12-04', title: 'Official expansion packs', icon: '📦',
     summary: 'Loreforge can now receive expansion packs: new name themes, species and culture defaults, titles and random tables, published by the developer and delivered on your next visit.',
     added: ['Official packs appear in World settings → Names alongside the core pack, marked “official”. Switch any of them off there, as with your own packs.',
