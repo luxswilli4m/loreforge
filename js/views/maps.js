@@ -851,7 +851,7 @@ export function renderMap(main, id) {
     if (!geo) { img.removeAttribute('href'); fxNote = `Set where this map sits on ${fxBody.name} to see what weather events did to it.`; drawSideSafe(); return; }
     fxNote = geo.guessed ? 'Its longitudes are a guess from its shape; set its edges to place events exactly.' : '';
     const Wd = Math.min(1024, m.w), H = Math.max(1, Math.round(Wd * m.h / m.w));
-    const px = paintFx(fxBody, evs, at.year, at.day + 0.5, geo, Wd, H, { world: world && (globeable(m) || world.whole) ? world : null, yearLen: N, pathPoint: PH.pathPoint, elapsed: PH.elapsed, skip: tw ? (e, c) => terrainShapes(e, c) && !['burn', 'blowdown', 'dead'].includes(e.kind) : null });
+    const px = paintFx(fxBody, evs, at.year, at.day + 0.5, geo, Wd, H, { world: world?.data ? world : null, yearLen: N, pathPoint: PH.pathPoint, elapsed: PH.elapsed, skip: tw ? (e, c) => terrainShapes(e, c) && !['burn', 'blowdown', 'dead'].includes(e.kind) : null });
     if (!px) { img.removeAttribute('href'); return; }
     const cv = document.createElement('canvas'); cv.width = Wd; cv.height = H; cv.getContext('2d').putImageData(new ImageData(px, Wd, H), 0, 0);
     img.setAttribute('href', cv.toDataURL('image/png'));

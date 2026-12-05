@@ -4,6 +4,11 @@
 // or, when an update brings several features, `sections`: one { title, icon, summary, added, improved, fixed } per feature.
 // The build stamp beside it (js/build.js) is written automatically by tools/build_precache.py.
 export const CHANGES = [
+  { v: '1.26.1', date: '2026-12-05', title: 'Weather events on kingdom and city maps', icon: '🗺',
+    summary: 'Place events on a zoomed-in map, and see them in fine detail there.',
+    added: ['When you place a weather event or draw its path, choose any of the world’s maps that knows where it sits, a kingdom or a city as well as the whole world, and click it exactly.'],
+    improved: ['Floods and sinking coasts follow the real coastline on maps of part of a world too, not just on whole-world maps.'],
+    fixed: ['Maps of a region, kingdom or continent made with the Map generator were sometimes treated as the whole world (wrapped round the globe and used for its climate). Only maps made at Whole world size, or pictures shaped about 2:1, are now.'] },
   { v: '1.26', date: '2026-12-04', title: 'Import, real orbits, floating windows and a lot of polish', icon: '🧭',
     summary: 'Bring your world in from World Anvil, Kanka, Obsidian or any Markdown notes; take it out again as Markdown any time; and a short guided start for new worlds. Every built-in random table now lives in the core pack, so expansion packs can add to them.',
     sections: [

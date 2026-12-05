@@ -81,7 +81,7 @@ export function centres(p, pathPoint) {
 // the land the effects touch at a moment, painted into a grid of lat/lon cells.
 // geo: { latN, latS, lonW, lonE }, W × H cells. world: generated world data (for coast-aware floods), or null
 export function paint(b, events, year, day, geo, Wd, H, { world = null, yearLen, pathPoint, elapsed, skip = null } = {}) {
-  const R = +b.sci?.v?.radiusKm || 6371, out = new Uint8ClampedArray(Wd * H * 4), coast = world ? coastKm(world, R) : null;
+  const R = +b.sci?.v?.radiusKm || 6371, out = new Uint8ClampedArray(Wd * H * 4), coast = world ? coastKm(world, R, geo) : null;
   let any = false;
   for (const p of events) {
     const cons = p.cons; if (!cons?.on || !cons.effects?.length) continue;
@@ -100,7 +100,7 @@ export function paint(b, events, year, day, geo, Wd, H, { world = null, yearLen,
           let dmin = Infinity; if (e.global) dmin = 0; else for (const c of cs) { const dk = havKm(c[0], c[1], lat, lon, R); if (dk < dmin) dmin = dk; }
           if (dmin > r * 1.25) continue;
           let k = dmin <= r ? 1 : 1 - (dmin - r) / (r * 0.25);
-          if (F.coast && coast) { const ci = cellOf(world, lat, lon); const dc = coast[ci]; if (dc < 0) { if (e.kind !== 'sink') continue; } else if (inland != null && dc > Math.max(inland, cellKmOf(world, R) * 1.1)) continue; }
+          if (F.coast && coast) { const ci = cellOf(world, lat, lon, geo); const dc = coast[ci]; if (dc < 0) { if (e.kind !== 'sink') continue; } else if (inland != null && dc > Math.max(inland, cellKmOf(world, R, geo) * 1.1)) continue; }
           if (F.glow && dmin < r * 0.35) k = Math.min(1, k * 1.3);
           const i = (y * Wd + x) * 4, a = alpha * k, prev = out[i + 3] / 255, na = a + prev * (1 - a);
           if (na <= 0) continue;
@@ -114,25 +114,26 @@ export function paint(b, events, year, day, geo, Wd, H, { world = null, yearLen,
 }
 // for a generated world: km from each land cell to the sea (sea cells get -1)
 const coastCache = new WeakMap();
-export function coastKm(world, R) {
+const WHOLE = { latN: 90, latS: -90, lonW: -180, lonE: 180, whole: true };
+export function coastKm(world, R, geo = WHOLE) {
   const d = world.data, hit = coastCache.get(d); if (hit) return hit;
-  const { GW, GH } = d, dist = new Float32Array(GW * GH), INF = 1e9, dy = Math.PI * R / GH;
+  const { GW, GH } = d, dist = new Float32Array(GW * GH), INF = 1e9, wrap = !!geo.whole || Math.abs(geo.lonE - geo.lonW) >= 359;
+  const dy = Math.abs(geo.latN - geo.latS) / GH * D * R;
   for (let i = 0; i < GW * GH; i++) dist[i] = d.isOcean[i] ? 0 : INF;
-  const dxOf = y => Math.max(0.05, Math.cos((90 - (y + 0.5) / GH * 180) * D)) * 2 * Math.PI * R / GW;
+  const dxOf = y => Math.max(0.05, Math.cos((geo.latN + (geo.latS - geo.latN) * (y + 0.5) / GH) * D)) * Math.abs(geo.lonE - geo.lonW) / GW * D * R;
+  const nb = (x, dxs) => { const n = x + dxs; return wrap ? (n + GW) % GW : n; };
   for (let pass = 0; pass < 2; pass++) {
-    const ys = pass ? [...Array(GH).keys()].reverse() : [...Array(GH).keys()];
-    for (const y of ys) { const dx = dxOf(y), dg = Math.hypot(dx, dy), ny = pass ? y + 1 : y - 1;
-      const xs = pass ? [...Array(GW).keys()].reverse() : [...Array(GW).keys()];
-      for (const x of xs) { const i = y * GW + x; let v = dist[i];
-        const xp = pass ? (x + 1) % GW : (x - 1 + GW) % GW; v = Math.min(v, dist[y * GW + xp] + dx);
-        if (ny >= 0 && ny < GH) { v = Math.min(v, dist[ny * GW + x] + dy, dist[ny * GW + (x + 1) % GW] + dg, dist[ny * GW + (x - 1 + GW) % GW] + dg); }
+    for (let yy = 0; yy < GH; yy++) { const y = pass ? GH - 1 - yy : yy, dx = dxOf(y), dg = Math.hypot(dx, dy), ny = pass ? y + 1 : y - 1;
+      for (let xx = 0; xx < GW; xx++) { const x = pass ? GW - 1 - xx : xx, i = y * GW + x; let v = dist[i];
+        const xp = nb(x, pass ? 1 : -1); if (xp >= 0 && xp < GW) v = Math.min(v, dist[y * GW + xp] + dx);
+        if (ny >= 0 && ny < GH) { v = Math.min(v, dist[ny * GW + x] + dy); for (const s2 of [1, -1]) { const xn = nb(x, s2); if (xn >= 0 && xn < GW) v = Math.min(v, dist[ny * GW + xn] + dg); } }
         dist[i] = v; } }
   }
   const out = new Float32Array(GW * GH); for (let i = 0; i < out.length; i++) out[i] = d.isOcean[i] ? -1 : dist[i];
   coastCache.set(d, out); return out;
 }
-const cellKmOf = (world, R) => 2 * Math.PI * R / world.data.GW;
-const cellOf = (world, lat, lon) => { const d = world.data, gy = Math.min(d.GH - 1, Math.max(0, Math.floor((90 - lat) / 180 * d.GH))), gx = Math.min(d.GW - 1, Math.max(0, Math.floor(((lon + 180) % 360 + 360) % 360 / 360 * d.GW))); return gy * d.GW + gx; };
+const cellKmOf = (world, R, geo = WHOLE) => Math.abs(geo.lonE - geo.lonW) / world.data.GW * D * R * Math.max(0.2, Math.cos(((geo.latN + geo.latS) / 2) * D));
+const cellOf = (world, lat, lon, geo = WHOLE) => { const d = world.data, gy = Math.min(d.GH - 1, Math.max(0, Math.floor((geo.latN - lat) / (geo.latN - geo.latS) * d.GH))); let fx = (lon - geo.lonW) / (geo.lonE - geo.lonW); if (geo.whole) fx = ((fx % 1) + 1) % 1; const gx = Math.min(d.GW - 1, Math.max(0, Math.floor(fx * d.GW))); return gy * d.GW + gx; };
 
 // where a map sits on its world: a whole world is pole to pole; part of a world keeps its edges in m.geo
 export function mapGeo(m, whole) {

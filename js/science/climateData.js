@@ -118,7 +118,8 @@ export function lockDay(b, year, i, value) {
 // the planet's whole-world map, if it has one (for the globe)
 export function worldMapOf(b) {
   const maps = (b.mapIds || []).map(id => (W().maps || []).find(m => m.id === id)).filter(m => m && !m.layerOf);
-  return maps.find(m => m.gen?.kind === 'world') || maps.find(m => m.w && m.h && m.w / m.h > 1.7 && m.w / m.h < 2.3) || null;
+  const whole = m => m.gen?.whole === true || (m.gen?.whole !== false && m.w && m.h && m.w / m.h > (m.gen ? 1.85 : 1.7) && m.w / m.h < (m.gen ? 2.15 : 2.3));
+  return maps.find(m => m.gen?.kind === 'world' && whole(m)) || maps.find(whole) || null;
 }
 
 // the planet-wide average temperature (°C) for a set of model inputs

@@ -1672,7 +1672,7 @@ export function render(main) {
       state.labelNames = state.labelNames || {};
       for (const l of data.gen.regionLabels) if (l.cont != null && l.key) state.labelNames[l.key] = l.name;
       if (state.realms) for (const rl of state.realms) { const g2 = data.gen.realms.find(x => x.rid === rl.id); if (g2) rl.name = g2.name; }
-      gen = { kind: 'world', edit: await A.storeBlob(await editToBlob(state, { ...memo.world })), style: memo.world.style };
+      gen = { kind: 'world', whole: memo.world.size === 'world', edit: await A.storeBlob(await editToBlob(state, { ...memo.world })), style: memo.world.style };
     } else {
       gen = { kind: 'city', edit: await A.storeBlob(await cityToBlob(ced || data.gen, { ...memo.city })), style: memo.city.style };
     }

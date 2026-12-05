@@ -43,10 +43,10 @@ export async function worldOn(m, b, year, day) {
   const ch = changesOn(b, year, day); if (!ch.list.length) return null;
   const key = `${m.id}:${m.gen.edit}:${ch.sig}`, hit = worldCache.get(key); if (hit) return hit;
   const bs = await base(m); if (!bs) return null;
-  const { o, ed: ed0, data0 } = bs, whole = o.size === 'world' || (o.mapW && o.mapW / Math.max(1, o.mapH) > 1.8);
+  const { o, ed: ed0, data0 } = bs, whole = m.gen.whole ?? (o.size === 'world' || (o.mapW && o.mapW / Math.max(1, o.mapH) > 1.85));
   const geo = mapGeo(m, whole); if (!geo) return null;
   const ed = cloneEdit(ed0), { GW, GH, h, ridge, biome } = ed, sea = ed.sea, span = Math.max(0.05, ed.hmax - sea);
-  const R = +b.sci?.v?.radiusKm || 6371, coast = whole ? coastKm({ data: data0 }, R) : null;
+  const R = +b.sci?.v?.radiusKm || 6371, coast = coastKm({ data: data0 }, R, geo);
   // a cell of the map's grid is often tens of km across: anything smaller still marks the cells it touches
   const cellKm = Math.abs(geo.lonE - geo.lonW) * D * R * Math.cos(((geo.latN + geo.latS) / 2) * D) / GW || 50;
   for (let y = 0; y < GH; y++) {

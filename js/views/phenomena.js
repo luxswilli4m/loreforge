@@ -7,6 +7,8 @@ import { FX, autoFill } from '../science/consequences.js';
 import { worldMapOf, yearInfo } from '../science/climateData.js';
 import { calendarFor } from '../science/panel.js';
 import { mapTexture } from './globe.js';
+import * as A from '../assets.js';
+import { mapGeo } from '../science/consequences.js';
 import { fromDayIndex, daysBeforeYear, dayIndex } from '../store.js';
 
 const latTxt = v => `${Math.abs(Math.round(v * 10) / 10)}° ${v >= 0 ? 'N' : 'S'}`, lonTxt = v => `${Math.abs(Math.round(v * 10) / 10)}° ${v >= 0 ? 'E' : 'W'}`;
@@ -160,23 +162,35 @@ export function eventDialog(b, p, { at, onDone, draft } = {}) {
 const pathKm = (b, path) => { const R = +b.sci?.v?.radiusKm || 6371, D = Math.PI / 180; let s = 0; for (let i = 1; i < path.length; i++) { const a = path[i - 1], z = path[i], dl = (z[0] - a[0]) * D, dn = (z[1] - a[1]) * D, h = Math.sin(dl / 2) ** 2 + Math.cos(a[0] * D) * Math.cos(z[0] * D) * Math.sin(dn / 2) ** 2; s += 2 * Math.asin(Math.min(1, Math.sqrt(h))) * R; } return s; };
 
 // ---------- the flat map: pick a spot, or draw a path ----------
-async function mapDialog(b, d, done) {
-  const mp = worldMapOf(b), tex = mp ? (await mapTexture(mp).catch(() => null))?.tex : null, isPath = d.motion.mode === 'path';
+// the maps of a world that know where they sit on it (a whole-world map, or a map of part of it with its edges set)
+function placedMaps(b) {
+  const w = W(), wm = worldMapOf(b), ids = new Set([...(b.mapIds || []), ...w.maps.filter(m => b.entryId && m.placeId === b.entryId).map(m => m.id)]);
+  const all = w.maps.filter(m => ids.has(m.id) && !m.layerOf && m.image);
+  return all.map(m => ({ m, geo: mapGeo(m, m === wm) })).sort((a, z) => (z.m === wm) - (a.m === wm));
+}
+async function mapDialog(b, d, done, useId) {
+  const isPath = d.motion.mode === 'path', maps = placedMaps(b), pick = maps.find(x => x.m.id === useId && x.geo) || maps.find(x => x.geo), mp = pick?.m || null, geo = pick?.geo || { latN: 90, latS: -90, lonW: -180, lonE: 180, whole: true };
+  let tex = null;
+  if (mp && geo.whole) tex = (await mapTexture(mp).catch(() => null))?.tex?.canvas || null;
+  else if (mp) tex = await new Promise(res => { A.url(mp.image).then(u => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = u; }).catch(() => res(null)); });
+  const aspect = geo.whole ? 0.5 : Math.min(1.4, Math.max(0.3, (mp?.h || 1) / (mp?.w || 2)));
   let path = (d.motion.path || []).map(x => [...x]), pt = [d.lat, d.lon], drag = -1;
   openModal(`<h2>🗺 ${isPath ? 'Draw its path' : 'Where is it?'}</h2>
     <p class="muted small" style="margin-top:0">${isPath ? 'Click to add points along the way; drag a point to move it, right-click a point to remove it. The path follows the curve of the world between points.' : 'Click where it is centred.'} ${mp ? '' : `${esc(b.name)} has no whole-world map yet, so this is a plain grid of latitude and longitude.`}</p>
-    <div class="ev-map"><canvas id="evm" width="1440" height="720"></canvas></div>
+    ${maps.length > 1 ? `<div class="row" style="gap:6px;align-items:center;margin-bottom:6px"><span class="small">Map</span><select id="evm-map" style="width:auto">${maps.map(x => `<option value="${x.m.id}" ${x.m === mp ? 'selected' : ''} ${x.geo ? '' : 'disabled'}>${esc(x.m.name)}${x.geo?.whole ? ' (whole world)' : x.geo ? '' : ' (set where it sits on its map page first)'}</option>`).join('')}</select><span class="muted small">use a map of a kingdom or a city to place it exactly</span></div>` : ''}
+    <div class="ev-map"><canvas id="evm" width="1440" height="${Math.round(1440 * aspect)}"></canvas></div>
     <div class="row" style="gap:6px;margin-top:6px;align-items:center"><span class="small" id="evm-at"></span><span style="flex:1"></span>${isPath ? '<button class="small" id="evm-undo">↶ Remove last point</button><button class="small" id="evm-clear">Clear</button>' : ''}</div>
     <div class="modal-actions"><button data-a="no">Cancel</button><button class="primary" data-a="ok">Done</button></div>`, m => {
     m.classList.add('modal-wide');
     const cv = m.querySelector('#evm'), g = cv.getContext('2d'), Wd = cv.width, H = cv.height;
-    const X = lon => (lon + 180) / 360 * Wd, Y = lat => (90 - lat) / 180 * H;
-    const toLL = e => { const r = cv.getBoundingClientRect(); return [Math.max(-89.9, Math.min(89.9, 90 - (e.clientY - r.top) / r.height * 180)), Math.max(-180, Math.min(180, (e.clientX - r.left) / r.width * 360 - 180))]; };
+    const X = lon => (lon - geo.lonW) / (geo.lonE - geo.lonW) * Wd, Y = lat => (geo.latN - lat) / (geo.latN - geo.latS) * H;
+    const toLL = e => { const r = cv.getBoundingClientRect(); return [Math.max(-89.9, Math.min(89.9, geo.latN + (geo.latS - geo.latN) * (e.clientY - r.top) / r.height)), Math.max(-180, Math.min(180, geo.lonW + (geo.lonE - geo.lonW) * (e.clientX - r.left) / r.width))]; };
+    m.querySelector('#evm-map')?.addEventListener('change', ev => { if (isPath) d.motion.path = path; else { d.lat = +pt[0].toFixed(4); d.lon = +pt[1].toFixed(4); } closeModal(); mapDialog(b, d, done, ev.target.value); });
     const R = +b.sci?.v?.radiusKm || 6371, radDeg = (d.radius / R) * 180 / Math.PI;
     const draw = () => {
-      if (tex) g.drawImage(tex.canvas, 0, 0, Wd, H); else { g.fillStyle = '#21405f'; g.fillRect(0, 0, Wd, H); }
-      g.strokeStyle = 'rgba(255,255,255,.18)'; g.lineWidth = 1; for (let la = -60; la <= 60; la += 30) { g.beginPath(); g.moveTo(0, Y(la)); g.lineTo(Wd, Y(la)); g.stroke(); } for (let lo = -150; lo <= 150; lo += 30) { g.beginPath(); g.moveTo(X(lo), 0); g.lineTo(X(lo), H); g.stroke(); }
-      g.strokeStyle = 'rgba(255,210,122,.45)'; g.beginPath(); g.moveTo(0, Y(0)); g.lineTo(Wd, Y(0)); g.stroke();
+      if (tex) g.drawImage(tex, 0, 0, Wd, H); else { g.fillStyle = '#21405f'; g.fillRect(0, 0, Wd, H); }
+      if (geo.whole) { g.strokeStyle = 'rgba(255,255,255,.18)'; g.lineWidth = 1; for (let la = -60; la <= 60; la += 30) { g.beginPath(); g.moveTo(0, Y(la)); g.lineTo(Wd, Y(la)); g.stroke(); } for (let lo = -150; lo <= 150; lo += 30) { g.beginPath(); g.moveTo(X(lo), 0); g.lineTo(X(lo), H); g.stroke(); }
+        g.strokeStyle = 'rgba(255,210,122,.45)'; g.beginPath(); g.moveTo(0, Y(0)); g.lineTo(Wd, Y(0)); g.stroke(); }
       const k = P.kindOf(d);
       if (isPath) {
         const full = d.motion.end === 'loop' && path.length > 2 ? [...path, path[0]] : path;
@@ -186,7 +200,7 @@ async function mapDialog(b, d, done) {
         path.forEach((p2, i) => { g.beginPath(); g.arc(X(p2[1]), Y(p2[0]), i === 0 ? 10 : 7, 0, Math.PI * 2); g.fillStyle = i === 0 ? '#5fd38a' : i === path.length - 1 ? '#e05a3a' : '#fff'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#000'; g.stroke(); });
         m.querySelector('#evm-at').textContent = path.length ? `${path.length} point${path.length === 1 ? '' : 's'} · ${Math.round(pathKm(b, path)).toLocaleString()} km · green is the start, red the end` : 'Click on the map to start the path.';
       } else {
-        const rx = radDeg / Math.max(0.15, Math.cos(pt[0] * Math.PI / 180)) / 360 * Wd, ry = radDeg / 180 * H;
+        const rx = radDeg / Math.max(0.15, Math.cos(pt[0] * Math.PI / 180)) / Math.abs(geo.lonE - geo.lonW) * Wd, ry = radDeg / Math.abs(geo.latN - geo.latS) * H;
         g.fillStyle = k.color + '55'; g.strokeStyle = k.color; g.lineWidth = 2; g.beginPath(); g.ellipse(X(pt[1]), Y(pt[0]), Math.max(4, rx), Math.max(4, ry), 0, 0, Math.PI * 2); g.fill(); g.stroke();
         g.font = '28px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(k.icon, X(pt[1]), Y(pt[0]));
         m.querySelector('#evm-at').textContent = `${latTxt(pt[0])}, ${lonTxt(pt[1])}`;
@@ -200,7 +214,7 @@ async function mapDialog(b, d, done) {
     m.querySelector('#evm-undo')?.addEventListener('click', () => { path.pop(); draw(); });
     m.querySelector('#evm-clear')?.addEventListener('click', () => { path = []; draw(); });
     m.querySelector('[data-a=no]').onclick = () => { closeModal(); reopen(); };
-    m.querySelector('[data-a=ok]').onclick = () => { if (isPath) d.motion.path = path; else { d.lat = +pt[0].toFixed(2); d.lon = +pt[1].toFixed(2); } closeModal(); reopen(); };
+    m.querySelector('[data-a=ok]').onclick = () => { if (isPath) d.motion.path = path; else { d.lat = +pt[0].toFixed(4); d.lon = +pt[1].toFixed(4); } closeModal(); reopen(); };
     draw();
   });
   // the event editor was replaced by this window: bring it back with the draft

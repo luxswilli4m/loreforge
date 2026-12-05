@@ -46,7 +46,7 @@ export async function mapTexture(m) {
   return img.naturalWidth ? { tex: textureFromCanvas(img), world: null } : null;
 }
 // is this map one that can wrap round a globe? (a generated whole world, or a 2:1 picture)
-export const globeable = m => !!m && !m.layerOf && ((m.gen?.kind === 'world') || (m.w && m.h && m.w / m.h > 1.7 && m.w / m.h < 2.3));
+export const globeable = m => !!m && !m.layerOf && (m.gen?.whole === true || (m.gen?.whole !== false && m.w && m.h && m.w / m.h > 1.85 && m.w / m.h < 2.15) || (!m.gen && m.w && m.h && m.w / m.h > 1.7 && m.w / m.h < 2.3));
 
 // ---------- the view ----------
 // opts: { tex: {px}, shade(lat, lon, rgbInt) → rgbInt (recolour), lines: () => [lat…] dotted latitudes,
