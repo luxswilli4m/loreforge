@@ -219,12 +219,12 @@ export function render(main) {
     const all = [...PREVIEWS.map(([k, l]) => [k, '', l]), ['parchment', 'marker', 'Marker']];
     let i = Math.max(0, all.findIndex(([k, lk]) => k === style && lk === (look || '')));
     openModal('<div id="afbig"></div>', m => {
-      m.classList.add('modal-wide');
+      m.classList.add('af-big-modal');
       const root = m.querySelector('#afbig');
       const paint = () => {
         const [k, lk, l] = all[i];
         root.innerHTML = `<h2>${esc(cur.name || 'Icon')} <span class="muted small">· ${esc(l)}</span></h2>
-          <div class="af-big"><img src="${previewURL(k, lk, 480)}" alt="" class="af-big-img"><div class="af-big-side"><span class="muted small">On a map</span>${[24, 36, 56].map(sz => `<img src="${previewURL(k, lk, sz * 2)}" style="width:${sz}px;height:${sz}px" alt="">`).join('')}</div></div>
+          <div class="af-big"><img src="${previewURL(k, lk, 680)}" alt="" class="af-big-img"><div class="af-big-side"><span class="muted small">On a map</span>${[24, 36, 56].map(sz => `<img src="${previewURL(k, lk, sz * 2)}" style="width:${sz}px;height:${sz}px" alt="">`).join('')}</div></div>
           <div class="seg small" style="width:auto;margin-top:8px">${all.map(([, , l2], j) => `<button data-bj="${j}" class="${j === i ? 'on' : ''}">${esc(l2)}</button>`).join('')}</div>
           <div class="modal-actions"><span class="muted small" style="margin-right:auto">← → to switch styles</span><button class="primary" data-a="ok">Close</button></div>`;
         root.querySelectorAll('[data-bj]').forEach(b => b.onclick = () => { i = +b.dataset.bj; paint(); });

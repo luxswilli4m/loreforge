@@ -1998,7 +1998,7 @@ label.chk-row input { width: auto; margin: 0; }
 .af-pv { cursor: zoom-in; }
 .af-pv:hover img { outline: 2px solid var(--accent); }
 .af-big { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
-.af-big-img { width: min(480px, 70vw); height: auto; border-radius: 10px; border: 1px solid var(--line); }
+.af-big-img { width: min(340px, 62vw); max-width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--line); }
 .af-big-side { display: flex; flex-direction: column; gap: 10px; align-items: center; }
 .af-big-side img { border-radius: 4px; }
 
@@ -2013,3 +2013,8 @@ label.chk-row input { width: auto; margin: 0; }
 .ver-chip { flex-shrink: 0; line-height: 1.35; }
 body.nav-collapsed .ver-chip { align-self: center; max-width: 100%; margin: 0 auto 4px; font-size: .7em; }
 body.nav-collapsed .ver-chip.newer { margin: 2px auto 8px; padding: 4px 10px; font-size: .8em; }
+
+/* the enlarged icon preview: a compact box, not a full-width one */
+.modal.af-big-modal { width: min(500px, 94vw); }
+.af-big-modal .af-big { justify-content: center; }
+.af-big-modal .seg { flex-wrap: wrap; }
