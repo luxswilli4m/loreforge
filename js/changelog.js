@@ -4,6 +4,8 @@
 // or, when an update brings several features, `sections`: one { title, icon, summary, added, improved, fixed } per feature.
 // The build stamp beside it (js/build.js) is written automatically by tools/build_precache.py.
 export const CHANGES = [
+  { v: '1.26.4', date: '2026-12-05', title: 'Version badge fix', icon: '🩹',
+    fixed: ['With the sidebar folded to icons, the version number and the ⬆ update button are no longer cut off at the top and bottom.'] },
   { v: '1.26.3', date: '2026-12-05', title: 'Edit your shapes, and a dice toolbar', icon: '🛠️',
     added: ['Floating icons dock onto the 🎲: drag one onto the dice and it snaps on, making a quick toolbar. Drag more on to add them, or drag one away to undock it. A small arrow at the end of the toolbar folds it away; while it’s folded a small arrow beside the dice (with how many are docked) opens it again. The toolbar follows the dice when you move it: with the dice near the top or bottom of the screen it runs sideways, near the left or right it runs up or down, and it always grows away from the nearer edge.',
       '⤢ on a floating window now opens that page in a browser window of its own, which you can move to another screen. Your main window stays where it was, and the two keep in step: a change saved in one shows up in the other.',

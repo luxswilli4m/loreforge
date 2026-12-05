@@ -2009,3 +2009,7 @@ label.chk-row input { width: auto; margin: 0; }
 .dock-arrow { position: fixed; z-index: 99; width: 22px; height: 22px; padding: 0; border-radius: 50%; font-size: 15px; line-height: 1; display: grid; place-items: center; background: var(--panel, #1d1b24); border: 1px solid var(--accent, #e2a64a); color: var(--accent, #e2a64a); box-shadow: 0 3px 10px rgba(0,0,0,.4); }
 .dock-arrow.hidden { display: none; }
 .dock-arrow.folded::after { content: attr(data-n); position: absolute; top: -7px; right: -7px; min-width: 14px; height: 14px; border-radius: 7px; background: var(--accent, #e2a64a); color: #1b1408; font-size: 9px; font-weight: 700; display: grid; place-items: center; }
+/* the version chip never gets squashed by the sidebar's column (it was cut top and bottom when folded) */
+.ver-chip { flex-shrink: 0; line-height: 1.35; }
+body.nav-collapsed .ver-chip { align-self: center; max-width: 100%; margin: 0 auto 4px; font-size: .7em; }
+body.nav-collapsed .ver-chip.newer { margin: 2px auto 8px; padding: 4px 10px; font-size: .8em; }
