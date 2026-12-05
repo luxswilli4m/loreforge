@@ -2025,3 +2025,24 @@ body.nav-collapsed .ver-chip.newer { margin: 2px auto 8px; padding: 4px 10px; fo
 
 /* the full name of an icon, shown above its card on hover */
 .af-tipname { position: fixed; z-index: 1300; pointer-events: none; max-width: 260px; padding: 4px 9px; border-radius: 6px; background: var(--panel, #1d1b24); border: 1px solid var(--accent, #e2a64a); color: var(--ink, #eee); font-size: .78em; box-shadow: 0 4px 14px rgba(0,0,0,.45); }
+/* GM Screen party: the table fits its card (the PP column and each row's ✕ were pushed past the edge) */
+.gm-party .party-table { table-layout: fixed; }
+.gm-party .party-table th:nth-child(n+2):nth-child(-n+6) { width: 40px; padding: 4px 1px; text-align: center; }
+.gm-party .party-table th:last-child { width: 26px; }
+.gm-party .party-table td:first-child { width: auto; }
+.gm-party .party-table td:first-child input { min-width: 0; width: 100%; }
+.gm-party .party-table input.num { width: 100%; min-width: 0; max-width: none; padding: 5px 2px; }
+.gm-party .party-table td:last-child .icon { width: 24px; min-width: 0; padding: 0; }
+/* the dice table fits a narrow column: its header wraps, the tray never spills past the edge, and below ~640px wide it stacks */
+.dice-table.embedded { container-type: inline-size; }
+.dt-body { grid-template-columns: 250px minmax(0, 1fr); }
+.dt-stage { overflow: hidden; }
+.dt-head { flex-wrap: wrap; row-gap: 6px; }
+.dt-head b { white-space: nowrap; }
+.dt-head select { min-width: 0; max-width: 100%; }
+@container (max-width: 560px) { .dt-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 320px; overflow-y: auto; } .dt-pool { border-right: 0; border-bottom: 1px solid var(--line); max-height: none; overflow: visible; } }
+/* the Dice page stacks (quick roll above the table) while the window is too narrow for both side by side */
+@media (max-width: 1180px) { .dice-page { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; height: auto; } .dp-side { overflow: visible; } .dp-table { height: 70vh; } }
+/* session rows on a narrow screen: the progress bar moves under the name instead of running into it */
+.session-row .progress { flex-shrink: 0; }
+@media (max-width: 600px) { .session-row { flex-wrap: wrap; row-gap: 6px; } .session-row > div:nth-child(2) { flex-basis: calc(100% - 60px); } .session-row .progress { order: 5; flex: 1 1 100%; margin-left: 44px; } }
