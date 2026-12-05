@@ -570,6 +570,8 @@ label.check { display: flex; align-items: center; gap: 7px; color: var(--text); 
 /* ---------- Asset Forge ---------- */
 .af-shell { display: grid; grid-template-columns: 230px minmax(0, 1fr) 300px; gap: 14px; height: calc(100vh - 216px); min-height: 480px; }
 .af-list, .af-side { margin: 0; overflow-y: auto; }
+/* with nothing open, the tip box is only as tall as its text */
+.af-side.af-tip { align-self: start; height: auto; }
 .af-main { display: flex; flex-direction: column; gap: 8px; min-height: 0; min-width: 0; }
 .af-gallery { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px; background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius); }
 .af-gallery[hidden] { display: none; }

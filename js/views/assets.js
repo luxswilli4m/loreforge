@@ -59,7 +59,7 @@ export function render(main) {
       and they’ll repaint themselves to match every map style, just like the built-in icons. You can trace over a picture as a guide.</p>
       <button class="primary" id="af-new2">＋ Make a map icon</button></div>`;
     pane.querySelector('#af-new2').onclick = newIcon;
-    side.innerHTML = `<h4>How custom icons are used</h4><p class="small muted">Open the <a href="#/generate">Map generator</a>, start editing, choose <b>🐉 Map icons</b> — your icons sit at the top under their group name.</p>`;
+    side.classList.add('af-tip'); side.innerHTML = `<h4>How custom icons are used</h4><p class="small muted">Open the <a href="#/generate">Map generator</a>, start editing, choose <b>🐉 Map icons</b> — your icons sit at the top under their group name.</p>`;
     drawList();
     return;
   }
@@ -187,7 +187,7 @@ export function render(main) {
   // ---------- side panel: colours, outline, layers, previews ----------
   function drawSide() {
     const s = sel >= 0 ? cur.shapes[sel] : null, fill = s ? (s.fill || '') : ed.fill, stroke = s ? s.stroke !== false : ed.stroke, lw = s ? (s.lw || 1) : ed.lw;
-    side.innerHTML = `
+    side.classList.remove('af-tip'); side.innerHTML = `
       <h4>${s ? 'Selected shape' : 'New shapes'}</h4>
       <label>Fill</label>
       <div class="af-roles">${ROLES.map(([k, l]) => `<button class="swatch-dot ${fill === k ? 'on' : ''}" data-fill="${k}" title="${l} (changes with the map style)" style="background:${roleColor(k)}"></button>`).join('')}
