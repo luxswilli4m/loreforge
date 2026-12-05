@@ -1893,7 +1893,7 @@ body.table-view #main { padding-top: 0; }
 .sk-pick-dot { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; border: 2px solid #fff; background: #e0533d; box-shadow: 0 0 0 2px rgba(0,0,0,.5); pointer-events: none; }
 
 /* floating icons and their windows */
-.float-fab { position: fixed; z-index: 99; width: 48px; height: 48px; border-radius: 50%; font-size: 22px; display: grid; place-items: center; padding: 0; background: var(--panel, #1d1b24); border: 1px solid var(--accent, #e2a64a); box-shadow: 0 6px 18px rgba(0,0,0,.45); cursor: grab; touch-action: none; }
+.float-fab { position: fixed; z-index: 99; width: 48px; height: 48px; border-radius: 50%; font-size: 22px; display: grid; place-items: center; padding: 0; background: var(--panel, #1d1b24); border: 1px solid var(--accent, #e2a64a); box-shadow: 0 6px 18px rgba(0,0,0,.45); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
 .float-fab.on { background: var(--accent, #e2a64a); }
 .float-win { position: fixed; z-index: 82; display: flex; flex-direction: column; background: var(--bg, #14121a); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 18px 50px rgba(0,0,0,.55); overflow: hidden; resize: both; min-width: 260px; min-height: 160px; }
 .float-win.snapped { border-radius: 0; resize: none; }
@@ -2001,3 +2001,11 @@ label.chk-row input { width: auto; margin: 0; }
 .af-big-img { width: min(480px, 70vw); height: auto; border-radius: 10px; border: 1px solid var(--line); }
 .af-big-side { display: flex; flex-direction: column; gap: 10px; align-items: center; }
 .af-big-side img { border-radius: 4px; }
+
+/* floating icons docked on the dice: a quick toolbar */
+.float-fab.docked { width: 44px; height: 44px; font-size: 20px; }
+.float-fab.hidden { display: none; }
+#dice-fab.dock-target { outline: 3px dashed var(--accent, #e2a64a); outline-offset: 4px; }
+.dock-arrow { position: fixed; z-index: 99; width: 22px; height: 22px; padding: 0; border-radius: 50%; font-size: 15px; line-height: 1; display: grid; place-items: center; background: var(--panel, #1d1b24); border: 1px solid var(--accent, #e2a64a); color: var(--accent, #e2a64a); box-shadow: 0 3px 10px rgba(0,0,0,.4); }
+.dock-arrow.hidden { display: none; }
+.dock-arrow.folded::after { content: attr(data-n); position: absolute; top: -7px; right: -7px; min-width: 14px; height: 14px; border-radius: 7px; background: var(--accent, #e2a64a); color: #1b1408; font-size: 9px; font-weight: 700; display: grid; place-items: center; }

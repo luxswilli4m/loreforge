@@ -1,4 +1,4 @@
-import { dbAll, dbPut, dbDel, assetGet, assetPut } from './db.js';
+import { dbAll, dbGet, dbPut, dbDel, assetGet, assetPut } from './db.js';
 import { migrateRealms } from './realms.js';
 import { migrateCosmos, tidyPlaces, ensureBodyEntries } from './places.js';
 
@@ -62,7 +62,7 @@ export function recordKinds(w = state.world) {
 
 export const state = { world: null, worlds: [] };
 // other modules (cloud sync) can listen for saves and deletions
-export const hooks = { afterSave: [], afterDelete: [] };
+export const hooks = { afterSave: [], afterDelete: [], external: [] };
 
 export const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
 
@@ -71,8 +71,23 @@ export function save(opts) {
   if (!state.world) return;
   if (!opts?.keepTime) state.world.updated = Date.now(); // keepTime: bookkeeping that isn't a change to the world (e.g. noting a backup)
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => dbPut(state.world).then(() => hooks.afterSave.forEach(f => f(state.world))).catch(e => console.error('Save failed', e)), 250);
+  saveTimer = setTimeout(() => { saveTimer = null; const w = state.world; dbPut(w).then(() => { hooks.afterSave.forEach(f => f(w)); tellOtherWindows(w); }).catch(e => console.error('Save failed', e)); }, 250);
 }
+
+// ---------- more than one window of Loreforge open (e.g. a page opened in its own window on a second screen) ----------
+// After each save, the other windows are told; one showing the same world reloads it from storage and redraws.
+const WIN = Math.random().toString(36).slice(2), winChan = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('loreforge-world') : null;
+function tellOtherWindows(w) { try { winChan?.postMessage({ from: WIN, id: w.id, updated: w.updated }); } catch { /* nothing to tell */ } }
+winChan?.addEventListener('message', async ({ data }) => {
+  const w = state.world; if (!data || data.from === WIN || !w || data.id !== w.id || !(data.updated > (w.updated || 0))) return;
+  if (saveTimer) return; // this window has a change of its own about to be saved; the other window will catch up from it
+  const fresh = await dbGet(data.id).catch(() => null); if (!fresh || !(fresh.updated > (w.updated || 0))) return;
+  const nw = normalizeWorld(fresh);
+  for (const k of Object.keys(w)) delete w[k];
+  Object.assign(w, nw); // same object, so everything holding the world sees the new version
+  applyCategories(w);
+  hooks.external.forEach(f => { try { f(w); } catch (e) { console.error(e); } });
+});
 
 // ---------- automatic snapshots (kept in this browser, newest first) ----------
 let lastSnapCheck = Date.now();
@@ -101,7 +116,7 @@ export async function restoreSnapshot(t) {
 }
 export function saveNow() {
   clearTimeout(saveTimer);
-  return state.world ? dbPut(state.world) : Promise.resolve();
+  return state.world ? dbPut(state.world).then(() => tellOtherWindows(state.world)) : Promise.resolve();
 }
 
 export async function loadWorlds() {

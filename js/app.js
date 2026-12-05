@@ -3,7 +3,7 @@ import { S as hostS, hosting, savedHost, startHosting, people as tablePeople } f
 import { initLicence, has as hasKey } from './licence.js';
 import { renderNews, newsOnStart, unread as newsUnread } from './news.js';
 import { initSaving, statusOf, statusClick, checkNewer } from './folder.js';
-import { state, loadWorlds, openWorld, saveNow, save, uid, W, TYPES, applyCategories, recordKinds, getEntry, getSession, getJournal, getMap, getQuest, getDoc } from './store.js';
+import { state, loadWorlds, openWorld, saveNow, save, uid, W, TYPES, applyCategories, recordKinds, getEntry, getSession, getJournal, getMap, getQuest, getDoc, hooks } from './store.js';
 import { $, esc, query, go, openModal, closeModal, typeColor, plain, toast, contextMenu } from './util.js';
 import * as home from './views/home.js';
 import * as entries from './views/entries.js';
@@ -440,6 +440,12 @@ syncEl.id = 'sync-ind'; syncEl.href = '#/cloud';
 document.querySelector('.sidebar-foot').prepend(syncEl);
 syncEl.classList.toggle('hidden', !hasKey('cloud'));
 let reloadTimer;
+hooks.external.push(() => {
+  clearTimeout(reloadTimer);
+  const tryIt = () => { const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '') || document.activeElement?.isContentEditable;
+    if (typing || $('#modal-root').innerHTML) { reloadTimer = setTimeout(tryIt, 1500); return; } route(); };
+  reloadTimer = setTimeout(tryIt, 300);
+});
 window.addEventListener('lf-sync', e => {
   const s = e.detail;
   const map = { idle: ['☁️', 'Synced'], syncing: ['↻', 'Syncing…'], pending: ['☁️', 'Saving soon…'], error: ['⚠️', 'Sync problem'], offline: ['📴', 'Offline'], conflict: ['⚠️', 'Needs attention'], off: ['☁️', 'Not syncing'] };
