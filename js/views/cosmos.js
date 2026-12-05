@@ -434,12 +434,14 @@ export function render(main) {
   function drawClock() {
     if (!clockEl) return;
     const cal = selCal() || w.calendar, selB = selected?.kind === 'body' && cz.bodies.find(x => x.id === selected.id), mainLabel = selCal() ? `🪐 ${esc(calName(cal))}` : `🌐 ${esc(w.calendar.name || 'Universal')}${selB ? ` <span class="muted small" title="Give it a calendar in the Timeline to read its own days">(${esc(selB.name)} has no calendar of its own)</span>` : ''}`, off = Math.abs(TV.vh - nowVH()) > 0.5;
-    const html = !clockOpen ? `<button class="cz-ck-mini" data-ck="open" title="Show the date reader">🕰 ${clockOfCal(cal)}</button>` : `<div class="cz-ck-top"><b>${mainLabel}</b><span style="flex:1"></span><button class="icon small" data-ck="min" title="Shrink">▾</button></div>
-      <div class="cz-ck-date">${clockOfCal(cal)}</div>
+    // the frame is only rebuilt when it changes; the ticking dates are written into it, so buttons stay clickable while it plays
+    const html = !clockOpen ? `<button class="cz-ck-mini" data-ck="open" title="Show the date reader">🕰 <span data-ckd="main"></span></button>` : `<div class="cz-ck-top"><b>${mainLabel}</b><span style="flex:1"></span><button class="icon small" data-ck="min" title="Shrink">▾</button></div>
+      <div class="cz-ck-date" data-ckd="main"></div>
       <div class="cz-ck-ctl"><button class="small" data-ck="now" title="Back to the world’s date"${off ? '' : ' disabled'}>⏮ Today</button><button class="small" data-ck="rev" title="Run backwards">${TV.speed < 0 ? '▶' : '◀'}</button><button class="small" data-ck="slow" title="Slower">−</button><button class="small primary" data-ck="play" title="${TV.playing ? 'Pause' : 'Play'}">${TV.playing ? '⏸' : '▶'}</button><button class="small" data-ck="fast" title="Faster">＋</button><span class="small muted">${speedLabel()}</span><span style="flex:1"></span><button class="small" data-ck="goto" title="Jump to a date">📅</button></div>
-      ${timers.map(id => { const c2 = allCalendars().find(x => x.id === id); return c2 ? `<div class="cz-ck-timer"><span>${c2.planetId ? '🪐' : '📅'} ${esc(calName(c2))}</span><span>${clockOfCal(c2)}</span><button class="icon small" data-rm="${esc(id)}" title="Remove">✕</button></div>` : ''; }).join('')}
+      ${timers.map(id => { const c2 = allCalendars().find(x => x.id === id); return c2 ? `<div class="cz-ck-timer"><span>${c2.planetId ? '🪐' : '📅'} ${esc(calName(c2))}</span><span data-ckd="${esc(c2.id)}"></span><button class="icon small" data-rm="${esc(id)}" title="Remove">✕</button></div>` : ''; }).join('')}
       <div class="cz-ck-foot"><button class="small" data-ck="add">＋ Timer</button><span class="muted small">${off ? 'Viewing only: the world’s date stays ' + esc(formatDate(w.calendar.current)) : 'Today in your world'}</span></div>`;
     if (html !== clockHTML) { clockEl.innerHTML = html; clockHTML = html; clockEl.classList.toggle('min', !clockOpen); }
+    clockEl.querySelectorAll('[data-ckd]').forEach(el => { const c2 = el.dataset.ckd === 'main' ? cal : allCalendars().find(x => x.id === el.dataset.ckd); if (!c2) return; const t = clockOfCal(c2); if (el.innerHTML !== t) el.innerHTML = t; });
   }
   clockEl.addEventListener('click', e => {
     const rm = e.target.closest('[data-rm]')?.dataset.rm; if (rm) { timers = timers.filter(x => x !== rm); localStorage.setItem(TK, JSON.stringify(timers)); drawClock(); return; }

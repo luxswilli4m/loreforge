@@ -7,6 +7,8 @@ export const CHANGES = [
   { v: '1.26.2', date: '2026-12-05', title: 'Tidy-ups and safer calendars', icon: '🛠️',
     fixed: ['Asset Forge: with no icon open, the “How custom icons are used” box is now only as tall as its text instead of filling the whole side.', 'Timeline: today and the day you’re viewing sit tidily on one line (the 👁 marks the viewed day), with the calendar controls on their own row below.',
       '“Show these calendars” and “Show these eras”: each tick sits beside its name, with All and None buttons.',
+      'Cosmos date reader: pause, faster, slower and reverse work while it’s playing (the buttons were being redrawn under the pointer).',
+      'Under the Loreforge name, the version and the world’s name stay on one line each and are cut off neatly when the sidebar is narrow, instead of squashing.',
       'When a world’s science reshapes its calendar in the Cosmos (a new year length or number of months), every event, session, yearly day and today’s date now stays on the same day instead of pointing at a month that no longer exists.',
       'Dates already pointing at a missing month or day are found for you: a ⚠ on the Overview and the Timeline lists each one with a suggested real day you can change, and nothing moves until you say so. Such dates now read “(missing month 12)” instead of a blank.'] },
   { v: '1.26.1', date: '2026-12-05', title: 'Weather events on kingdom and city maps', icon: '🗺',

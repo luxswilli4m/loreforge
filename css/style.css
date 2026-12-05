@@ -1982,3 +1982,10 @@ label.chk-row:hover { background: var(--bg-3); }
 label.chk-row > * { flex: 0 0 auto; }
 label.chk-row > span:last-child { flex: 1 1 auto; min-width: 0; }
 label.chk-row input { width: auto; margin: 0; }
+
+/* the name, version and world under the logo: one line each, cut off rather than squashed when the sidebar is narrow */
+.brand { display: block; white-space: nowrap; overflow: hidden; text-overflow: clip; }
+.ver-chip { white-space: nowrap; overflow: hidden; max-width: 100%; min-width: 0; }
+.ver-chip span { flex: 0 0 auto; white-space: nowrap; }
+.ver-chip .nl { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.world-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
