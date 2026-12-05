@@ -4,8 +4,8 @@
 // or, when an update brings several features, `sections`: one { title, icon, summary, added, improved, fixed } per feature.
 // The build stamp beside it (js/build.js) is written automatically by tools/build_precache.py.
 export const CHANGES = [
-  { v: '1.26.2', date: '2026-12-05', title: 'Asset Forge tidy-up', icon: '🛠️',
-    fixed: ['Asset Forge: with no icon open, the “How custom icons are used” box is now only as tall as its text instead of filling the whole side.'] },
+  { v: '1.26.2', date: '2026-12-05', title: 'Tidy-ups', icon: '🛠️',
+    fixed: ['Asset Forge: with no icon open, the “How custom icons are used” box is now only as tall as its text instead of filling the whole side.', 'Timeline: today and the day you’re viewing sit tidily on one line (the 👁 marks the viewed day), with the calendar controls on their own row below.'] },
   { v: '1.26.1', date: '2026-12-05', title: 'Weather events on kingdom and city maps', icon: '🗺',
     summary: 'Place events on a zoomed-in map, and see them in fine detail there.',
     added: ['When you place a weather event or draw its path, choose any of the world’s maps that knows where it sits, a kingdom or a city as well as the whole world, and click it exactly.'],
