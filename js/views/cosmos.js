@@ -83,8 +83,12 @@ export function render(main) {
   const vhOf = (d, cal) => { cal = calOf(cal); return dayIndex(d, cal) * hrsOf(cal) * flowOf(cal) + (+cal.epoch || 0); };
   const nowVH = () => vhOf(w.calendar.current, w.calendar);
   const readAt = (vh, cal) => { cal = calOf(cal); const per = hrsOf(cal) * flowOf(cal), x = (vh - (+cal.epoch || 0)) / per + 1e-9, n = Math.floor(x); return { date: fromDayIndex(n, cal), hour: (x - n) * hrsOf(cal), hours: hrsOf(cal) }; };
-  const SPEEDS_T = [[1, '1 hour'], [6, '6 hours'], [24, '1 day'], [168, '1 week'], [720, '1 month'], [8766, '1 year'], [87660, '10 years']];
-  const TV = { vh: nowVH(), speed: (() => { const v = +localStorage.getItem('lf-cz-speed'); return SPEEDS_T.some(s => s[0] === Math.abs(v)) ? v : 24; })(), playing: localStorage.getItem('lf-cz-play') !== '0' };
+  // how much time passes per real second (in hours); negative runs backwards. 1 hour a second is the default.
+  const SPEEDS_T = [[1 / 3600, '1 second'], [10 / 3600, '10 seconds'], [1 / 60, '1 minute'], [10 / 60, '10 minutes'], [0.5, '30 minutes'], [1, '1 hour'], [6, '6 hours'], [12, '12 hours'], [24, '1 day'], [168, '1 week'], [336, '2 weeks'], [720, '1 month'], [8766, '1 year'], [87660, '10 years']];
+  const BIG_T = [24, 168, 336, 720, 8766]; // ↑ jumps through these
+  const near = (a, b) => Math.abs(a - b) < 1e-9 * Math.max(1, b);
+  const stepOf = v => { const i = SPEEDS_T.findIndex(x => near(x[0], Math.abs(v))); return i < 0 ? 5 : i; };
+  const TV = { vh: nowVH(), speed: (() => { const v = +localStorage.getItem('lf-cz-speed'); return v && SPEEDS_T.some(x => near(x[0], Math.abs(v))) ? v : 1; })(), playing: localStorage.getItem('lf-cz-play') !== '0' };
   const daysOn = () => (TV.vh - nowVH()) / 24; // Earth days from "now" to the viewing date
   const TAU = Math.PI * 2, hash = s => [...String(s)].reduce((a, ch) => a + ch.charCodeAt(0), 0);
   const upaCache = new Map(); const upa = sy => { if (!upaCache.has(sy?.id)) upaCache.set(sy?.id, sy ? unitsPerAU(sy) : 60); return upaCache.get(sy?.id); };
@@ -430,14 +434,24 @@ export function render(main) {
   const calName = cal => { const ent = cal.planetId && getEntry(cal.planetId); return ent ? `${ent.name}` : cal.name || 'Calendar'; };
   const clockOfCal = cal => { const r = readAt(TV.vh, cal), h = Math.floor(r.hour), m = Math.floor((r.hour - h) * 60); return `${esc(formatDate(r.date, false, cal))} <span class="muted">· ${h}:${String(m).padStart(2, '0')}</span>`; };
   const selCal = () => { const b = selected?.kind === 'body' && cz.bodies.find(x => x.id === selected.id); return b?.entryId ? worldCalendar(w, b.entryId) : null; };
-  const speedLabel = () => `${TV.speed < 0 ? '◀ ' : ''}${SPEEDS_T.find(x => x[0] === Math.abs(TV.speed))?.[1] || ''} a second`;
+  const speedLabel = () => `${TV.speed < 0 ? '⏪ backwards, ' : '⏩ '}${SPEEDS_T[stepOf(TV.speed)][1]} a second`;
+  // one notch faster in a direction: ⏩ speeds up going forwards (or, while going backwards, eases off and turns round); ⏪ the same backwards
+  function notch(dir) {
+    const i = stepOf(TV.speed), sgn = TV.speed < 0 ? -1 : 1;
+    if (sgn === dir) TV.speed = dir * SPEEDS_T[Math.min(SPEEDS_T.length - 1, i + 1)][0];
+    else TV.speed = i > 5 ? sgn * SPEEDS_T[i - 1][0] : dir * 1; // ease back down to an hour a second, then turn round
+  }
+  // ↓: from anything faster, straight back to an hour a second; from there, down through minutes to seconds
+  function smaller() { const sgn = TV.speed < 0 ? -1 : 1, i = stepOf(TV.speed); TV.speed = sgn * (i > 5 ? 1 : SPEEDS_T[Math.max(0, i - 1)][0]); }
+  function bigger() { const a = Math.abs(TV.speed), sgn = TV.speed < 0 ? -1 : 1, nx = BIG_T.find(x => x > a + 1e-9); TV.speed = sgn * (nx ?? BIG_T[0]); }
+  function keepSpeed() { try { localStorage.setItem('lf-cz-speed', TV.speed); localStorage.setItem('lf-cz-play', TV.playing ? '1' : '0'); } catch { /* storage unavailable */ } }
   function drawClock() {
     if (!clockEl) return;
     const cal = selCal() || w.calendar, selB = selected?.kind === 'body' && cz.bodies.find(x => x.id === selected.id), mainLabel = selCal() ? `🪐 ${esc(calName(cal))}` : `🌐 ${esc(w.calendar.name || 'Universal')}${selB ? ` <span class="muted small" title="Give it a calendar in the Timeline to read its own days">(${esc(selB.name)} has no calendar of its own)</span>` : ''}`, off = Math.abs(TV.vh - nowVH()) > 0.5;
     // the frame is only rebuilt when it changes; the ticking dates are written into it, so buttons stay clickable while it plays
     const html = !clockOpen ? `<button class="cz-ck-mini" data-ck="open" title="Show the date reader">🕰 <span data-ckd="main"></span></button>` : `<div class="cz-ck-top"><b>${mainLabel}</b><span style="flex:1"></span><button class="icon small" data-ck="min" title="Shrink">▾</button></div>
       <div class="cz-ck-date" data-ckd="main"></div>
-      <div class="cz-ck-ctl"><button class="small" data-ck="now" title="Back to the world’s date"${off ? '' : ' disabled'}>⏮ Today</button><button class="small" data-ck="rev" title="Run backwards">${TV.speed < 0 ? '▶' : '◀'}</button><button class="small" data-ck="slow" title="Slower">−</button><button class="small primary" data-ck="play" title="${TV.playing ? 'Pause' : 'Play'}">${TV.playing ? '⏸' : '▶'}</button><button class="small" data-ck="fast" title="Faster">＋</button><span class="small muted">${speedLabel()}</span><span style="flex:1"></span><button class="small" data-ck="goto" title="Jump to a date">📅</button></div>
+      <div class="cz-ck-ctl"><button class="small" data-ck="now" title="Back to the world’s date"${off ? '' : ' disabled'}>⏮ Today</button><span class="cz-ck-trio"><button class="small" data-ck="back" title="Faster backwards (← key)">⏪</button><button class="small primary cz-ck-pp" data-ck="play" title="${TV.playing ? 'Pause' : 'Play'} (space)">${TV.playing ? '⏸' : '▶'}</button><button class="small" data-ck="fwd" title="Faster forwards (→ key)">⏩</button></span><button class="small cz-ck-speed" data-ck="reset" title="Back to 1 hour a second. Keys: space plays and pauses, ← → faster backwards or forwards, ↑ a day, a week, two weeks, a month, a year, ↓ back to an hour, then minutes and seconds.">${speedLabel()}</button><span style="flex:1"></span><button class="small" data-ck="goto" title="Jump to a date">📅</button></div>
       ${timers.map(id => { const c2 = allCalendars().find(x => x.id === id); return c2 ? `<div class="cz-ck-timer"><span>${c2.planetId ? '🪐' : '📅'} ${esc(calName(c2))}</span><span data-ckd="${esc(c2.id)}"></span><button class="icon small" data-rm="${esc(id)}" title="Remove">✕</button></div>` : ''; }).join('')}
       <div class="cz-ck-foot"><button class="small" data-ck="add">＋ Timer</button><span class="muted small">${off ? 'Viewing only: the world’s date stays ' + esc(formatDate(w.calendar.current)) : 'Today in your world'}</span></div>`;
     if (html !== clockHTML) { clockEl.innerHTML = html; clockHTML = html; clockEl.classList.toggle('min', !clockOpen); }
@@ -446,12 +460,12 @@ export function render(main) {
   clockEl.addEventListener('click', e => {
     const rm = e.target.closest('[data-rm]')?.dataset.rm; if (rm) { timers = timers.filter(x => x !== rm); localStorage.setItem(TK, JSON.stringify(timers)); drawClock(); return; }
     const a = e.target.closest('[data-ck]')?.dataset.ck; if (!a) return;
-    const i = SPEEDS_T.findIndex(x => x[0] === Math.abs(TV.speed)), sgnS = TV.speed < 0 ? -1 : 1, keepS = () => { try { localStorage.setItem('lf-cz-speed', TV.speed); localStorage.setItem('lf-cz-play', TV.playing ? '1' : '0'); } catch { /* storage unavailable */ } };
+    const keepS = keepSpeed;
     if (a === 'play') TV.playing = !TV.playing;
+    if (a === 'fwd') notch(1);
+    if (a === 'back') notch(-1);
+    if (a === 'reset') TV.speed = 1;
     if (a === 'now') { TV.vh = nowVH(); }
-    if (a === 'rev') TV.speed = -TV.speed;
-    if (a === 'slow') TV.speed = sgnS * SPEEDS_T[Math.max(0, i - 1)][0];
-    if (a === 'fast') TV.speed = sgnS * SPEEDS_T[Math.min(SPEEDS_T.length - 1, i + 1)][0];
     if (a === 'min' || a === 'open') { clockOpen = a === 'open'; localStorage.setItem('lf-cz-clock', clockOpen ? 'open' : 'min'); }
     if (a === 'add') {
       const cals = allCalendars().filter(c2 => !timers.includes(c2.id));
@@ -472,6 +486,21 @@ export function render(main) {
     keepS(); drawClock(); poke++;
   });
   drawClock();
+  // keyboard: space plays and pauses; ← and → speed it up backwards or forwards; ↑ jumps to a day, a week, two weeks, a month, a year; ↓ goes back to 1 hour a second, then down through minutes to seconds
+  const onKey = e => {
+    if (!clockEl.isConnected) { removeEventListener('keydown', onKey); return; }
+    const t = e.target; if (t.closest?.('input, textarea, select, [contenteditable], .modal')) return;
+    if (document.querySelector('#modal-root .modal') || e.ctrlKey || e.metaKey || e.altKey) return;
+    const k = e.key;
+    if (k === ' ') TV.playing = !TV.playing;
+    else if (k === 'ArrowRight') notch(1);
+    else if (k === 'ArrowLeft') notch(-1);
+    else if (k === 'ArrowUp') bigger();
+    else if (k === 'ArrowDown') smaller();
+    else return;
+    e.preventDefault(); if (k !== ' ') TV.playing = true; keepSpeed(); drawClock(); poke++;
+  };
+  addEventListener('keydown', onKey);
 
   // ---------- find a body ----------
   { const fi = main.querySelector('#cz-find'); if (fi) searchDropdown(fi, q => [

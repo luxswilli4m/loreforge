@@ -1989,3 +1989,8 @@ label.chk-row input { width: auto; margin: 0; }
 .ver-chip span { flex: 0 0 auto; white-space: nowrap; }
 .ver-chip .nl { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .world-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.cz-ck-trio { display: inline-flex; gap: 2px; }
+.cz-ck-trio button { min-width: 34px; }
+.cz-ck-pp { min-width: 42px !important; }
+.cz-ck-speed { background: none; border: 1px dashed var(--line); font-size: .8em; color: var(--muted); }
