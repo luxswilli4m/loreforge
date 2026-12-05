@@ -1969,3 +1969,16 @@ button.tl-drift { background: none; border: 1px dashed currentColor; padding: 2p
 .kd-item { text-align: left; }
 .kd-item.on { border-color: var(--accent); }
 .kd-fx { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 2px 10px; font-size: 12px; }
+
+.fd-list { display: flex; flex-direction: column; gap: 6px; max-height: 55vh; overflow: auto; }
+.fd-row { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.fd-to { display: flex; gap: 6px; align-items: center; }
+
+.fd-banner { border-color: var(--warn, #d9a441); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+
+/* a tick box and its label, on one line, left-aligned */
+label.chk-row { display: flex; justify-content: flex-start; align-items: center; gap: 10px; padding: 7px 10px; margin: 0; border-radius: 8px; font-weight: 400; font-size: .95em; color: var(--ink, inherit); cursor: pointer; text-align: left; }
+label.chk-row:hover { background: var(--bg-3); }
+label.chk-row > * { flex: 0 0 auto; }
+label.chk-row > span:last-child { flex: 1 1 auto; min-width: 0; }
+label.chk-row input { width: auto; margin: 0; }

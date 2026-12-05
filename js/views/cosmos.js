@@ -1,6 +1,6 @@
 // Cosmos: a spinnable 3D star chart of worlds, moons, stars and planes, with portals between them.
 // Bodies can open their maps; everything lives in world.cosmos = { bodies: [], links: [] }.
-import { W, uid, save, getMap, getEntry, newEntry, TYPES, ensureDimensions, dimsOf, materialDim, calOf, dayIndex, fromDayIndex, flowOf, formatDate, allCalendars } from '../store.js';
+import { W, uid, save, getMap, getEntry, newEntry, TYPES, ensureDimensions, dimsOf, materialDim, calOf, dayIndex, fromDayIndex, flowOf, formatDate, allCalendars, changeMonths } from '../store.js';
 import { yearFromDistance } from '../science/engine.js';
 import { clockDialog } from './dimensions.js';
 import { esc, md, openModal, closeModal, confirmDialog, editorHTML, attachEditor, typeColor, toast, contextMenu, closeContextMenu, go, searchDropdown, matchWords } from '../util.js';
@@ -1096,7 +1096,7 @@ function applyWorldDetails(b) {
   if (wd.useMain) { if (cal && cal !== w.calendar) w.calendars = w.calendars.filter(c => c !== cal); cal = w.calendar; cal.planetId = ent.id; }
   else if (!cal || cal === w.calendar) { if (cal === w.calendar) w.calendar.planetId = ''; cal = { id: uid(), name: `${b.name} calendar`, planetId: ent.id, hoursPerDay: wd.hours, epoch: 0, months: [], weekdays: [...w.calendar.weekdays], eras: [] }; (w.calendars = w.calendars || []).push(cal); }
   const yl = cal.months.reduce((a, x) => a + (+x.days || 0), 0);
-  if (cal.months.length !== wd.months || yl !== wd.yearDays) cal.months = shapeMonths(cal.months, wd.months, wd.yearDays, b.name);
+  if (cal.months.length !== wd.months || yl !== wd.yearDays) { const n = changeMonths(cal, () => { cal.months = shapeMonths(cal.months, wd.months, wd.yearDays, b.name); }); if (n) toast(`${n} date${n === 1 ? '' : 's'} moved so ${n === 1 ? 'it stays' : 'they stay'} on the same day in ${b.name}’s new months`); }
   cal.hoursPerDay = wd.hours; cal.seasons = wd.seasons;
   // continents: add any that are missing (existing ones are never removed)
   const have = w.entries.filter(e => e.type === 'location' && parentOf(e) === ent.id && /continent/i.test(placeKind(e))).length;

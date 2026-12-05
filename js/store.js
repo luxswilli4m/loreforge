@@ -327,7 +327,7 @@ export function formatDate(d, withWeekday = false, cal) {
   cal = calOf(cal);
   const era = eraFor(+d.year, cal);
   const yr = era ? `${+d.year - era.start + 1} ${era.abbr || era.name}` : `Year ${d.year}`;
-  const month = cal.months[+d.month]?.name || '';
+  const month = cal.months[+d.month]?.name || `(missing month ${+d.month + 1})`;
   let s = `${d.day || ''} ${month}, ${yr}`.trim();
   if (withWeekday && cal.weekdays.length) { const n = cal.weekdays.length; s = `${cal.weekdays[((dayIndex(d, cal) % n) + n) % n]}, ${s}`; }
   return s;
@@ -444,6 +444,42 @@ export function relabelDates(oldCal, newCal) {
   // days marked every year keep their month; a day past the month's new end moves to its last day
   for (const y of w.yearly || []) if ((y.cal || 'main') === 'main') { if (+y.month >= newCal.months.length) y.month = newCal.months.length - 1; y.day = Math.min(+y.day, +newCal.months[+y.month]?.days || 1); }
   return n; // day notes are kept by day number already, so they never move
+}
+// change a calendar's months safely: every date in it stays on the same moment (events, sessions, today, yearly days).
+// apply() makes the change; returns how many dates were moved
+export function changeMonths(cal, apply) {
+  const w = W(), isMain = cal === w.calendar || cal.id === 'main';
+  const before = JSON.parse(JSON.stringify({ months: cal.months, leap: cal.leap || null, eras: cal.eras || [], weekdays: cal.weekdays, hoursPerDay: cal.hoursPerDay, current: cal.current, id: cal.id }));
+  apply();
+  if (!calendarShapeChanged(before, cal)) return 0;
+  let n = 0;
+  if (isMain) {
+    const names = (w.yearly || []).map(y => (y.cal || 'main') === 'main' ? before.months[+y.month]?.name : null);
+    n = relabelDates(before, cal);
+    if (before.current) cal.current = fromDayIndex(dayIndex(before.current, before), cal);
+    // yearly days follow their month by name where it still exists
+    (w.yearly || []).forEach((y, i) => { if (!names[i]) return; const j = cal.months.findIndex(m => m.name === names[i]); if (j >= 0) y.month = j; y.month = Math.min(+y.month, cal.months.length - 1); y.day = Math.max(1, Math.min(+y.day, +cal.months[y.month]?.days || 1)); });
+  }
+  return n;
+}
+// dates that point at a month or day the calendar no longer has
+export function brokenDates(w = W()) {
+  const cal = w.calendar, out = [];
+  const bad = d => d && d.year !== '' && d.year != null && (!(+d.month >= 0 && +d.month < cal.months.length) || !(+d.day >= 1 && +d.day <= Math.max(1, monthDays(cal, +d.year, +d.month) || +cal.months[+d.month]?.days || 0)));
+  if (bad(cal.current)) out.push({ kind: 'today', label: 'Today in-world', get: () => cal.current, set: d => { cal.current = d; } });
+  for (const ev of w.events || []) if (bad(ev.date)) out.push({ kind: 'event', id: ev.id, label: ev.title || 'Untitled event', get: () => ev.date, set: d => { ev.date = d; } });
+  for (const s of w.sessions || []) if (bad(s.date)) out.push({ kind: 'session', id: s.id, label: s.title || s.name || 'Session', get: () => s.date, set: d => { s.date = d; } });
+  for (const y of w.yearly || []) if ((y.cal || 'main') === 'main' && bad({ year: 1, month: y.month, day: y.day })) out.push({ kind: 'yearly', id: y.id, label: y.name || y.title || 'Yearly day', yearly: true, get: () => ({ year: 1, month: y.month, day: y.day }), set: d => { y.month = d.month; y.day = d.day; } });
+  return out;
+}
+// where a broken date most likely belongs: counting on through the months as they are now (so day 13 of a missing
+// 14th month becomes a day early the next year), or the nearest real day if that fails
+export function suggestDate(d, cal = W().calendar) {
+  if (+d.month >= cal.months.length) {
+    const yl = cal.months.reduce((a, m, i) => a + (monthDays(cal, +d.year, i) || +m.days || 0), 0), over = (+d.month - cal.months.length) * Math.max(1, Math.round(yl / cal.months.length)) + (+d.day || 1);
+    return fromDayIndex(daysBeforeYear(cal, +d.year) + yl + over - 1, cal);
+  }
+  return healDate(d, cal);
 }
 const sameShape = (a, b) => a.months.length === b.months.length && a.months.every((m, i) => +m.days === +b.months[i].days);
 export const calendarShapeChanged = (oldCal, newCal) => !sameShape(oldCal, newCal);

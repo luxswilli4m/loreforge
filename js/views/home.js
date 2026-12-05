@@ -1,4 +1,4 @@
-import { state, createWorld, openWorld, deleteWorld, importWorld, W, TYPES, formatDate, dateKey } from '../store.js';
+import { state, createWorld, openWorld, deleteWorld, importWorld, W, TYPES, formatDate, dateKey, brokenDates } from '../store.js';
 import { esc, promptDialog, confirmDialog, pickFile, readText, toast, go, typeColor, typeBadge } from '../util.js';
 import { sampleWorld } from '../sample.js';
 import { startGuide, guideHTML, bindGuide } from './guide.js';
@@ -87,6 +87,7 @@ export function render(main) {
   main.innerHTML = `
     <div class="page-head"><h1>${esc(w.name)}</h1>
       <a class="btn" href="#/settings">Edit world</a></div>
+    ${(() => { const n = brokenDates().length; return n ? `<div class="card fd-banner">⚠ <b>${n} date${n === 1 ? '' : 's'}</b> ${n === 1 ? 'points' : 'point'} at a month or day your calendar no longer has (its months changed). <button class="small primary" id="fd-open">Look and fix</button></div>` : ''; })()}
     ${guideHTML(w)}
     ${(() => {
       // a backup is a downloaded file, a milestone, or a sync to your server — whichever is most recent
@@ -136,6 +137,7 @@ export function render(main) {
   main.querySelectorAll('[data-cat]').forEach(el => el.addEventListener('contextmenu', ev => categoryMenu(ev, el.dataset.cat, () => render(main))));
   main.querySelector('#addcat').onclick = () => addCategory(() => render(main));
   bindGuide(main, w);
+  main.querySelector('#fd-open')?.addEventListener('click', () => import('./timeline.js').then(T => T.fixDatesDialog(null, () => render(main))));
   const nag = main.querySelector('#nagexp');
   if (nag) nag.onclick = async () => { await downloadBackup(); render(main); };
   const nagMs = main.querySelector('#nagms'); if (nagMs) nagMs.onclick = () => milestoneDialog();

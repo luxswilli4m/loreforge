@@ -1,6 +1,6 @@
 import { isCelestial, kindOf as kindOfPlace } from '../places.js';
 import { erasFor, eraCovers, eraStartIn, ERA_COLORS } from '../store.js';
-import { W, uid, save, formatDate, dateKey, eraFor, dayIndex, fromDayIndex, monthDays, isLeapYear, daysBeforeYear, yearDays, relabelDates, calendarShapeChanged, yearLength, getEntry, mentionsIn, allCalendars, calOf, convertDate, epochFor, TYPES, flowOf, clockOf, materialDim, healDate } from '../store.js';
+import { W, uid, save, formatDate, dateKey, eraFor, dayIndex, fromDayIndex, monthDays, isLeapYear, daysBeforeYear, yearDays, relabelDates, calendarShapeChanged, brokenDates, suggestDate, yearLength, getEntry, mentionsIn, allCalendars, calOf, convertDate, epochFor, TYPES, flowOf, clockOf, materialDim, healDate } from '../store.js';
 import { calendarFlowMaths } from './dimensions.js';
 import { VERSIONS, versionOf, orbitFor, outOfDate, buildVersion } from '../science/calendars.js';
 import { versionDialog } from '../science/versionDialog.js';
@@ -107,6 +107,7 @@ export function render(main) {
   main.querySelectorAll('[data-era-ed]').forEach(b => b.onclick = () => eraDialog(W().eras.find(e => e.id === b.dataset.eraEd), main));
   main.querySelectorAll('[data-ver]').forEach(b => b.onclick = () => versionDialog(vc, () => { calView = null; render(main); }, b.dataset.ver));
   main.querySelector('#tl-drift')?.addEventListener('click', () => driftDialog(main));
+  main.querySelector('#tl-broken')?.addEventListener('click', () => fixDatesDialog(main));
   main.querySelector('#tl-vd')?.addEventListener('click', () => viewDayDialog(main));
   // find an event or session: jump the calendar and the overview to its day
   searchDropdown(main.querySelector('#tl-find'), q => items().map(it => ({ ...it, title: it.ev?.title || it.s?.title || it.s?.name || '', desc: it.ev?.desc || it.s?.notes || '' })).filter(it => matchWords(it.title + ' ' + it.desc, q)).map(it => ({ label: it.title || 'Untitled', icon: it.kind === 'session' ? '🎲' : '⏳', sub: formatDate(conv(it.date), false, vcal()),
@@ -124,7 +125,7 @@ export function render(main) {
 function versionSeg(cal) {
   const cur = versionOf(cal), o = orbitFor(cal);
   if (o.why && cur === 'yours') return '';
-  return `<span class="seg small shrink tl-ver" title="Count the days your way, kept in step with the orbit, or as the orbit says">${Object.entries(VERSIONS).map(([k, l]) => `<button data-ver="${k}" class="${cur === k ? 'on' : ''}">${l}</button>`).join('')}</span>${outOfDate(cal) ? '<button class="sci-warn small tl-drift" id="tl-drift" title="See what changed and fix it">⚠ orbit changed</button>' : ''}`;
+  return `<span class="seg small shrink tl-ver" title="Count the days your way, kept in step with the orbit, or as the orbit says">${Object.entries(VERSIONS).map(([k, l]) => `<button data-ver="${k}" class="${cur === k ? 'on' : ''}">${l}</button>`).join('')}</span>${outOfDate(cal) ? '<button class="sci-warn small tl-drift" id="tl-drift" title="See what changed and fix it">⚠ orbit changed</button>' : ''}${(() => { const n = brokenDates().length; return n ? `<button class="sci-warn small tl-drift" id="tl-broken" title="Dates pointing at a month or day this calendar no longer has">⚠ ${n} date${n === 1 ? '' : 's'} to fix</button>` : ''; })()}`;
 }
 
 // ---------- eras: their own layer over every calendar ----------
@@ -160,9 +161,11 @@ function pickErasDialog(main) {
   if (!all.length) return toast('No eras yet: add one with ＋ Era');
   openModal(`<h2>Show these eras</h2>
     <p class="muted small" style="margin-top:0">Ticked eras appear in the Eras box and as shading on the timelines. Year labels still use every era on a calendar.</p>
-    <div class="era-cals">${all.map(e => `<label class="row" style="gap:8px;font-weight:400;margin:4px 0"><input type="checkbox" data-pe="${e.id}" ${cur.has(e.id) ? 'checked' : ''} style="width:auto"> <span class="era-sw" style="--ec:${esc(e.color || 'var(--accent)')};margin:0"></span> ${esc(e.name)} <span class="muted small">· ${esc(scopeText(e))}</span></label>`).join('')}</div>
-    <div class="modal-actions"><button data-a="no">Cancel</button><button class="primary" data-a="yes">Show these</button></div>`, m => {
+    <div class="era-cals">${all.map(e => `<label class="chk-row"><input type="checkbox" data-pe="${e.id}" ${cur.has(e.id) ? 'checked' : ''} style="width:auto"> <span class="era-sw" style="--ec:${esc(e.color || 'var(--accent)')};margin:0"></span><span>${esc(e.name)} <span class="muted small">· ${esc(scopeText(e))}</span></span></label>`).join('')}</div>
+    <div class="modal-actions"><button data-a="all" style="margin-right:auto">All</button><button data-a="none">None</button><button data-a="no">Cancel</button><button class="primary" data-a="yes">Show these</button></div>`, m => {
     m.querySelector('[data-a=no]').onclick = closeModal;
+    m.querySelector('[data-a=all]').onclick = () => m.querySelectorAll('[data-pe]').forEach(x => { x.checked = true; });
+    m.querySelector('[data-a=none]').onclick = () => m.querySelectorAll('[data-pe]').forEach(x => { x.checked = false; });
     m.querySelector('[data-a=yes]').onclick = () => { const ids = [...m.querySelectorAll('[data-pe]:checked')].map(x => x.dataset.pe); if (!ids.length) return toast('Tick at least one era'); v.mode = 'some'; v.eras = ids; save(); closeModal(); render(main); };
   });
 }
@@ -170,9 +173,11 @@ function pickCalsDialog(main) {
   const v = calFilter(), cals = allCalendars(), cur = new Set(v.mode === 'some' && v.cals.length ? v.cals : cals.map(c => c.id));
   openModal(`<h2>Show these calendars</h2>
     <p class="muted small" style="margin-top:0">Each ticked calendar gets a band on the Cosmos timeline.</p>
-    <div class="era-cals">${cals.map(c => `<label class="row" style="gap:8px;font-weight:400;margin:4px 0"><input type="checkbox" data-pc="${c.id}" ${cur.has(c.id) ? 'checked' : ''} style="width:auto"> ${c.id === 'main' ? '🗓' : '🪐'} ${esc(calLabel(c))}</label>`).join('')}</div>
-    <div class="modal-actions"><button data-a="no">Cancel</button><button class="primary" data-a="yes">Show these</button></div>`, m => {
+    <div class="era-cals">${cals.map(c => `<label class="chk-row"><input type="checkbox" data-pc="${c.id}" ${cur.has(c.id) ? 'checked' : ''} style="width:auto"> <span>${c.id === 'main' ? '🗓' : '🪐'}</span><span>${esc(calLabel(c))}</span></label>`).join('')}</div>
+    <div class="modal-actions"><button data-a="all" style="margin-right:auto">All</button><button data-a="none">None</button><button data-a="no">Cancel</button><button class="primary" data-a="yes">Show these</button></div>`, m => {
     m.querySelector('[data-a=no]').onclick = closeModal;
+    m.querySelector('[data-a=all]').onclick = () => m.querySelectorAll('[data-pc]').forEach(x => { x.checked = true; });
+    m.querySelector('[data-a=none]').onclick = () => m.querySelectorAll('[data-pc]').forEach(x => { x.checked = false; });
     m.querySelector('[data-a=yes]').onclick = () => { const ids = [...m.querySelectorAll('[data-pc]:checked')].map(x => x.dataset.pc); if (!ids.length) return toast('Tick at least one calendar'); v.mode = 'some'; v.cals = ids; save(); closeModal(); render(main); };
   });
 }
@@ -192,7 +197,7 @@ function eraDialog(era, main) {
       <p class="muted small" style="margin:4px 0 0">It begins at that one moment everywhere. Each calendar it covers counts its years from there in its own way${cals.length > 1 ? `: ${cals.filter(c => d.scope === 'all' || d.cals.includes(c.id)).slice(0, 4).map(c => `year ${eraStartIn(d, c)} of ${esc(calLabel(c))}`).join(', ')}` : ''}.</p>
       <label>Covers</label>
       <div class="seg small" style="margin-bottom:6px"><button data-sc="all" class="${d.scope === 'all' ? 'on' : ''}">All calendars</button><button data-sc="one" class="${d.scope !== 'all' && d.cals.length === 1 && d.cals[0] === vc.id ? 'on' : ''}">Only ${esc(calLabel(vc))}</button><button data-sc="some" class="${d.scope !== 'all' && !(d.cals.length === 1 && d.cals[0] === vc.id) ? 'on' : ''}">Selected calendars</button></div>
-      ${d.scope !== 'all' ? `<div class="era-cals">${cals.map(c => `<label class="row" style="gap:8px;font-weight:400;margin:3px 0"><input type="checkbox" data-ec="${c.id}" ${d.cals.includes(c.id) ? 'checked' : ''} style="width:auto"> ${c.id === 'main' ? '🗓' : '🪐'} ${esc(calLabel(c))}</label>`).join('')}</div>` : '<p class="muted small" style="margin:0">Every calendar, including ones you add later.</p>'}
+      ${d.scope !== 'all' ? `<div class="era-cals">${cals.map(c => `<label class="row" style="gap:8px;font-weight:400;margin:3px 0"><input type="checkbox" data-ec="${c.id}" ${d.cals.includes(c.id) ? 'checked' : ''} style="width:auto"> <span>${c.id === 'main' ? '🗓' : '🪐'}</span><span>${esc(calLabel(c))}</span></label>`).join('')}</div>` : '<p class="muted small" style="margin:0">Every calendar, including ones you add later.</p>'}
       <label>Notes</label><textarea id="eno" rows="4" placeholder="What defines this age: who ruled, what changed, how it began and ended…">${esc(d.notes || '')}</textarea>
       <div class="modal-actions">${isNew ? '' : '<button class="danger" data-a="del" style="margin-right:auto">Delete</button>'}<button data-a="no">Cancel</button><button class="primary" data-a="yes">${isNew ? 'Add era' : 'Save'}</button></div>`;
   };
@@ -523,6 +528,7 @@ function calendarDialog(main) {
         }
         if (!allCalendars().some(c => c.id === viewCalId)) viewCalId = 'main';
         save(); calView = null; closeModal(); render(main);
+        if (brokenDates().length) fixDatesDialog(main);
       }
       if (t.a === 'no') closeModal();
     });
@@ -815,5 +821,27 @@ function driftDialog(main) {
     m.querySelectorAll('[data-go]').forEach(a => a.addEventListener('click', closeModal));
     m.querySelectorAll('[data-rebuild]').forEach(b => b.onclick = () => { const cal = allCalendars().find(c => (c.id || 'main') === b.dataset.rebuild); closeModal(); if (cal) versionDialog(cal, () => { calView = null; render(main); }, versionOf(cal)); });
     m.querySelectorAll('[data-keep]').forEach(b => b.onclick = () => { const cal = allCalendars().find(c => (c.id || 'main') === b.dataset.keep); if (cal) { cal.versionYear = orbitFor(cal).year; save(); } closeModal(); render(main); toast('Kept the months as they are'); });
+  });
+}
+
+// ---------- dates that no longer fit the calendar ----------
+export function fixDatesDialog(main, after) {
+  const cal = W().calendar, list = brokenDates();
+  if (!list.length) { toast('Every date fits the calendar'); return; }
+  const raw = d => `day ${d.day} of ${cal.months[+d.month] ? esc(cal.months[+d.month].name) : `month ${+d.month + 1} (no longer exists)`}${d.year != null ? `, year ${d.year}` : ''}`;
+  const sug = list.map(x => x.yearly ? (() => { const s2 = suggestDate({ ...x.get() }, cal); return { year: 1, month: s2.month, day: s2.day }; })() : suggestDate({ ...x.get() }, cal));
+  const pick = list.map((_, i) => ({ ...sug[i] }));
+  openModal(`<h2>⚠ ${list.length} date${list.length === 1 ? '' : 's'} to fix</h2>
+    <p class="muted small" style="margin-top:0">These point at a month or day your calendar no longer has, usually because its months changed. Each has a suggested day: counting on through the months as they are now. Change any before moving them. Nothing moves until you press the button.</p>
+    <div class="fd-list">${list.map((x, i) => `<div class="fd-row"><div class="fd-what">${{ today: '📍', event: '⏳', session: '🎲', yearly: '🔁' }[x.kind] || '•'} <b>${esc(x.label)}</b><div class="muted small">was ${raw(x.get())}</div></div>
+      <div class="fd-to"><span class="small">→</span><input type="number" min="1" data-fd="${i}" data-k="day" value="${pick[i].day}" style="width:64px"><select data-fd="${i}" data-k="month" style="width:auto">${cal.months.map((mo, j) => `<option value="${j}" ${j === +pick[i].month ? 'selected' : ''}>${esc(mo.name)}</option>`).join('')}</select>${x.yearly ? '<span class="small muted">every year</span>' : `<input type="number" data-fd="${i}" data-k="year" value="${pick[i].year}" style="width:80px">`}</div></div>`).join('')}</div>
+    <div class="modal-actions"><button data-a="no">Not now</button><button class="primary" data-a="yes">Move ${list.length === 1 ? 'it' : `all ${list.length}`}</button></div>`, m => {
+    m.classList.add('modal-wide');
+    m.querySelectorAll('[data-fd]').forEach(inp => inp.onchange = () => { pick[+inp.dataset.fd][inp.dataset.k] = +inp.value; });
+    m.querySelector('[data-a=no]').onclick = closeModal;
+    m.querySelector('[data-a=yes]').onclick = () => {
+      list.forEach((x, i) => { const d = { ...pick[i] }; d.month = Math.max(0, Math.min(cal.months.length - 1, +d.month)); d.day = Math.max(1, Math.min(+d.day || 1, +cal.months[d.month]?.days || 1)); x.set(x.yearly ? { month: d.month, day: d.day } : { year: +d.year || 1, month: d.month, day: d.day }); });
+      save(); closeModal(); toast(`${list.length} date${list.length === 1 ? '' : 's'} moved. The Undo button puts them back.`); if (main) render(main); after?.();
+    };
   });
 }
