@@ -498,7 +498,7 @@ export function render(main) {
     else if (k === 'ArrowUp') bigger();
     else if (k === 'ArrowDown') smaller();
     else return;
-    e.preventDefault(); if (k !== ' ') TV.playing = true; keepSpeed(); drawClock(); poke++;
+    e.preventDefault(); keepSpeed(); drawClock(); poke++; // changing the speed never starts or stops it
   };
   addEventListener('keydown', onKey);
 
