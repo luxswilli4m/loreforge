@@ -4,6 +4,9 @@
 // or, when an update brings several features, `sections`: one { title, icon, summary, added, improved, fixed } per feature.
 // The build stamp beside it (js/build.js) is written automatically by tools/build_precache.py.
 export const CHANGES = [
+  { v: '1.26.3', date: '2026-12-05', title: 'Asset Forge: edit your shapes', icon: '🛠️',
+    added: ['Right-click any shape in the icon editor: ✏️ Edit its points (drag a point to move it, drag a ＋ between two points to add one, right-click a point to remove it, Enter or Esc when done), close or open the shape, duplicate, bring to front, send to back, or delete. Boxes and ovals become free shapes when you edit their points.'],
+    fixed: ['Pressing Enter (or double-clicking) to finish a Shape no longer adds a line back to the first point that you didn’t draw: it stays open, as drawn. Click the first point to close and fill it, or close it later from the right-click menu.'] },
   { v: '1.26.2', date: '2026-12-05', title: 'Tidy-ups and safer calendars', icon: '🛠️',
     fixed: ['Asset Forge: with no icon open, the “How custom icons are used” box is now only as tall as its text instead of filling the whole side.', 'Timeline: today and the day you’re viewing sit tidily on one line (the 👁 marks the viewed day), with the calendar controls on their own row below.',
       '“Show these calendars” and “Show these eras”: each tick sits beside its name, with All and None buttons.',

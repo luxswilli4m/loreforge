@@ -2,7 +2,7 @@
 // 100×100 box as the built-in ones; fills are colour roles, so each icon repaints itself for every map style.
 // Assets live in world.assets = [{ id, kind, name, group, shapes, trace, updated }] so more kinds can join later.
 import { W, uid, save } from '../store.js';
-import { esc, go, toast, confirmDialog, pickFile, query } from '../util.js';
+import { esc, go, toast, confirmDialog, pickFile, query, contextMenu } from '../util.js';
 import * as A from '../assets.js';
 import { drawIcon, iconThumb, registerCustomIcons, ROLES, roleColor } from '../gen/icons.js';
 import { SHAPES, makeShape, shapeSVG } from '../gen/shapePresets.js';
@@ -88,7 +88,7 @@ export function render(main) {
   const sn = v => Math.round(v / G) * G;
   const toU = ev => { const r = cv.getBoundingClientRect(); let x = (ev.clientX - r.left) / Spx - 50 - PAD, y = (ev.clientY - r.top) / Spx - 50 - PAD; if (snapOn(ev)) { x = sn(x); y = sn(y); } return [+x.toFixed(1), +y.toFixed(1)]; };
   const rawU = ev => toU({ clientX: ev.clientX, clientY: ev.clientY, altKey: true });
-  let hoverPt = null;
+  let hoverPt = null, editPts = -1; // editPts: the shape whose points are being edited
   const toPx = p => [(p[0] + 50 + PAD) * Spx, (p[1] + 50 + PAD) * Spx];
 
   function resize() {
@@ -114,7 +114,7 @@ export function render(main) {
     return [[a[0] - 4, a[1] - 4], [b[0] + 4, a[1] - 4], [b[0] + 4, b[1] + 4], [a[0] - 4, b[1] + 4], [(a[0] + b[0]) / 2, a[1] - 26]];
   }
   function handleAt(ev) {
-    if (sel < 0 || !cur.shapes[sel] || ed.tool !== 'select') return -1;
+    if (sel < 0 || !cur.shapes[sel] || ed.tool !== 'select' || editPts >= 0) return -1;
     const r = cv.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
     return handles().findIndex(([hx, hy]) => Math.hypot(hx - x, hy - y) < 9);
   }
@@ -169,7 +169,7 @@ export function render(main) {
       ctx.restore();
     }
     // selection box, with handles to resize (corners) and turn (the round one on top)
-    if (sel >= 0 && cur.shapes[sel]) {
+    if (sel >= 0 && cur.shapes[sel] && editPts < 0) {
       const [x0, y0, x1, y1] = bbox(cur.shapes[sel]), a = toPx([x0, y0]), b = toPx([x1, y1]);
       ctx.strokeStyle = '#4ea4ff'; ctx.lineWidth = 1.5; ctx.setLineDash([4, 3]); ctx.strokeRect(a[0] - 4, a[1] - 4, b[0] - a[0] + 8, b[1] - a[1] + 8); ctx.setLineDash([]);
       if (ed.tool === 'select') {
@@ -178,6 +178,7 @@ export function render(main) {
         hs.forEach(([x, y], i) => { ctx.beginPath(); if (i === 4) ctx.arc(x, y, 6, 0, Math.PI * 2); else ctx.rect(x - 5, y - 5, 10, 10); ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = '#4ea4ff'; ctx.lineWidth = 2; ctx.stroke(); });
       }
     }
+    if (editPts >= 0) drawEditPts();
     // where the next point will land when snapping
     if (hoverPt && ed.snap && ['poly', 'line', 'rect', 'ell'].includes(ed.tool)) {
       const [x, y] = toPx(hoverPt); ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fillStyle = 'rgba(212,162,76,.9)'; ctx.fill(); ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.lineWidth = 1; ctx.stroke();
@@ -265,17 +266,61 @@ export function render(main) {
     return -1;
   }
   function commitShape(sh) { pushUndo(); cur.shapes.push(sh); sel = -1; touch(); refresh(); }
-  function finishPoints() {
+  // Enter and double-click finish a point shape as you drew it: it only closes (and fills) when you click its first point
+  function finishPoints(close = false) {
     if (!draft || (draft.t !== 'poly' && draft.t !== 'line')) return;
     const d = draft; draft = null;
-    if (d.pts.length >= (d.t === 'poly' ? 3 : 2)) commitShape({ t: d.t, pts: d.pts, ...newShapeStyle() });
+    if (d.t === 'poly' && close && d.pts.length >= 3) commitShape({ t: 'poly', pts: d.pts, ...newShapeStyle() });
+    else if (d.pts.length >= 2) { commitShape({ t: 'line', pts: d.pts, ...newShapeStyle() }); if (d.t === 'poly') toast('Left open, as drawn. To close it, click its first point, or right-click it → Close the shape.'); }
     else draw();
   }
   let drag = null;
+  // ---------- editing a shape's points (right-click a shape → Edit its points) ----------
+  const ptsOf = () => editPts >= 0 ? cur.shapes[editPts]?.pts : null;
+  const vertAt = ev => { const pts = ptsOf(); if (!pts) return -1; const r = cv.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top; return pts.findIndex(q => { const [a, b] = toPx(q); return Math.hypot(a - x, b - y) < 8; }); };
+  const midAt = ev => { const pts = ptsOf(); if (!pts) return -1; const sh = cur.shapes[editPts], closed = sh.t === 'poly' || sh.closed, r = cv.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
+    for (let i = 0; i < pts.length - (closed ? 0 : 1); i++) { const a = toPx(pts[i]), b = toPx(pts[(i + 1) % pts.length]); if (Math.hypot((a[0] + b[0]) / 2 - x, (a[1] + b[1]) / 2 - y) < 7) return i; } return -1; };
+  function startEditPts(i) {
+    const sh = cur.shapes[i]; if (!sh) return;
+    if (sh.t === 'rect' || sh.t === 'ell') { pushUndo(); cur.shapes[i] = clean(toPoints(sh)); touch(); }
+    if (!cur.shapes[i].pts) return;
+    editPts = i; sel = i; ed.tool = 'select'; syncTools(); refresh();
+    toast('Drag a point to move it · drag a ＋ to add one · right-click a point to remove it · Enter or Esc when done');
+  }
+  const endEditPts = () => { if (editPts < 0) return; editPts = -1; refresh(); };
+  function drawEditPts() {
+    const pts = ptsOf(); if (!pts) return;
+    const sh = cur.shapes[editPts], closed = sh.t === 'poly' || sh.closed;
+    ctx.save();
+    for (let i = 0; i < pts.length - (closed ? 0 : 1); i++) { const a = toPx(pts[i]), b = toPx(pts[(i + 1) % pts.length]), mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+      ctx.beginPath(); ctx.arc(mx, my, 5, 0, Math.PI * 2); ctx.fillStyle = 'rgba(212,162,76,.85)'; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(mx - 3, my); ctx.lineTo(mx + 3, my); ctx.moveTo(mx, my - 3); ctx.lineTo(mx, my + 3); ctx.stroke(); }
+    pts.forEach((q, i) => { const [x, y] = toPx(q); ctx.beginPath(); ctx.rect(x - 5, y - 5, 10, 10); ctx.fillStyle = i === 0 ? '#d4a24c' : '#fff'; ctx.fill(); ctx.strokeStyle = '#000'; ctx.lineWidth = 1.2; ctx.stroke(); });
+    ctx.restore();
+  }
+  function shapeMenu(e, i) {
+    const sh = cur.shapes[i], open = sh.t === 'line' || (sh.t === 'path' && !sh.closed), canClose = sh.pts && (sh.t === 'line' || sh.t === 'path') && sh.pts.length >= 3;
+    sel = i; refresh();
+    contextMenu(e.clientX, e.clientY, [{ header: 'This shape' },
+      { icon: '✏️', label: sh.t === 'rect' || sh.t === 'ell' ? 'Edit its points (turns it into a free shape)' : 'Edit its points', action: () => startEditPts(i) },
+      ...(canClose && open ? [{ icon: '⬠', label: 'Close the shape', action: () => { pushUndo(); if (sh.t === 'line') sh.t = 'poly'; else sh.closed = true; touch(); refresh(); } }] : []),
+      ...(!open && sh.pts && (sh.t === 'poly' || sh.closed) ? [{ icon: '〰', label: 'Open the shape', action: () => { pushUndo(); if (sh.t === 'poly') sh.t = 'line'; else sh.closed = false; touch(); refresh(); } }] : []),
+      { icon: '⧉', label: 'Duplicate', action: () => { pushUndo(); const c = JSON.parse(JSON.stringify(sh)); cur.shapes.push(c); moveShape(c, 4, 4); sel = cur.shapes.length - 1; touch(); refresh(); } },
+      { icon: '⬆', label: 'Bring to front', action: () => { pushUndo(); cur.shapes.splice(i, 1); cur.shapes.push(sh); sel = cur.shapes.length - 1; touch(); refresh(); } },
+      { icon: '⬇', label: 'Send to back', action: () => { pushUndo(); cur.shapes.splice(i, 1); cur.shapes.unshift(sh); sel = 0; touch(); refresh(); } },
+      { icon: '🗑', label: 'Delete', action: () => { pushUndo(); cur.shapes.splice(i, 1); sel = -1; touch(); refresh(); } }]);
+  }
   cv.addEventListener('pointerdown', e => {
     if (e.button === 2) return;
     const p = toU(e);
     cv.setPointerCapture(e.pointerId);
+    if (editPts >= 0) {
+      const v = vertAt(e);
+      if (v >= 0) { pushUndo(); drag = { kind: 'vert', i: v, moved: false }; return; }
+      const m = midAt(e);
+      if (m >= 0) { pushUndo(); ptsOf().splice(m + 1, 0, p); drag = { kind: 'vert', i: m + 1, moved: true }; draw(); return; }
+      if (hit(rawU(e)) !== editPts) { endEditPts(); return; }
+      return;
+    }
     if (ed.tool === 'select') {
       const h = handleAt(e);
       if (h >= 0) {
@@ -289,7 +334,7 @@ export function render(main) {
     }
     if (ed.tool === 'poly' || ed.tool === 'line') {
       if (!draft) draft = { t: ed.tool, pts: [] };
-      if (draft.t === 'poly' && draft.pts.length > 2 && Math.hypot(p[0] - draft.pts[0][0], p[1] - draft.pts[0][1]) < 4) { finishPoints(); return; }
+      if (draft.t === 'poly' && draft.pts.length > 2 && Math.hypot(p[0] - draft.pts[0][0], p[1] - draft.pts[0][1]) < 4) { finishPoints(true); return; }
       const l = draft.pts[draft.pts.length - 1];
       if (!l || Math.hypot(p[0] - l[0], p[1] - l[1]) > 0.5) draft.pts.push(p);
       draw(); return;
@@ -322,6 +367,7 @@ export function render(main) {
       const nb = [Math.min(q[0], fixed[0]), Math.min(q[1], fixed[1]), Math.max(q[0], fixed[0]), Math.max(q[1], fixed[1])];
       cur.shapes[sel] = resized(drag.o, bb, nb); drag.moved = true; draw(); return;
     }
+    if (drag.kind === 'vert') { const pts = ptsOf(); if (pts) { pts[drag.i] = toU(e); drag.moved = true; draw(); } return; }
     if (drag.kind === 'turn') {
       const q = rawU(e), c = drag.c;
       let ang = Math.atan2(q[1] - c[1], q[0] - c[0]) - Math.atan2(drag.start[1] - c[1], drag.start[0] - c[0]);
@@ -338,6 +384,7 @@ export function render(main) {
   });
   cv.addEventListener('pointerup', () => {
     const d = drag; drag = null; if (!d) return;
+    if (d.kind === 'vert') { if (d.moved) touch(); else undo.pop(); refresh(); return; }
     if (d.kind === 'move' || d.kind === 'size' || d.kind === 'turn') { if (d.moved) touch(); else undo.pop(); refresh(); return; }
     if (d.kind === 'pen') {
       const dr = draft; draft = null;
@@ -384,9 +431,16 @@ export function render(main) {
   gal.addEventListener('dragstart', e => { const b = e.target.closest('[data-shape]'); if (!b) return; e.dataTransfer.setData('text/x-lf-shape', b.dataset.shape); e.dataTransfer.effectAllowed = 'copy'; });
   cv.addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('text/x-lf-shape')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; hoverPt = toU(e); draw(); } });
   cv.addEventListener('drop', e => { const i = e.dataTransfer.getData('text/x-lf-shape'); if (i === '') return; e.preventDefault(); hoverPt = null; placeShape(+i, rawU(e)); });
-  cv.addEventListener('contextmenu', e => { e.preventDefault(); if (draft) { draft = null; draw(); } else if (sel >= 0) { sel = -1; refresh(); } });
+  cv.addEventListener('contextmenu', e => {
+    e.preventDefault();
+    if (draft) { draft = null; draw(); return; }
+    // while editing points: right-click a point to remove it
+    if (editPts >= 0) { const v = vertAt(e), sh = cur.shapes[editPts]; if (v >= 0 && sh.pts.length > (sh.t === 'poly' || sh.closed ? 3 : 2)) { pushUndo(); sh.pts.splice(v, 1); touch(); refresh(); } else if (v < 0) endEditPts(); return; }
+    const i = hit(rawU(e)); if (i >= 0) { shapeMenu(e, i); return; }
+    if (sel >= 0) { sel = -1; refresh(); }
+  });
 
-  pane.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => { finishPoints(); draft = null; ed.tool = b.dataset.tool; if (ed.tool !== 'select') sel = -1; syncTools(); refresh(); });
+  pane.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => { finishPoints(); draft = null; editPts = -1; ed.tool = b.dataset.tool; if (ed.tool !== 'select') sel = -1; syncTools(); refresh(); });
   const doUndo = () => { if (!undo.length) return; redo.push(snap()); cur.shapes = JSON.parse(undo.pop()); sel = -1; touch(); refresh(); };
   const doRedo = () => { if (!redo.length) return; undo.push(snap()); cur.shapes = JSON.parse(redo.pop()); sel = -1; touch(); refresh(); };
   pane.querySelector('#af-undo').onclick = doUndo;
@@ -399,6 +453,7 @@ export function render(main) {
   const onKey = e => {
     if (!document.body.contains(cv) || typing()) return;
     if (e.key === 'Enter') { finishPoints(); return; }
+    if (editPts >= 0 && (e.key === 'Escape' || e.key === 'Enter')) { e.preventDefault(); endEditPts(); return; }
     if (e.key === 'Escape') { draft = null; sel = -1; refresh(); return; }
     if ((e.key === 'Delete' || e.key === 'Backspace') && sel >= 0) { e.preventDefault(); pushUndo(); cur.shapes.splice(sel, 1); sel = -1; touch(); refresh(); return; }
     if (sel >= 0 && !e.ctrlKey && !e.metaKey && (e.key === 'a' || e.key === 'A' || e.key === 'd' || e.key === 'D')) { e.preventDefault(); e.stopImmediatePropagation(); turnSel(e.key.toLowerCase() === 'a' ? -1 : 1, e); return; }
