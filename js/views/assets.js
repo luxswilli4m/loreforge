@@ -2,7 +2,7 @@
 // 100×100 box as the built-in ones; fills are colour roles, so each icon repaints itself for every map style.
 // Assets live in world.assets = [{ id, kind, name, group, shapes, trace, updated }] so more kinds can join later.
 import { W, uid, save } from '../store.js';
-import { esc, go, toast, confirmDialog, pickFile, query, contextMenu } from '../util.js';
+import { esc, go, toast, confirmDialog, pickFile, query, contextMenu, openModal, closeModal } from '../util.js';
 import * as A from '../assets.js';
 import { drawIcon, iconThumb, registerCustomIcons, ROLES, roleColor } from '../gen/icons.js';
 import { SHAPES, makeShape, shapeSVG } from '../gen/shapePresets.js';
@@ -201,20 +201,42 @@ export function render(main) {
       <label>Shapes (${cur.shapes.length})</label>
       <div class="af-layers">${cur.shapes.map((sh, i) => ({ sh, i })).reverse().map(({ sh, i }) => `<button class="af-layer ${i === sel ? 'on' : ''}" data-sel="${i}"><span class="rk-dot" style="background:${sh.fill ? roleColor(sh.fill) : 'transparent'};border:1px solid #888"></span>${esc(sh.name || ({ rect: 'Box', ell: 'Oval', poly: 'Shape', path: sh.closed ? 'Freehand shape' : 'Freehand line', line: 'Line' })[sh.t])}</button>`).join('') || '<p class="small muted">Nothing drawn yet — pick a tool and draw in the box.</p>'}</div>
       <label>Preview</label>
-      <div class="af-previews">${PREVIEWS.map(([k, l]) => `<div><img src="${previewURL(k)}" alt=""><span>${l}</span></div>`).join('')}<div><img src="${previewURL('parchment', 'marker')}" alt=""><span>Marker</span></div></div>
+      <div class="af-previews">${PREVIEWS.map(([k, l]) => `<div class="af-pv" data-pv="${k}" title="Click to see it bigger"><img src="${previewURL(k)}" alt=""><span>${l}</span></div>`).join('')}<div class="af-pv" data-pv="parchment" data-look="marker" title="Click to see it bigger"><img src="${previewURL('parchment', 'marker')}" alt=""><span>Marker</span></div></div>
       <label>Trace over a picture</label>
       <div class="row" style="gap:6px;flex-wrap:wrap"><button class="small" id="af-trace">${cur.trace ? 'Replace picture' : '⬆ Add a picture'}</button>${cur.trace ? '<button class="small" id="af-notrace">Remove</button>' : ''}</div>
       ${cur.trace ? `<label>Picture strength</label><input type="range" id="af-tr" min="0.05" max="0.9" step="0.05" value="${ed.traceOpacity}">` : ''}
       <p class="small muted">The picture is only a guide in this editor; it never appears on maps.</p>
       <div class="row" style="margin-top:14px;gap:6px"><a class="btn small" href="#/generate">Use it in the Map generator ↗</a><button class="small danger" id="af-delicon">Delete icon</button></div>`;
   }
-  function previewURL(style, look = '') {
-    const c = document.createElement('canvas'); c.width = c.height = 96;
-    const x = c.getContext('2d'); x.fillStyle = PAPER[style]; x.fillRect(0, 0, 96, 96);
-    drawIcon(x, 'c:' + cur.id, 48, 50, 84, style, { look });
+  function previewURL(style, look = '', px = 96) {
+    const c = document.createElement('canvas'); c.width = c.height = px;
+    const x = c.getContext('2d'); x.fillStyle = PAPER[style]; x.fillRect(0, 0, px, px);
+    drawIcon(x, 'c:' + cur.id, px / 2, px * 50 / 96, px * 84 / 96, style, { look });
     return c.toDataURL();
   }
+  // a preview, big: switch between the map styles, and see it at the size it sits on a map
+  function bigPreview(style, look) {
+    const all = [...PREVIEWS.map(([k, l]) => [k, '', l]), ['parchment', 'marker', 'Marker']];
+    let i = Math.max(0, all.findIndex(([k, lk]) => k === style && lk === (look || '')));
+    openModal('<div id="afbig"></div>', m => {
+      m.classList.add('modal-wide');
+      const root = m.querySelector('#afbig');
+      const paint = () => {
+        const [k, lk, l] = all[i];
+        root.innerHTML = `<h2>${esc(cur.name || 'Icon')} <span class="muted small">· ${esc(l)}</span></h2>
+          <div class="af-big"><img src="${previewURL(k, lk, 480)}" alt="" class="af-big-img"><div class="af-big-side"><span class="muted small">On a map</span>${[24, 36, 56].map(sz => `<img src="${previewURL(k, lk, sz * 2)}" style="width:${sz}px;height:${sz}px" alt="">`).join('')}</div></div>
+          <div class="seg small" style="width:auto;margin-top:8px">${all.map(([, , l2], j) => `<button data-bj="${j}" class="${j === i ? 'on' : ''}">${esc(l2)}</button>`).join('')}</div>
+          <div class="modal-actions"><span class="muted small" style="margin-right:auto">← → to switch styles</span><button class="primary" data-a="ok">Close</button></div>`;
+        root.querySelectorAll('[data-bj]').forEach(b => b.onclick = () => { i = +b.dataset.bj; paint(); });
+        root.querySelector('[data-a=ok]').onclick = closeModal;
+      };
+      const key = e => { if (!root.isConnected) { removeEventListener('keydown', key, true); return; } if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); e.stopPropagation(); i = (i + (e.key === 'ArrowRight' ? 1 : all.length - 1)) % all.length; paint(); } };
+      addEventListener('keydown', key, true);
+      paint();
+    });
+  }
   side.addEventListener('click', async e => {
+    const pv = e.target.closest('[data-pv]'); if (pv) { bigPreview(pv.dataset.pv, pv.dataset.look || ''); return; }
     const b = e.target.closest('button'); if (!b) return;
     const s = sel >= 0 ? cur.shapes[sel] : null;
     if (b.dataset.fill != null) { if (s) { pushUndo(); s.fill = b.dataset.fill; touch(); } else ed.fill = b.dataset.fill; refresh(); }

@@ -1994,3 +1994,10 @@ label.chk-row input { width: auto; margin: 0; }
 .cz-ck-trio button { min-width: 34px; }
 .cz-ck-pp { min-width: 42px !important; }
 .cz-ck-speed { background: none; border: 1px dashed var(--line); font-size: .8em; color: var(--muted); }
+
+.af-pv { cursor: zoom-in; }
+.af-pv:hover img { outline: 2px solid var(--accent); }
+.af-big { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+.af-big-img { width: min(480px, 70vw); height: auto; border-radius: 10px; border: 1px solid var(--line); }
+.af-big-side { display: flex; flex-direction: column; gap: 10px; align-items: center; }
+.af-big-side img { border-radius: 4px; }
