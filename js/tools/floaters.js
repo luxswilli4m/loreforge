@@ -143,7 +143,8 @@ export function layoutDock() {
   const hidden = !shown(dice) || !docked.length;
   arrow.classList.toggle('hidden', hidden);
   if (hidden) { docked.forEach(f => { const e = els.get(f.href); e.fab.classList.add('docked'); e.fab.classList.toggle('hidden', !shown(dice)); }); return; }
-  const r = dice.getBoundingClientRect(), cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2, S = 44, gap = 8, step = S + gap;
+  // the dice tilts and grows a little while its tray is open; measure its untilted size so the toolbar doesn't jump away
+  const b = dice.getBoundingClientRect(), cx = (b.left + b.right) / 2, cy = (b.top + b.bottom) / 2, r = { width: dice.offsetWidth, height: dice.offsetHeight }, S = 44, gap = 8, step = S + gap;
   const need = r.width / 2 + docked.length * step + 30;
   const [dx, dy] = dockDirection(cx, cy, innerWidth, innerHeight, need);
   const at = k => [cx + dx * (r.width / 2 + gap + S / 2 + k * step), cy + dy * (r.height / 2 + gap + S / 2 + k * step)];
